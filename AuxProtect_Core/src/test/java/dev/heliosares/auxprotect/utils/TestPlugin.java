@@ -13,36 +13,85 @@ import jakarta.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.sql.SQLException;
+import java.util.Comparator;
 import java.util.Set;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-public class TestPlugin implements IAuxProtect {
+public class TestPlugin implements IAuxProtect, AutoCloseable {
+    private final File dataFolder;
     private final SQLManager sql;
     private final APConfig apConfig;
     private final DatabaseRunnable dbRunnable;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(10);
 
     public TestPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, BusyException, IOException {
+        this(hostAndPort, database, prefix, sqliteFile, user, pass, "");
+    }
+
+    /** Writes {@code extraConfig} after the default config, so a test can switch on support keys. */
+    public TestPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass, String extraConfig) throws ClassNotFoundException, SQLException, BusyException, IOException {
+        dataFolder = Files.createTempDirectory("auxprotect-test-").toFile();
+        SQLManager createdSql = null;
+        boolean apiInstanceSet = false;
         try {
             AuxProtectAPI.setInstance(this);
-        } catch (IllegalStateException ignored) {
+            apiInstanceSet = true;
+
+            File configFile = new File(dataFolder, "config.yml");
+            Files.writeString(configFile.toPath(), "Indexing: true\n" + extraConfig);
+            APConfig createdConfig = new APConfig();
+            apConfig = createdConfig;
+            createdConfig.load(this, configFile, null);
+
+            File databaseFile = sqliteFile == null ? new File(dataFolder, "database.db") : sqliteFile;
+            createdSql = new SQLManager(this, hostAndPort, database, prefix, databaseFile, user, pass);
+            sql = createdSql;
+            createdSql.init();
+
+            DatabaseRunnable createdDbRunnable = new DatabaseRunnable(this, createdSql);
+            executor.scheduleAtFixedRate(createdDbRunnable, 50, 50, TimeUnit.MILLISECONDS);
+            dbRunnable = createdDbRunnable;
+        } catch (IOException | SQLException | ClassNotFoundException | RuntimeException | Error e) {
+            executor.shutdownNow();
+            if (createdSql != null) createdSql.close();
+            if (apiInstanceSet) AuxProtectAPI.clearInstance(this);
+            deleteDataFolder();
+            throw e;
         }
-        apConfig = new APConfig();
-        apConfig.load(this, new File(getDataFolder(), "config.yml"), () -> getClass().getClassLoader().getResourceAsStream("config.yml"));
+    }
 
-        sql = new SQLManager(this, hostAndPort, database, prefix, sqliteFile, user, pass);
-        sql.init();
+    /** Flushes the async entry queue so tests can assert without sleeping. */
+    public void drain() {
+        dbRunnable.run(false);
+    }
 
-        dbRunnable = new DatabaseRunnable(this, sql);
-        executor.scheduleAtFixedRate(dbRunnable, 50, 50, TimeUnit.MILLISECONDS);
+    @Override
+    public void close() {
+        executor.shutdownNow();
+        sql.close();
+        AuxProtectAPI.clearInstance(this);
+        deleteDataFolder();
+    }
+
+    private void deleteDataFolder() {
+        try (var paths = Files.walk(dataFolder.toPath())) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
+        }
     }
 
     @Override
     public File getDataFolder() {
-        return new File("test_run");
+        return dataFolder;
     }
 
     @Override

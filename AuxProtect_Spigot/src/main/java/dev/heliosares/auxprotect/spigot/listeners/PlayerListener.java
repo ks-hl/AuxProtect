@@ -14,6 +14,7 @@ import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.spigot.APPlayerSpigot;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.utils.InvSerialization;
+import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import dev.kshl.kshlib.exceptions.BusyException;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -69,7 +70,7 @@ public class PlayerListener implements Listener {
     public PlayerListener(AuxProtectSpigot plugin) {
         this.plugin = plugin;
         Set<Material> buckets = new HashSet<>();
-        if (plugin.getCompatabilityVersion() >= 17) {
+        if (MinecraftVersion.serverIsAtLeast("1.17")) {
             buckets.add(Material.AXOLOTL_BUCKET);
         }
         buckets.add(Material.COD_BUCKET);
@@ -79,10 +80,10 @@ public class PlayerListener implements Listener {
         this.buckets = Collections.unmodifiableSet(buckets);
         Set<EntityType> mobs = new HashSet<>();
         mobs.add(EntityType.PUFFERFISH);
-        if (plugin.getCompatabilityVersion() >= 17) {
+        if (MinecraftVersion.serverIsAtLeast("1.17")) {
             mobs.add(EntityType.AXOLOTL);
         }
-        if (plugin.getCompatabilityVersion() >= 19) {
+        if (MinecraftVersion.serverIsAtLeast("1.19")) {
             mobs.add(EntityType.TADPOLE);
         }
         mobs.add(EntityType.TROPICAL_FISH);

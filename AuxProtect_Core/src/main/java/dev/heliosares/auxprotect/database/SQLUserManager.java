@@ -34,7 +34,10 @@ public class SQLUserManager {
         usernames.put(uid, name);
         sql.executeTransaction(connection -> {
             int ipID = getUID(connection, ip, true);
-            if (sql.query(connection, "SELECT 1 FROM " + Table.AUXPROTECT_LONGTERM + " WHERE target_id=?", ResultSet::next, ipID)) {
+            // Record the address only when this player has none for it yet. The query is scoped to
+            // the player: another player's row must not suppress this one's.
+            if (!sql.query(connection, "SELECT 1 FROM " + Table.AUXPROTECT_LONGTERM
+                    + " WHERE target_id=? AND uid=? AND action_id=?", ResultSet::next, ipID, uid, EntryAction.IP.id)) {
                 plugin.add(new DbEntry("$" + uuid, EntryAction.IP, false, ip, ""));
             }
             String stmt = String.format("""
@@ -48,7 +51,9 @@ public class SQLUserManager {
                     ORDER BY time DESC
                     LIMIT 1
                     """, Table.AUXPROTECT_LONGTERM, Table.AUXPROTECT_UIDS);
-            if (sql.query(connection, stmt, rs -> !name.equalsIgnoreCase(rs.getString(1)), uid, EntryAction.USERNAME.id)) {
+            // A player with no username row at all still has to have the name recorded, so an
+            // absent row means "insert".
+            if (sql.query(connection, stmt, rs -> !rs.next() || !name.equalsIgnoreCase(rs.getString(1)), uid, EntryAction.USERNAME.id)) {
                 plugin.add(new DbEntry("$" + uuid, EntryAction.USERNAME, false, name, ""));
             }
         }, 300000L);

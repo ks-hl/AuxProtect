@@ -10,6 +10,7 @@ import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.velocity.events.APCommandLoggedEvent;
 import dev.kshl.kshlib.exceptions.BusyException;
 
 import java.sql.SQLException;
@@ -30,7 +31,12 @@ public class APVListener {
 
     @Subscribe
     public void on(CommandExecuteEvent e) {
-        plugin.add(new DbEntry(AuxProtectVelocity.getLabel(e.getCommandSource()), EntryAction.COMMAND, false, "/" + e.getCommand().trim(), ""));
+        String command = "/" + e.getCommand().trim();
+        plugin.getProxy().getEventManager().fire(new APCommandLoggedEvent(e.getCommandSource(), command)).thenAccept(result -> {
+            if (!result.getResult().isAllowed()) return;
+
+            plugin.add(new DbEntry(AuxProtectVelocity.getLabel(result.getCommandSource()), EntryAction.COMMAND, false, result.getCommand(), ""));
+        });
     }
 
     @Subscribe

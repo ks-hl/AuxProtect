@@ -1,0 +1,22 @@
+name: build
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the class-version checker
+        run: python3 tools/test_check_class_versions.py
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Package
+        run: mvn -B -DskipTests package
+      - name: Check class file versions
+        run: python3 tools/check-class-versions.py "$(ls AuxProtect_Package/target/AuxProtect-*.jar | head -1)"
+      - name: Assert the Velocity plugin descriptor
+        run: |
+          python3 -c "import sys, zipfile; jar = sys.argv[1]; names = zipfile.ZipFile(jar).namelist(); sys.exit(0 if 'velocity-plugin.json' in names else 'missing velocity-plugin.json in ' + jar)" "$(ls AuxProtect_Package/target/AuxProtect-*.jar | head -1)"

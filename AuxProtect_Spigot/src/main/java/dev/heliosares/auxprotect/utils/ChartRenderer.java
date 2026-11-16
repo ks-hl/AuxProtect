@@ -154,7 +154,7 @@ public class ChartRenderer extends MapRenderer {
         if (color == null) {
             color = bgColor;
         }
-        if (plugin.getCompatabilityVersion() >= 19) {
+        if (MinecraftVersion.serverIsAtLeast("1.19")) {
             canvas.setPixelColor(x, y, color);
         } else {
             canvas.setPixel(x, y, MapPalette.matchColor(color));

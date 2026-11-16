@@ -40,6 +40,13 @@ public final class AuxProtectAPI {
         instance = plugin;
     }
 
+    /** Clears the API instance only when called by the plugin that currently owns it. */
+    public static void clearInstance(IAuxProtect plugin) {
+        if (instance == plugin) {
+            instance = null;
+        }
+    }
+
     /**
      * Add an entry to the queue to be logged.
      *

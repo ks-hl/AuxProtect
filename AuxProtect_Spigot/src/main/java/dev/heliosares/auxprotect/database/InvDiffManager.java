@@ -5,8 +5,6 @@ import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.InvSerialization.PlayerInventoryRecord;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.misc.Pair;
-import lombok.Getter;
-import lombok.Setter;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 
@@ -16,7 +14,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -134,9 +131,9 @@ public class InvDiffManager extends BlobManager {
         PlayerInventoryRecord inv = InvSerialization.toPlayerInventory(base.getRight());
 
         List<ItemStack> output = playerInvToList(inv, true);
-        Map<Integer, InvDiffIngredients> ingredientsMap = new HashMap<>();
 
         AtomicInteger numberOfDifferences = new AtomicInteger();
+        List<InvDiffReconstruction.DiffRow> rows = new ArrayList<>();
 
         sql.acceptResultSet(String.format("""
                 SELECT *
@@ -147,66 +144,42 @@ public class InvDiffManager extends BlobManager {
                 ORDER BY time DESC""", Table.AUXPROTECT_INVDIFF, Table.AUXPROTECT_INVDIFFBLOB), rs -> {
             while (rs.next()) {
                 numberOfDifferences.incrementAndGet();
-                int slot = rs.getInt("slot");
-                InvDiffIngredients ingredients = ingredientsMap.computeIfAbsent(slot, s -> new InvDiffIngredients());
-                if (ingredients.quantity == null) {
-                    int qty = rs.getInt("qty");
-                    if (!rs.wasNull()) {
-                        ingredients.quantity = qty;
-                    }
-                }
-                if (ingredients.quantity != null && ingredients.quantity <= 0) {
-                    continue; // If the most recent quantity is 0, we don't need any other data
-                }
-                if (ingredients.damage == null) {
-                    int damage = rs.getInt("damage");
-                    if (!rs.wasNull()) {
-                        ingredients.damage = damage;
-                    }
-                }
-                if (ingredients.blob == null) {
-                    byte[] blob = sql.getBlob(rs, "ablob");
-                    if (!rs.wasNull()) {
-                        ingredients.blob = blob;
-                    }
-                }
+                int qty = rs.getInt("qty");
+                Integer quantity = rs.wasNull() ? null : qty;
+                int damage = rs.getInt("damage");
+                Integer damageValue = rs.wasNull() ? null : damage;
+                rows.add(new InvDiffReconstruction.DiffRow(rs.getInt("slot"), quantity, damageValue, sql.getBlob(rs, "ablob")));
             }
         }).readOnly().args(uid, base.getLeft(), time * Snowflake.COUNTER_FACTOR).executeQuery(3000L);
 
-        for (int i = 0; i < output.size(); i++) {
-            InvDiffIngredients ingredients = ingredientsMap.get(i);
-            if (ingredients == null) continue; // No change, don't touch the slot
+        Map<Integer, InvDiffReconstruction.SlotState> states = InvDiffReconstruction.reconstruct(rows);
 
-            if (ingredients.getQuantity() != null && ingredients.getQuantity() <= 0) { // There was change and it ended with nothing in the slot
+        for (int i = 0; i < output.size(); i++) {
+            InvDiffReconstruction.SlotState state = states.get(i);
+            if (state == null) continue; // No change, don't touch the slot
+
+            if (state.emptied()) { // There was change and it ended with nothing in the slot
                 output.set(i, null);
                 continue;
             }
 
             ItemStack item = output.get(i);
-            if (ingredients.getBlob() != null) {
-                item = InvSerialization.toItemStack(ingredients.getBlob());
+            if (state.blob() != null) {
+                item = InvSerialization.toItemStack(state.blob());
             }
             if (item != null) {
-                if (ingredients.getQuantity() != null) {
-                    item.setAmount(ingredients.getQuantity());
+                if (state.qty() != null) {
+                    item.setAmount(InvDiffReconstruction.resolveAmount(state.qty(), item.getAmount()));
                 }
-                plugin.debug("setting slot " + i + " to " + ingredients.quantity);
-                if (ingredients.getDamage() != null && item.getItemMeta() != null && item.getItemMeta() instanceof Damageable meta) {
-                    meta.setDamage(ingredients.getDamage());
+                plugin.debug("setting slot " + i + " to " + state.qty());
+                if (state.damage() != null && item.getItemMeta() instanceof Damageable meta) {
+                    meta.setDamage(state.damage());
                     item.setItemMeta(meta);
                 }
             }
             output.set(i, item);
         }
         return new DiffInventoryRecord(base.getLeft() / Snowflake.COUNTER_FACTOR, numberOfDifferences.get(), listToPlayerInv(output, inv.exp()));
-    }
-
-    @Getter
-    @Setter
-    private static final class InvDiffIngredients {
-        private Integer quantity;
-        private Integer damage;
-        private byte[] blob;
     }
 
     public record InvDiffRecord(long snowflake, UUID uuid, int slot, int qty, ItemStack item) {

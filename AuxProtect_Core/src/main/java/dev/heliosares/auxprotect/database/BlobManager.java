@@ -26,8 +26,8 @@ public class BlobManager {
     protected void createTable(Connection connection) throws SQLException {
         sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + table + " (blobid BIGINT PRIMARY KEY, ablob MEDIUMBLOB, hash INT);");
 
-        sql.execute(connection, "CREATE INDEX IF NOT EXISTS idx_" + table + "_blobid ON " + table + " (blobid)");
-        sql.execute(connection, "CREATE INDEX IF NOT EXISTS idx_" + table + "_hash ON " + table + " (hash)");
+        sql.createIndexIfAbsent(connection, table.toString(), "idx_" + table + "_blobid", false, "blobid");
+        sql.createIndexIfAbsent(connection, table.toString(), "idx_" + table + "_hash", false, "hash");
     }
 
     protected long getBlobId(Connection connection, final byte[] blob, long snowflake) throws SQLException {

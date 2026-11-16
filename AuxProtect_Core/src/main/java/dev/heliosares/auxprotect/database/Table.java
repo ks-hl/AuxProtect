@@ -2,10 +2,10 @@ package dev.heliosares.auxprotect.database;
 
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.PlatformType;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -226,27 +226,29 @@ public enum Table {
         }
     }
 
-    public List<String> getIndexStatements(PlatformType platform) {
-        return Arrays.stream(Index.values()).filter(i -> i.exists(this, platform)).map(i -> i.getCreate(this)).toList();
-    }
-
     @RequiredArgsConstructor
     public enum Index {
         UID(
                 "idx_%s_action_uid",
-                List.of("action_id", "uid")
+                List.of("action_id", "uid"),
+                false
         ),
+        // time is a snowflake and rows are looked up by time alone, so uniqueness is on time only.
         TIME(
-                "uidx_%s_time_action",
-                List.of("time", "action_id")
+                "uidx_%s_time",
+                List.of("time"),
+                true
         ),
         XZ(
                 "idx_%s_action_xz",
-                List.of("action_id", "x", "z")
+                List.of("action_id", "x", "z"),
+                false
         );
 
         private final String name;
         private final List<String> columns;
+        @Getter
+        private final boolean unique;
 
         public String getName(Table table) {
             return String.format(this.name, table.toString());
@@ -260,10 +262,7 @@ public enum Table {
         }
 
         public String getCreate(Table table) {
-            String create = "CREATE ";
-            if (this == TIME) create += "UNIQUE ";
-            create += "INDEX IF NOT EXISTS " + getName(table) + " ON " + table + " " + getColumns(table);
-            return create;
+            return "CREATE " + (unique ? "UNIQUE " : "") + "INDEX " + getName(table) + " ON " + table + " " + getColumns(table);
         }
 
         private String getColumns(Table table) {

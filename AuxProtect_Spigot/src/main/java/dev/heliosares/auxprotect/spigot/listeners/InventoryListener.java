@@ -10,6 +10,7 @@ import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.InventoryUtil_1_20;
 import dev.heliosares.auxprotect.utils.InventoryUtil_1_21;
+import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -88,7 +89,7 @@ public class InventoryListener implements Listener {
 
         InventoryType type;
 
-        if (plugin.getCompatabilityVersion() < 21) {
+        if (MinecraftVersion.serverIsAtLeast("1.21")) {
             type = InventoryUtil_1_20.getTopInventory(e.getWhoClicked()).getType();
         } else {
             type = InventoryUtil_1_21.getTopInventory(e.getWhoClicked()).getType();

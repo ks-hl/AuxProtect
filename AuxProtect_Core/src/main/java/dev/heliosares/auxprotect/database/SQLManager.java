@@ -9,7 +9,9 @@ import dev.heliosares.auxprotect.utils.TimeUtil;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionConsumer;
 import dev.kshl.kshlib.function.ConnectionFunction;
+import dev.kshl.kshlib.function.ThrowingRunnable;
 import dev.kshl.kshlib.sql.ConnectionManager;
+import dev.kshl.kshlib.sql.DAOField;
 import dev.kshl.kshlib.sql.SQLIDManager;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -19,6 +21,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -37,7 +40,12 @@ public class SQLManager extends ConnectionManager {
     private static SQLManager instance;
     private final IAuxProtect plugin;
     private final HashMap<String, Integer> worlds = new HashMap<>();
+    @Getter
     private final File sqliteFile;
+    private final String host;
+    private final String database;
+    private final String user;
+    private final String pass;
     @Getter
     private final LookupManager lookupManager;
     private final BlobManager invBlobManager;
@@ -54,18 +62,16 @@ public class SQLManager extends ConnectionManager {
     @Getter
     private long timeConnected;
     @Getter
-    private final SQLIDManager.Str uidManager = new SQLIDManager.Str(this, Table.AUXPROTECT_UIDS.toString(), true);
+    @DAOField
+    private final SQLIDManager.Str uidManager;
     @Getter
-    private final SQLIDManager.Str enumIDManager = new SQLIDManager.Str(this, Table.AUXPROTECT_ENUM_IDS.toString(), false);
+    @DAOField
+    private final SQLIDManager.Str enumIDManager;
 
     public SQLManager(IAuxProtect plugin, String host, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, IOException {
         super(sqliteFile, host, database, user, pass, 10);
-        instance = this;
-        this.plugin = plugin;
-        this.usermanager = new SQLUserManager(plugin, this);
-        this.lookupManager = new LookupManager(this, plugin);
-        this.invBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_INVBLOB, this, plugin) : null;
-        this.transactionBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_TRANSACTIONS_BLOB, this, plugin) : null;
+        // The prefix is assigned first so that any Table.toString() called during construction is
+        // already prefixed.
         if (prefix == null || prefix.isEmpty()) {
             tablePrefix = "";
         } else {
@@ -75,7 +81,21 @@ public class SQLManager extends ConnectionManager {
             }
             tablePrefix = prefix;
         }
+        instance = this;
+        this.plugin = plugin;
+        this.host = host;
+        this.database = database;
+        this.user = user;
+        this.pass = pass;
+        this.usermanager = new SQLUserManager(plugin, this);
+        this.lookupManager = new LookupManager(this, plugin);
+        this.invBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_INVBLOB, this, plugin) : null;
+        this.transactionBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_TRANSACTIONS_BLOB, this, plugin) : null;
         this.sqliteFile = sqliteFile;
+        // Built here rather than in field initialisers: those run before tablePrefix is assigned,
+        // and Table.toString() would resolve to an unprefixed name.
+        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), 200);
+        enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
     }
 
     public SQLUserManager getUserManager() {
@@ -104,9 +124,20 @@ public class SQLManager extends ConnectionManager {
         timeConnected = System.currentTimeMillis();
         plugin.info("Connecting to database...");
 
+        if (!isMySQL()) {
+            applyTempStoreDirectory(connection, plugin.getDataFolder());
+        }
+
+        this.migrationmanager = new MigrationManager(this, connection, plugin);
+        try {
+            migrationmanager.prepare();
+        } catch (SQLException e) {
+            migrationmanager.releaseLock();
+            throw e;
+        }
+
         try {
             executeTransaction(connection, () -> {
-                this.migrationmanager = new MigrationManager(this, connection, plugin);
                 migrationmanager.preTables();
 
                 createTables(connection);
@@ -126,6 +157,8 @@ public class SQLManager extends ConnectionManager {
                 plugin.warning("An error occurred during initialization. Rolling back changes.");
             }
             throw e;
+        } finally {
+            migrationmanager.releaseLock();
         }
 
         isConnected = true;
@@ -161,7 +194,6 @@ public class SQLManager extends ConnectionManager {
                 } catch (SQLException e) {
                     plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
                     plugin.print(e);
-                    break out;
                 }
                 plugin.info(Language.L.COMMAND__PURGE__COMPLETE_COUNT.translate(count));
                 setLast(connection, LastKeys.AUTO_PURGE, System.currentTimeMillis());
@@ -174,7 +206,49 @@ public class SQLManager extends ConnectionManager {
         isConnectedAndInitDone = true;
     }
 
+    /**
+     * Points SQLite's temporary directory at the plugin data folder.
+     *
+     * <p>The setting is process-wide ({@code sqlite3_temp_directory}), deprecated, and SQLite
+     * requires it to be set before any connection creates a temporary file. It therefore runs once
+     * during init rather than inside {@link #vacuum(Connection)}: the maintenance VACUUM must not
+     * need a writable system temporary partition.
+     *
+     * <p>SQLite only: MySQL has no such pragma, so this returns without issuing a statement there.
+     */
+    void applyTempStoreDirectory(Connection connection, File dir) {
+        if (isMySQL()) {
+            return;
+        }
+        if (dir == null) {
+            return;
+        }
+        if (!dir.mkdirs() && !dir.isDirectory()) {
+            plugin.warning("Unable to create the data folder " + dir
+                    + "; SQLite will keep using the system temporary directory.");
+            return;
+        }
+        String escaped = dir.getAbsolutePath().replace("'", "''");
+        try {
+            execute(connection, "PRAGMA temp_store_directory = '" + escaped + "'");
+        } catch (SQLException e) {
+            plugin.warning("Unable to point the SQLite temporary directory at " + dir + ": " + e.getMessage());
+        }
+    }
+
     protected void otherConnectTasks() {
+    }
+
+    /**
+     * A connection outside the pool, used for the migration lock. It has to carry its own
+     * auto-commit so the lock row is visible to other servers before the migration transaction
+     * commits.
+     */
+    public Connection openMigrationConnection() throws SQLException {
+        if (isMySQL()) {
+            return DriverManager.getConnection("jdbc:mysql://" + host + "/" + database, user, pass);
+        }
+        return DriverManager.getConnection("jdbc:sqlite:" + sqliteFile.getAbsolutePath());
     }
 
     public void close() {
@@ -207,16 +281,11 @@ public class SQLManager extends ConnectionManager {
             boolean ignored = backup.getParentFile().mkdirs();
         }
 
-//        if (plugin.getAPConfig().doDisableVacuum()) {
-//            plugin.info("Vacuum is disabled, creating physical copy instead");
         try {
             Files.copy(sqliteFile.toPath(), backup.toPath());
         } catch (IOException e) {
             plugin.warning("Failed to create backup.");
         }
-//        } else {
-//            execute("VACUUM INTO ?", connection, backup.getAbsolutePath());
-//        }
         return backup.getAbsolutePath();
     }
 
@@ -230,11 +299,6 @@ public class SQLManager extends ConnectionManager {
             transactionBlobManager.createTable(connection);
         }
 
-
-
-        uidManager.init(connection);
-        enumIDManager.init(connection);
-
         boolean doIndex = plugin.getAPConfig().isIndexing();
         if (doIndex) {
             plugin.info("Initializing and indexing tables... (this may take a while if you have a big database and it's the first time indexing)");
@@ -242,10 +306,11 @@ public class SQLManager extends ConnectionManager {
         for (Table table : Table.values()) {
             if (table.hasAPEntries() && table.exists(plugin)) {
                 execute(connection, table.getSQLCreateString(plugin));
-                if (doIndex) {
-                    for (String indexStatement : table.getIndexStatements(plugin.getPlatform())) {
-                        execute(connection, indexStatement);
-                    }
+                for (Table.Index index : Table.Index.values()) {
+                    if (!index.exists(table, plugin.getPlatform())) continue;
+                    // Uniqueness is correctness, not a performance option, so it is created even when indexing is off.
+                    if (!doIndex && !index.isUnique()) continue;
+                    createIndexIfAbsent(connection, table, index);
                 }
             }
         }
@@ -254,7 +319,8 @@ public class SQLManager extends ConnectionManager {
             stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_INVDIFF;
             stmt += " (time BIGINT, uid INT, slot INT, qty INT, blobid BIGINT, damage INT);";
             execute(connection, stmt);
-            execute(connection, "CREATE INDEX IF NOT EXISTS idx_" + Table.AUXPROTECT_INVDIFF + "_time_uid ON " + Table.AUXPROTECT_INVDIFF + " (time, uid)");
+            createIndexIfAbsent(connection, Table.AUXPROTECT_INVDIFF.toString(),
+                    "idx_" + Table.AUXPROTECT_INVDIFF + "_time_uid", false, "time, uid");
 
             stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_WORLDS;
             stmt += " (name varchar(255), wid SMALLINT);";
@@ -296,7 +362,7 @@ public class SQLManager extends ConnectionManager {
                     String ntext = results.getString("ntext");
                     String ptext = results.getString("ptext");
                     nextActionId = Math.max(nextActionId, Math.max(nid, pid) + 1);
-                    new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API_ACTIONS);
+                    new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
                 }
             }
         }
@@ -306,6 +372,9 @@ public class SQLManager extends ConnectionManager {
         if (getLast(connection, LastKeys.LEGACY_POSITIONS) == 0)
             setLast(connection, LastKeys.LEGACY_POSITIONS, System.currentTimeMillis());
     }
+
+    /** Test-only hook that runs immediately before the VACUUM statement; production leaves it null. */
+    static ThrowingRunnable<SQLException> vacuumStatementHook;
 
     public void vacuum(Connection connection) throws SQLException {
         if (plugin.getAPConfig().doDisableVacuum()) {
@@ -319,15 +388,21 @@ public class SQLManager extends ConnectionManager {
         }
         plugin.info(Language.L.COMMAND__PURGE__VACUUM.translate());
         try {
+            if (vacuumStatementHook != null) {
+                vacuumStatementHook.run();
+            }
             execute(connection, "VACUUM");
         } catch (SQLException e) {
+            // Maintenance must never block startup, and a skipped vacuum must not be stamped as
+            // done: the next start has to retry it. The early return keeps setLast out of reach.
             if (e.getErrorCode() == 13) {
-                plugin.info("Your machine has insufficient space in the temporary partition to condense the database. " +
-                        "If you keep running into this issue despite room on the disk, add the following line to the end of the config, with no indentation:\n" +
-                        "disablevacuum: true");
+                plugin.warning("Skipped the database vacuum: there is not enough room in the temporary partition ("
+                        + plugin.getDataFolder() + "). The plugin keeps running; free space and restart, or set disablevacuum: true.");
             } else {
-                throw e;
+                plugin.warning("Skipped the database vacuum: " + e.getMessage());
+                plugin.print(e);
             }
+            return;
         }
         setLast(connection, LastKeys.VACUUM, System.currentTimeMillis());
     }
@@ -731,5 +806,76 @@ public class SQLManager extends ConnectionManager {
 
     public String indexedBy(String index) {
         return String.format(isMySQL() ? "USE INDEX (%s)" : "INDEXED BY %s", index);
+    }
+
+    /**
+     * MySQL 8 accepts no conditional form of index creation or dropping, so existence is queried
+     * first and a plain statement is issued.
+     */
+    public boolean indexExists(Connection connection, String table, String index) throws SQLException {
+        final String resolved = resolveTableName(table);
+        if (isMySQL()) {
+            return query(connection, """
+                    SELECT 1 FROM information_schema.statistics
+                    WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?
+                    LIMIT 1""", ResultSet::next, resolved, index);
+        }
+        return query(connection, "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name=? AND name=?",
+                ResultSet::next, resolved, index);
+    }
+
+    /** Whether time is the primary key of the table, which enforces uniqueness just as well. */
+    public boolean timeIsPrimaryKey(Connection connection, String table) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(null, null, resolveTableName(table))) {
+            while (rs.next()) {
+                if ("time".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Nonnull
+    private String resolveTableName(@Nonnull String table) {
+        if (tablePrefix == null || tablePrefix.isEmpty() || table.startsWith(tablePrefix)) {
+            return table;
+        }
+        return tablePrefix + table;
+    }
+
+    public String getCreateIndexStatement(String table, String index, boolean unique, String columns) {
+        return "CREATE " + (unique ? "UNIQUE " : "") + "INDEX " + index + " ON " + resolveTableName(table) + " (" + columns + ")";
+    }
+
+    public void createIndexIfAbsent(Connection connection, String table, String index, boolean unique, String columns) throws SQLException {
+        if (indexExists(connection, table, index)) return;
+        execute(connection, getCreateIndexStatement(table, index, unique, columns));
+    }
+
+    public void createIndexIfAbsent(Connection connection, Table table, Table.Index index) throws SQLException {
+        if (indexExists(connection, table.toString(), index.getName(table))) return;
+        execute(connection, index.getCreate(table));
+    }
+
+    public void dropIndexIfPresent(Connection connection, String table, String index) throws SQLException {
+        if (!indexExists(connection, table, index)) return;
+        execute(connection, getDropIndexStatement(index, resolveTableName(table), false));
+    }
+
+    /**
+     * Drops indexes left behind by pre-v20 migrations: the unique (time, action_id) index, and the two
+     * non-unique time indexes the old action created and dropped again, which survive when a run dies
+     * in between. uidx_table_time is this version's own index and is never touched here.
+     */
+    public void dropLegacyTimeActionIndexes(Connection connection) throws SQLException {
+        for (Table table : Table.values()) {
+            if (!table.hasAPEntries()) continue;
+            String name = table.toString();
+            if (!tableExists(connection, name)) continue;
+            dropIndexIfPresent(connection, name, "uidx_" + table + "_time_action");
+            dropIndexIfPresent(connection, name, "idx_" + table + "_time");
+            dropIndexIfPresent(connection, name, "idx_" + table + "_action_time");
+        }
     }
 }

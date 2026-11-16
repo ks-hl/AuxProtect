@@ -35,6 +35,7 @@ import dev.heliosares.auxprotect.spigot.listeners.ShopGUIPlusListener;
 import dev.heliosares.auxprotect.spigot.listeners.WorldListener;
 import dev.heliosares.auxprotect.towny.TownyListener;
 import dev.heliosares.auxprotect.towny.TownyManager;
+import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.StackUtil;
 import dev.heliosares.auxprotect.utils.UpdateChecker;
@@ -100,7 +101,6 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     private ClaimInvCommand claiminvcommand;
     @Getter
     private APSCommand apcommand;
-    private int SERVER_VERSION;
     private boolean isShuttingDown;
     private String stackLog = "";
     @Setter
@@ -130,10 +130,6 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             return o.toString().toLowerCase();
         }
         return "#null";
-    }
-
-    public int getCompatabilityVersion() {
-        return SERVER_VERSION;
     }
 
     protected APSCommand createAPSCommand() {
@@ -167,15 +163,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             print(e1);
         }
 
-        debug("Parsing: " + Bukkit.getBukkitVersion());
-        try {
-            SERVER_VERSION = Integer.parseInt(Bukkit.getBukkitVersion().split("[.-]")[1]);
-        } catch (Exception e) {
-            warning("Failed to parse version string: \"" + Bukkit.getBukkitVersion() + "\". Defaulting to 1.16");
-            SERVER_VERSION = 16;
-            print(e);
-        }
-        debug("Compatibility version: " + SERVER_VERSION, 1);
+        debug("Compatibility version: " + MinecraftVersion.current(), 1);
 
         String user = null;
         String pass = null;
