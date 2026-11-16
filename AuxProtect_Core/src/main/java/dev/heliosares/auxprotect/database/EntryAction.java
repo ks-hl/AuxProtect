@@ -6,7 +6,12 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
+import lombok.Getter;
+import lombok.Setter;
 
+import java.nio.ByteBuffer;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -95,6 +100,9 @@ public class EntryAction {
     public static final EntryAction SMITH = new EntryAction("smith", 1157, Table.AUXPROTECT_INVENTORY);
     public static final EntryAction BUCKET = new EntryAction("bucket", 1158, 1159, Table.AUXPROTECT_INVENTORY);
 
+    public static final EntryAction CRATEOPEN = new EntryAction("crateopen", 1160, Table.AUXPROTECT_INVENTORY);
+    public static final EntryAction CRATEREWARD = new EntryAction("cratereward", 1161, Table.AUXPROTECT_INVENTORY);
+
     // COMMANDS
     public static final EntryAction COMMAND = new EntryAction("command", 1280, Table.AUXPROTECT_COMMANDS);
 
@@ -130,15 +138,18 @@ public class EntryAction {
 
     public static final EntryAction SHOP_SGP = new EntryAction("shop_sgp", 1500, 1501, Table.AUXPROTECT_TRANSACTIONS);
     public static final EntryAction SHOP_ESG = new EntryAction("shop_esg", 1502, 1503, Table.AUXPROTECT_TRANSACTIONS);
-    public static final EntryAction SHOP_DS = new EntryAction("shop_ds", 1504, 1505, Table.AUXPROTECT_TRANSACTIONS);
+    // SHOP_DS : 1504, 1505
     public static final EntryAction SHOP_CS = new EntryAction("shop_cs", 1506, 1507, Table.AUXPROTECT_TRANSACTIONS);
 
     public final boolean hasDual;
     public final int id;
     public final int idPos;
     public final String name;
+    @Getter
     private final Table table;
     private boolean enabled;
+    @Setter
+    @Getter
     private boolean lowestpriority;
 
     private String overridePText;
@@ -246,12 +257,12 @@ public class EntryAction {
             }
         }
         if (getTable() == null || !getTable().exists(plugin)) return false;
-        if (!plugin.getAPConfig().isPrivate()) {
+        if (!plugin.isPrivate()) {
             if (equals(IGNOREABANDONED) || equals(VEIN)) {
                 return false;
             }
         }
-        if (plugin.getPlatform() == PlatformType.BUNGEE) {
+        if (plugin.getPlatform().getLevel() == PlatformType.Level.PROXY) {
             return equals(MSG) ||
                     equals(COMMAND) ||
                     equals(CHAT) ||
@@ -261,14 +272,10 @@ public class EntryAction {
                     equals(CONNECT) ||
                     equals(PLUGINLOAD) ||
                     equals(KICK);
-        } else if (plugin.getPlatform() == PlatformType.SPIGOT) {
+        } else if (plugin.getPlatform().getLevel() == PlatformType.Level.SERVER) {
             return !equals(MSG) && !equals(CONNECT);
         }
-        throw new UnsupportedOperationException("Unknown platform " + plugin.getPlatform());
-    }
-
-    public Table getTable() {
-        return table;
+        throw new UnsupportedOperationException("Unknown level " + plugin.getPlatform().getLevel() + " for platform " + plugin.getPlatform());
     }
 
     public int getId(boolean state) {
@@ -303,14 +310,6 @@ public class EntryAction {
             return this.id == otherEntry.id && this.idPos == otherEntry.idPos;
         }
         return false;
-    }
-
-    public boolean isLowestpriority() {
-        return lowestpriority;
-    }
-
-    public void setLowestpriority(boolean lowestpriority) {
-        this.lowestpriority = lowestpriority;
     }
 
     public String getNode() {

@@ -9,20 +9,51 @@
     <name>AuxProtect</name>
 
     <modules>
-        <module>AuxProtect_1.20</module>
-        <module>AuxProtect_1.21</module>
-
         <module>AuxProtect_Core</module>
+
+        <module>AuxProtect_Spigot_1.20</module>
+        <module>AuxProtect_Spigot_1.21</module>
+        <module>AuxProtect_Spigot</module>
+
+        <module>AuxProtect_Velocity</module>
+
+        <module>AuxProtect_Package</module>
     </modules>
 
+    <profiles>
+        <profile>
+            <id>include-auxprotect-private</id>
+            <modules>
+                <module>AuxProtect_PrivateModule</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <properties>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF8</project.build.sourceEncoding>
-        <revision>1.3.4-pre4</revision>
+        <maven.compiler.release>17</maven.compiler.release>
+        <revision>1.4-pre1</revision>
     </properties>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                    <configuration>
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                                <version>1.18.38</version>
+                            </path>
+                        </annotationProcessorPaths>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -49,5 +80,38 @@
                 </executions>
             </plugin>
         </plugins>
+        <extensions>
+            <extension>
+                <groupId>org.apache.maven.wagon</groupId>
+                <artifactId>wagon-ssh-external</artifactId>
+                <version>3.5.3</version>
+            </extension>
+        </extensions>
     </build>
+
+    <repositories>
+        <repository>
+            <id>kshl-repo</id>
+            <url>https://maven.atownyserver.com/</url>
+        </repository>
+    </repositories>
+
+    <dependencies>
+        <dependency>
+            <groupId>dev.kshl</groupId>
+            <artifactId>KshLib</artifactId>
+            <version>2.0</version>
+        </dependency>
+    </dependencies>
+
+    <distributionManagement>
+        <repository>
+            <id>toaster5</id>
+            <url>scpexe://toaster5/var/www/maven</url>
+        </repository>
+        <snapshotRepository>
+            <id>toaster5</id>
+            <url>scpexe://toaster5/var/www/maven</url>
+        </snapshotRepository>
+    </distributionManagement>
 </project>

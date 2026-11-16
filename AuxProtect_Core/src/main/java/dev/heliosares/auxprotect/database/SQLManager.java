@@ -4,18 +4,24 @@ import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.exceptions.AlreadyExistsException;
-import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
-import dev.heliosares.auxprotect.towny.TownyManager;
 import dev.heliosares.auxprotect.utils.TimeUtil;
-import org.bukkit.Bukkit;
+import dev.kshl.kshlib.exceptions.BusyException;
+import dev.kshl.kshlib.function.ConnectionConsumer;
+import dev.kshl.kshlib.function.ConnectionFunction;
+import dev.kshl.kshlib.function.ThrowingRunnable;
+import dev.kshl.kshlib.sql.ConnectionManager;
+import dev.kshl.kshlib.sql.DAOField;
+import dev.kshl.kshlib.sql.SQLIDManager;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import lombok.Getter;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -26,19 +32,26 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.concurrent.atomic.AtomicInteger;
 
-public class SQLManager extends ConnectionPool {
+public class SQLManager extends ConnectionManager {
     public static final int MAX_LOOKUP_SIZE = 500000;
+    @Getter
     private static SQLManager instance;
     private final IAuxProtect plugin;
     private final HashMap<String, Integer> worlds = new HashMap<>();
+    @Getter
     private final File sqliteFile;
+    private final String host;
+    private final String database;
+    private final String user;
+    private final String pass;
+    @Getter
     private final LookupManager lookupManager;
-    private final InvDiffManager invDiffManager;
     private final BlobManager invBlobManager;
     private final BlobManager transactionBlobManager;
-    private final TownyManager townyManager;
     private final SQLUserManager usermanager;
+    @Getter
     private final String tablePrefix;
     int rowcount;
     private MigrationManager migrationmanager;
@@ -46,16 +59,19 @@ public class SQLManager extends ConnectionPool {
     private boolean isConnectedAndInitDone;
     private int nextWid;
     private int nextActionId = 1;
+    @Getter
+    private long timeConnected;
+    @Getter
+    @DAOField
+    private final SQLIDManager.Str uidManager;
+    @Getter
+    @DAOField
+    private final SQLIDManager.Str enumIDManager;
 
-    public SQLManager(IAuxProtect plugin, String target, String prefix, File sqliteFile, boolean mysql, String user, String pass) throws ClassNotFoundException {
-        super(plugin, target, mysql, user, pass);
-        instance = this;
-        this.plugin = plugin;
-        this.usermanager = new SQLUserManager(plugin, this);
-        this.lookupManager = new LookupManager(this, plugin);
-        this.invDiffManager = plugin.getPlatform() == PlatformType.SPIGOT ? new InvDiffManager(this, plugin) : null;
-        this.invBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_INVBLOB, this, plugin) : null;
-        this.transactionBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_TRANSACTIONS_BLOB, this, plugin) : null;
+    public SQLManager(IAuxProtect plugin, String host, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, IOException {
+        super(sqliteFile, host, database, user, pass, 10);
+        // The prefix is assigned first so that any Table.toString() called during construction is
+        // already prefixed.
         if (prefix == null || prefix.isEmpty()) {
             tablePrefix = "";
         } else {
@@ -65,39 +81,25 @@ public class SQLManager extends ConnectionPool {
             }
             tablePrefix = prefix;
         }
-        TownyManager tm = null;
-        if (plugin.getPlatform() == PlatformType.SPIGOT) {
-            try {
-                tm = new TownyManager((dev.heliosares.auxprotect.spigot.AuxProtectSpigot) plugin, this);
-            } catch (NoClassDefFoundError | IllegalStateException | ClassCastException ignored) {
-            }
-        }
-        this.townyManager = tm;
+        instance = this;
+        this.plugin = plugin;
+        this.host = host;
+        this.database = database;
+        this.user = user;
+        this.pass = pass;
+        this.usermanager = new SQLUserManager(plugin, this);
+        this.lookupManager = new LookupManager(this, plugin);
+        this.invBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_INVBLOB, this, plugin) : null;
+        this.transactionBlobManager = plugin.getPlatform() == PlatformType.SPIGOT ? new BlobManager(Table.AUXPROTECT_TRANSACTIONS_BLOB, this, plugin) : null;
         this.sqliteFile = sqliteFile;
-    }
-
-    public static SQLManager getInstance() {
-        return instance;
-    }
-
-    public String getTablePrefix() {
-        return tablePrefix;
+        // Built here rather than in field initialisers: those run before tablePrefix is assigned,
+        // and Table.toString() would resolve to an unprefixed name.
+        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), 200);
+        enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
     }
 
     public SQLUserManager getUserManager() {
         return usermanager;
-    }
-
-    public LookupManager getLookupManager() {
-        return lookupManager;
-    }
-
-    public InvDiffManager getInvDiffManager() {
-        return invDiffManager;
-    }
-
-    public TownyManager getTownyManager() {
-        return townyManager;
     }
 
     public int getCount() {
@@ -117,17 +119,46 @@ public class SQLManager extends ConnectionPool {
         return migrationmanager.getOriginalVersion();
     }
 
-    public void connect() throws SQLException, BusyException {
+    @Override
+    public void init(Connection connection) throws SQLException {
+        timeConnected = System.currentTimeMillis();
         plugin.info("Connecting to database...");
 
+        if (!isMySQL()) {
+            applyTempStoreDirectory(connection, plugin.getDataFolder());
+        }
+
+        this.migrationmanager = new MigrationManager(this, connection, plugin);
         try {
-            super.init(this::init);
+            migrationmanager.prepare();
         } catch (SQLException e) {
+            migrationmanager.releaseLock();
+            throw e;
+        }
+
+        try {
+            executeTransaction(connection, () -> {
+                migrationmanager.preTables();
+
+                createTables(connection);
+
+                usermanager.init(connection);
+
+                migrationmanager.postTables();
+
+                postTables(connection);
+
+                plugin.debug("table init done.");
+            });
+        } catch (Throwable e) {
             if (migrationmanager != null && migrationmanager.isMigrating()) {
-                plugin.warning(
-                        "Error while migrating database. This database will likely not work with the current version. You will need to restore a backup (plugins/AuxProtect/database/backups) and try again. Please contact the plugin developer if you are unable to complete migration.");
+                plugin.warning("An error occurred while migrating database. Rolling back changes.");
+            } else {
+                plugin.warning("An error occurred during initialization. Rolling back changes.");
             }
             throw e;
+        } finally {
+            migrationmanager.releaseLock();
         }
 
         isConnected = true;
@@ -136,7 +167,7 @@ public class SQLManager extends ConnectionPool {
         // Auto Purge
         out:
         if (plugin.getAPConfig().getAutoPurgePeriodicity() > 0) {
-            long timeSincePurge = System.currentTimeMillis() - getLast(LastKeys.AUTO_PURGE);
+            long timeSincePurge = System.currentTimeMillis() - getLast(connection, LastKeys.AUTO_PURGE);
             if (timeSincePurge < plugin.getAPConfig().getAutoPurgePeriodicity()) {
                 plugin.info(Language.L.COMMAND__PURGE__SKIPAUTO.translate(TimeUtil.millisToString(timeSincePurge)));
                 break out;
@@ -159,29 +190,85 @@ public class SQLManager extends ConnectionPool {
             }
             if (anypurge) {
                 try {
-                    plugin.info(Language.L.COMMAND__PURGE__UIDS.translate());
-                    count += purgeUIDs();
-
-                    if (!isMySQL()) plugin.getSqlManager().execute(plugin.getSqlManager()::vacuum, 30000L);
+                    if (!isMySQL()) vacuum(connection);
                 } catch (SQLException e) {
                     plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
                     plugin.print(e);
-                    break out;
                 }
                 plugin.info(Language.L.COMMAND__PURGE__COMPLETE_COUNT.translate(count));
-                setLast(LastKeys.AUTO_PURGE, System.currentTimeMillis());
+                setLast(connection, LastKeys.AUTO_PURGE, System.currentTimeMillis());
             }
         }
 
-        if (townyManager != null) townyManager.init();
+        otherConnectTasks();
 
         plugin.info("Init done.");
         isConnectedAndInitDone = true;
     }
 
+    /**
+     * Points SQLite's temporary directory at the plugin data folder.
+     *
+     * <p>The setting is process-wide ({@code sqlite3_temp_directory}), deprecated, and SQLite
+     * requires it to be set before any connection creates a temporary file. It therefore runs once
+     * during init rather than inside {@link #vacuum(Connection)}: the maintenance VACUUM must not
+     * need a writable system temporary partition.
+     *
+     * <p>SQLite only: MySQL has no such pragma, so this returns without issuing a statement there.
+     */
+    void applyTempStoreDirectory(Connection connection, File dir) {
+        if (isMySQL()) {
+            return;
+        }
+        if (dir == null) {
+            return;
+        }
+        if (!dir.mkdirs() && !dir.isDirectory()) {
+            plugin.warning("Unable to create the data folder " + dir
+                    + "; SQLite will keep using the system temporary directory.");
+            return;
+        }
+        String escaped = dir.getAbsolutePath().replace("'", "''");
+        try {
+            execute(connection, "PRAGMA temp_store_directory = '" + escaped + "'");
+        } catch (SQLException e) {
+            plugin.warning("Unable to point the SQLite temporary directory at " + dir + ": " + e.getMessage());
+        }
+    }
+
+    protected void otherConnectTasks() {
+    }
+
+    /**
+     * A connection outside the pool, used for the migration lock. It has to carry its own
+     * auto-commit so the lock row is visible to other servers before the migration transaction
+     * commits.
+     */
+    public Connection openMigrationConnection() throws SQLException {
+        if (isMySQL()) {
+            return DriverManager.getConnection("jdbc:mysql://" + host + "/" + database, user, pass);
+        }
+        return DriverManager.getConnection("jdbc:sqlite:" + sqliteFile.getAbsolutePath());
+    }
+
     public void close() {
         isConnected = false;
         super.close();
+    }
+
+    @Override
+    protected void debug(String line) {
+        plugin.debug(line, 5);
+    }
+
+    @Override
+    protected boolean checkAsync() {
+        return !plugin.isPrimaryThread();
+    }
+
+    @Override
+    protected boolean isDebug() {
+        return plugin.getAPConfig().getDebug() >= 5;
     }
 
     @Nullable
@@ -194,193 +281,144 @@ public class SQLManager extends ConnectionPool {
             boolean ignored = backup.getParentFile().mkdirs();
         }
 
-//        if (plugin.getAPConfig().doDisableVacuum()) {
-//            plugin.info("Vacuum is disabled, creating physical copy instead");
         try {
             Files.copy(sqliteFile.toPath(), backup.toPath());
         } catch (IOException e) {
             plugin.warning("Failed to create backup.");
         }
-//        } else {
-//            execute("VACUUM INTO ?", connection, backup.getAbsolutePath());
-//        }
         return backup.getAbsolutePath();
     }
 
-    private void init(Connection connection) throws SQLException, BusyException {
-        connection.setAutoCommit(false);
-        try {
-            this.migrationmanager = new MigrationManager(this, connection, plugin);
-            migrationmanager.preTables();
+    protected void createTables(Connection connection) throws SQLException {
 
-            if (invDiffManager != null) {
-                invDiffManager.createTable(connection);
-            }
+        if (invBlobManager != null) {
+            invBlobManager.createTable(connection);
+        }
 
-            if (invBlobManager != null) {
-                invBlobManager.createTable(connection);
-            }
+        if (transactionBlobManager != null) {
+            transactionBlobManager.createTable(connection);
+        }
 
-            if (transactionBlobManager != null) {
-                transactionBlobManager.createTable(connection);
-            }
-
-            for (Table table : Table.values()) {
-                if (table.hasAPEntries() && table.exists(plugin)) {
-                    execute(table.getSQLCreateString(plugin), connection);
+        boolean doIndex = plugin.getAPConfig().isIndexing();
+        if (doIndex) {
+            plugin.info("Initializing and indexing tables... (this may take a while if you have a big database and it's the first time indexing)");
+        }
+        for (Table table : Table.values()) {
+            if (table.hasAPEntries() && table.exists(plugin)) {
+                execute(connection, table.getSQLCreateString(plugin));
+                for (Table.Index index : Table.Index.values()) {
+                    if (!index.exists(table, plugin.getPlatform())) continue;
+                    // Uniqueness is correctness, not a performance option, so it is created even when indexing is off.
+                    if (!doIndex && !index.isUnique()) continue;
+                    createIndexIfAbsent(connection, table, index);
                 }
             }
-            String stmt;
-            if (plugin.getPlatform() == PlatformType.SPIGOT) {
-                stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_INVDIFF;
-                stmt += " (time BIGINT, uid INT, slot INT, qty INT, blobid BIGINT, damage INT);";
-                execute(stmt, connection);
+        }
+        String stmt;
+        if (plugin.getPlatform() == PlatformType.SPIGOT) {
+            stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_INVDIFF;
+            stmt += " (time BIGINT, uid INT, slot INT, qty INT, blobid BIGINT, damage INT);";
+            execute(connection, stmt);
+            createIndexIfAbsent(connection, Table.AUXPROTECT_INVDIFF.toString(),
+                    "idx_" + Table.AUXPROTECT_INVDIFF + "_time_uid", false, "time, uid");
 
-                stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_WORLDS;
-                stmt += " (name varchar(255), wid SMALLINT);";
-                execute(stmt, connection);
+            stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_WORLDS;
+            stmt += " (name varchar(255), wid SMALLINT);";
+            execute(connection, stmt);
 
-                stmt = "SELECT * FROM " + Table.AUXPROTECT_WORLDS + ";";
-                debugSQLStatement(stmt);
-                try (Statement statement = connection.createStatement()) {
-                    try (ResultSet results = statement.executeQuery(stmt)) {
-                        while (results.next()) {
-                            String world = results.getString("name");
-                            int wid = results.getInt("wid");
-                            worlds.put(world, wid);
-                            if (wid >= nextWid) {
-                                nextWid = wid + 1;
-                            }
-                        }
-                    }
-                }
-            }
-
-            stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_LASTS;
-            stmt += " (name SMALLINT PRIMARY KEY, value BIGINT);";
-            execute(stmt, connection);
-            for (LastKeys key : LastKeys.values()) {
-                try {
-                    execute("INSERT INTO " + Table.AUXPROTECT_LASTS + " (name, value) VALUES (?,?)", connection, key.id);
-                } catch (SQLException ignored) {
-                    // Ensures each LastKeys has a value, so we can just UPDATE later
-                }
-            }
-
-            stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_API_ACTIONS
-                    + " (name varchar(255), nid SMALLINT, pid SMALLINT, ntext varchar(255), ptext varchar(255), owner varchar(255), created BIGINT);";
-            execute(stmt, connection);
-
-            stmt = "SELECT * FROM " + Table.AUXPROTECT_API_ACTIONS + ";";
+            stmt = "SELECT * FROM " + Table.AUXPROTECT_WORLDS + ";";
             debugSQLStatement(stmt);
             try (Statement statement = connection.createStatement()) {
                 try (ResultSet results = statement.executeQuery(stmt)) {
                     while (results.next()) {
-                        String key = results.getString("name");
-                        int nid = results.getInt("nid");
-                        int pid = results.getInt("pid");
-                        String ntext = results.getString("ntext");
-                        String ptext = results.getString("ptext");
-                        nextActionId = Math.max(nextActionId, Math.max(nid, pid) + 1);
-                        new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
-                    }
-                }
-            }
-
-            usermanager.init(connection);
-
-            migrationmanager.postTables();
-
-            if (invDiffManager != null) {
-                invDiffManager.init(connection);
-            }
-
-            if (invBlobManager != null) {
-                invBlobManager.init(connection);
-            }
-
-            if (transactionBlobManager != null) {
-                transactionBlobManager.init(connection);
-            }
-
-            if (getLast(LastKeys.LEGACY_POSITIONS, connection) == 0)
-                setLast(LastKeys.LEGACY_POSITIONS, System.currentTimeMillis(), connection);
-
-            connection.commit();
-            plugin.debug("table init done.");
-        } catch (Throwable t) {
-            plugin.warning("An error occurred during initialization. Rolling back changes.");
-            connection.rollback();
-            throw t;
-        } finally {
-            if (!connection.getAutoCommit()) connection.setAutoCommit(true);
-        }
-    }
-
-    public int purgeUIDs() throws SQLException, BusyException {
-        int count = executeReturn(connection -> {
-            connection.setAutoCommit(false);
-            try {
-                // Step 1: Create a Temporary Table
-                execute("CREATE TEMP" + (isMySQL() ? "ORARY" : "") + " TABLE temp_uids (uid INT PRIMARY KEY)", connection);
-
-                // Step 2: Insert Data into the Temporary Table
-                for (Table table : Table.values()) {
-                    if (table.hasAPEntries() && table.exists(plugin)) {
-                        execute("INSERT" + (isMySQL() ? "" : " OR") + " IGNORE INTO temp_uids (uid) SELECT uid FROM " + table, connection);
-                        if (!table.hasStringTarget()) {
-                            execute("INSERT" + (isMySQL() ? "" : " OR") + " IGNORE INTO temp_uids (uid) SELECT target_id FROM " + table, connection);
+                        String world = results.getString("name");
+                        int wid = results.getInt("wid");
+                        worlds.put(world, wid);
+                        if (wid >= nextWid) {
+                            nextWid = wid + 1;
                         }
                     }
                 }
-
-                // Step 3: Delete the UIDs
-                int count_ = executeReturnRows(connection, "DELETE FROM auxprotect_uids WHERE uid IN (SELECT auxprotect_uids.uid FROM auxprotect_uids LEFT JOIN temp_uids AS temp ON auxprotect_uids.uid = temp.uid WHERE temp.uid IS NULL)");
-
-                // Step 4: Drop the Temporary Table
-                execute("DROP " + (isMySQL() ? "TEMPORARY " : "") + "TABLE IF EXISTS temp_uids", connection);
-
-                connection.commit();
-
-                return count_;
-            } catch (Throwable t) {
-                connection.rollback();
-                throw t;
-            } finally {
-                if (!connection.getAutoCommit()) connection.setAutoCommit(true);
             }
-        }, 30000L, Integer.class);
+        }
 
-        // Log and Clear Cache
-        plugin.debug("Purged " + count + " UIDs");
-        this.usermanager.clearCache();
+        execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_LASTS + " (name SMALLINT PRIMARY KEY, value BIGINT)");
+        for (LastKeys key : LastKeys.values()) {
+            try {
+                execute(connection, "INSERT INTO " + Table.AUXPROTECT_LASTS + " (name) VALUES (?)", key.id);
+            } catch (SQLException ignored) {
+                // Ensures each LastKeys has a value, so we can just UPDATE later
+            }
+        }
 
-        return count;
+        execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_API_ACTIONS + " (name varchar(255), nid SMALLINT, pid SMALLINT, ntext varchar(255), ptext varchar(255), owner varchar(255), created BIGINT)");
+
+        try (Statement statement = connection.createStatement()) {
+            try (ResultSet results = statement.executeQuery("SELECT * FROM " + Table.AUXPROTECT_API_ACTIONS)) {
+                while (results.next()) {
+                    String key = results.getString("name");
+                    int nid = results.getInt("nid");
+                    int pid = results.getInt("pid");
+                    String ntext = results.getString("ntext");
+                    String ptext = results.getString("ptext");
+                    nextActionId = Math.max(nextActionId, Math.max(nid, pid) + 1);
+                    new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
+                }
+            }
+        }
     }
+
+    protected void postTables(Connection connection) throws SQLException {
+        if (getLast(connection, LastKeys.LEGACY_POSITIONS) == 0)
+            setLast(connection, LastKeys.LEGACY_POSITIONS, System.currentTimeMillis());
+    }
+
+    /** Test-only hook that runs immediately before the VACUUM statement; production leaves it null. */
+    static ThrowingRunnable<SQLException> vacuumStatementHook;
 
     public void vacuum(Connection connection) throws SQLException {
         if (plugin.getAPConfig().doDisableVacuum()) {
             plugin.info("Vacuum is disabled. To force this run `ap sqli vacuum` from the console.");
             return;
         }
-        long sinceLastVac = System.currentTimeMillis() - getLast(LastKeys.VACUUM, connection);
+        long sinceLastVac = System.currentTimeMillis() - getLast(connection, LastKeys.VACUUM);
         if (sinceLastVac < 24L * 3600000L * 6L) {
             plugin.info(Language.L.COMMAND__PURGE__NOTVACUUM.translate(TimeUtil.millisToString(sinceLastVac)));
             return;
         }
         plugin.info(Language.L.COMMAND__PURGE__VACUUM.translate());
         try {
-            execute("VACUUM", connection);
-        } catch (SQLException e) {
-            if (e.getErrorCode() == 13) {
-                plugin.info("Your machine has insufficient space in the temporary partition to condense the database. " +
-                        "If you keep running into this issue despite room on the disk, add the following line to the end of the config, with no indentation:\n" +
-                        "disablevacuum: true");
-            } else {
-                throw e;
+            if (vacuumStatementHook != null) {
+                vacuumStatementHook.run();
             }
+            execute(connection, "VACUUM");
+        } catch (SQLException e) {
+            // Maintenance must never block startup, and a skipped vacuum must not be stamped as
+            // done: the next start has to retry it. The early return keeps setLast out of reach.
+            if (e.getErrorCode() == 13) {
+                plugin.warning("Skipped the database vacuum: there is not enough room in the temporary partition ("
+                        + plugin.getDataFolder() + "). The plugin keeps running; free space and restart, or set disablevacuum: true.");
+            } else {
+                plugin.warning("Skipped the database vacuum: " + e.getMessage());
+                plugin.print(e);
+            }
+            return;
         }
-        setLast(LastKeys.VACUUM, System.currentTimeMillis(), connection);
+        setLast(connection, LastKeys.VACUUM, System.currentTimeMillis());
+    }
+
+    protected boolean putPosEntry(PreparedStatement preparedStatement, DbEntry dbEntry, AtomicInteger i) throws SQLException {
+        return false;
+    }
+
+    protected void putXrayEntry(PreparedStatement preparedStatement, DbEntry dbEntry, AtomicInteger i) throws SQLException {
+    }
+
+    protected boolean putSingleItemEntry(PreparedStatement preparedStatement, DbEntry dbEntry, AtomicInteger i) throws SQLException, BusyException {
+        return false;
+    }
+
+    protected void putTransaction(PreparedStatement preparedStatement, DbEntry dbEntry, AtomicInteger i) throws SQLException, BusyException {
     }
 
 
@@ -390,7 +428,7 @@ public class SQLManager extends ConnectionPool {
             entries = new ArrayList<>();
 
             DbEntry entry;
-            while ((entry = table.queue.poll()) != null) {
+            while (entries.size() < 128 && (entry = table.queue.poll()) != null) {
                 entries.add(entry);
             }
         }
@@ -402,7 +440,7 @@ public class SQLManager extends ConnectionPool {
         StringBuilder stmt = new StringBuilder("INSERT INTO " + table + " ");
         int numColumns = table.getNumColumns(plugin.getPlatform());
         String inc = Table.getValuesTemplate(numColumns);
-        final boolean hasLocation = plugin.getPlatform() == PlatformType.SPIGOT && table.hasLocation();
+        final boolean hasLocation = table.hasLocation(plugin.getPlatform());
         final boolean hasData = table.hasData();
         final boolean hasAction = table.hasActionId();
         final boolean hasLook = table.hasLook();
@@ -418,73 +456,68 @@ public class SQLManager extends ConnectionPool {
         }
         try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
 
-            int i = 1;
+            AtomicInteger i = new AtomicInteger(1);
             for (DbEntry dbEntry : entries) {
-                int prior = i;
-                statement.setLong(i++, dbEntry.getTime());
-                statement.setInt(i++, dbEntry.getUid());
+                final int prior = i.get();
+                statement.setLong(i.getAndIncrement(), dbEntry.getSnowflake());
+                statement.setInt(i.getAndIncrement(), dbEntry.getUid());
                 int action = dbEntry.getState() ? dbEntry.getAction().idPos : dbEntry.getAction().id;
 
                 if (hasAction) {
-                    statement.setInt(i++, action);
+                    statement.setInt(i.getAndIncrement(), action);
                 }
                 if (hasLocation) {
-                    statement.setInt(i++, getWID(dbEntry.getWorld()));
-                    statement.setInt(i++, dbEntry.getX());
-                    statement.setInt(i++, Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
-                    statement.setInt(i++, dbEntry.getZ());
+                    statement.setInt(i.getAndIncrement(), getWID(dbEntry.getWorld()));
+                    statement.setInt(i.getAndIncrement(), dbEntry.getX());
+                    statement.setInt(i.getAndIncrement(), Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
+                    statement.setInt(i.getAndIncrement(), dbEntry.getZ());
 
-                    if (dbEntry instanceof PosEntry posEntry) statement.setByte(i++, posEntry.getIncrement());
-                    else if (table == Table.AUXPROTECT_POSITION) statement.setByte(i++, (byte) 0);
+                    if (!putPosEntry(statement, dbEntry, i) && table == Table.AUXPROTECT_POSITION) {
+                        statement.setByte(i.getAndIncrement(), (byte) 0);
+                    }
                 }
                 if (hasLook) {
-                    statement.setInt(i++, dbEntry.getPitch());
-                    statement.setInt(i++, dbEntry.getYaw());
+                    statement.setInt(i.getAndIncrement(), dbEntry.getPitch());
+                    statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
                 }
                 if (table.hasStringTarget()) {
                     String target = sanitize(dbEntry.getTargetUUID());
-                    statement.setString(i++, target);
+                    statement.setString(i.getAndIncrement(), target);
                     if (table == Table.AUXPROTECT_LONGTERM) {
-                        statement.setInt(i++, target.toLowerCase().hashCode());
+                        statement.setInt(i.getAndIncrement(), target.toLowerCase().hashCode());
                     }
                 } else {
-                    statement.setInt(i++, dbEntry.getTargetId());
+                    statement.setInt(i.getAndIncrement(), dbEntry.getTargetId());
                 }
-                if (dbEntry instanceof XrayEntry) {
-                    statement.setShort(i++, ((XrayEntry) dbEntry).getRating());
-                }
+
+                putXrayEntry(statement, dbEntry, i);
+
                 if (hasData) {
-                    statement.setString(i++, sanitize(dbEntry.getData()));
+                    statement.setString(i.getAndIncrement(), sanitize(dbEntry.getData()));
                 }
                 if (table.hasBlob()) {
                     if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                        setBlob(connection, statement, i++, dbEntry.getBlob());
-                    } else statement.setNull(i++, Types.NULL);
+                        statement.setBytes(i.getAndIncrement(), dbEntry.getBlob());
+                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
                 } else if (table.hasBlobID()) {
                     if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                        long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob());
-                        statement.setLong(i++, blobid);
-                    } else statement.setNull(i++, Types.NULL);
+                        long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob(), dbEntry.getSnowflake());
+                        statement.setLong(i.getAndIncrement(), blobid);
+                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
                     if (table.hasItemMeta()) {
-                        if (dbEntry instanceof SingleItemEntry sientry && sientry.getItem() != null) {
-                            statement.setInt(i++, sientry.getQty());
-                            statement.setInt(i++, sientry.getDamage());
-                        } else {
-                            statement.setNull(i++, Types.NULL);
-                            statement.setNull(i++, Types.NULL);
+                        if (!putSingleItemEntry(statement, dbEntry, i)) {
+                            statement.setNull(i.getAndIncrement(), Types.NULL);
+                            statement.setNull(i.getAndIncrement(), Types.NULL);
                         }
                     }
                 }
-                if (dbEntry instanceof TransactionEntry transactionEntry) {
-                    statement.setShort(i++, transactionEntry.getQuantity());
-                    statement.setDouble(i++, transactionEntry.getCost());
-                    statement.setDouble(i++, transactionEntry.getBalance());
-                    statement.setInt(i++, transactionEntry.getTargetId2());
-                }
-                if (i - prior != numColumns) {
+
+                putTransaction(statement, dbEntry, i);
+
+                if (i.get() - prior != numColumns) {
                     plugin.warning("Incorrect number of columns provided inserting action "
                             + dbEntry.getAction().toString() + " into " + table);
-                    plugin.warning(i - prior + " =/= " + numColumns);
+                    plugin.warning(i.get() - prior + " =/= " + numColumns);
                     plugin.warning("Statement: " + stmt);
                     throw new IllegalArgumentException();
                 }
@@ -501,6 +534,12 @@ public class SQLManager extends ConnectionPool {
     }
 
     public int purge(Table table, long time) throws SQLException, BusyException {
+        return execute(connection -> {
+            return purge(connection, table, time);
+        }, 3000L);
+    }
+
+    public int purge(Connection connection, Table table, long time) throws SQLException {
         if (!isConnected)
             return 0;
         if (time < Table.MIN_PURGE_INTERVAL) {
@@ -518,37 +557,23 @@ public class SQLManager extends ConnectionPool {
                 if (!table1.canPurge()) {
                     continue;
                 }
-                count += purge(table1, time);
+                count += purge(connection, table1, time);
             }
             return count;
         }
+        long snowflake = (System.currentTimeMillis() - time) * Snowflake.COUNTER_FACTOR;
 
-        count += executeReturnRows("DELETE FROM " + table + " WHERE (time < ?);",
-                System.currentTimeMillis() - time);
+        count += executeReturnRows(connection, "DELETE FROM " + table + " WHERE (time < ?);", snowflake);
         if (table == Table.AUXPROTECT_INVENTORY) {
-            count += executeReturnRows("DELETE FROM " + Table.AUXPROTECT_INVDIFF + " WHERE (time < ?);",
-                    System.currentTimeMillis() - time);
-            count += executeReturnRows("DELETE FROM " + Table.AUXPROTECT_INVDIFFBLOB + " WHERE "
+            count += executeReturnRows(connection, "DELETE FROM " + Table.AUXPROTECT_INVDIFF + " WHERE (time < ?)", snowflake);
+            count += executeReturnRows(connection, "DELETE FROM " + Table.AUXPROTECT_INVDIFFBLOB + " WHERE "
                     + Table.AUXPROTECT_INVDIFFBLOB + ".blobid NOT IN (SELECT DISTINCT blobid FROM "
-                    + Table.AUXPROTECT_INVDIFF + " WHERE blobid" + (isMySQL() ? " IS" : "") + " NOT NULL);");
-            count += executeReturnRows("DELETE FROM " + Table.AUXPROTECT_INVBLOB + " WHERE "
+                    + Table.AUXPROTECT_INVDIFF + " WHERE blobid" + (isMySQL() ? " IS" : "") + " NOT NULL)");
+            count += executeReturnRows(connection, "DELETE FROM " + Table.AUXPROTECT_INVBLOB + " WHERE "
                     + Table.AUXPROTECT_INVBLOB + ".blobid NOT IN (SELECT DISTINCT blobid FROM "
-                    + Table.AUXPROTECT_INVENTORY + " WHERE blobid" + (isMySQL() ? " IS" : "") + " NOT NULL);");
+                    + Table.AUXPROTECT_INVENTORY + " WHERE blobid" + (isMySQL() ? " IS" : "") + " NOT NULL)");
         }
         return count;
-    }
-
-    public void updateXrayEntry(XrayEntry entry) throws SQLException, BusyException {
-        if (!isConnected)
-            return;
-        String stmt = "UPDATE " + entry.getAction().getTable().toString();
-        stmt += "\nSET rating=?, data=?";
-        stmt += "\nWHERE time = ? AND uid = ? AND target_id = ?";
-
-        if (executeReturnRows(stmt, entry.getRating(), sanitize(entry.getData()), entry.getTime(), entry.getUid(), entry.getTargetId()) > 1) {
-            plugin.warning("Updated multiple entries when updating the following entry:");
-            Results.sendEntry(plugin, plugin.getConsoleSender(), entry, 0, true, true, true);
-        }
     }
 
     public synchronized int getWID(String world) {
@@ -556,8 +581,7 @@ public class SQLManager extends ConnectionPool {
             return worlds.get(world);
         }
 
-        //TODO move check to AuxProtectSpigot
-        if (world == null || Bukkit.getWorld(world) == null) {
+        if (!plugin.doesWorldExist(world)) {
             return -1;
         }
 
@@ -585,7 +609,7 @@ public class SQLManager extends ConnectionPool {
 
         String stmt = "SELECT * FROM " + Table.AUXPROTECT_XRAY + " WHERE rating=-1";
         if (since > 0) {
-            stmt += " AND time>" + since;
+            stmt += " AND time>" + since * Snowflake.COUNTER_FACTOR;
         }
         try {
             return lookupManager.lookup(Table.AUXPROTECT_XRAY, stmt, null);
@@ -629,8 +653,7 @@ public class SQLManager extends ConnectionPool {
         return switch (table) {
             case AUXPROTECT_INVENTORY -> invBlobManager;
             case AUXPROTECT_TRANSACTIONS -> transactionBlobManager;
-            default ->
-                    throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
+            default -> throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
         };
     }
 
@@ -655,23 +678,18 @@ public class SQLManager extends ConnectionPool {
     }
 
     public int count(Table table) throws SQLException, BusyException {
-        return executeReturn(connection -> count(connection, table.toString(), null), 5000L, Integer.class);
+        return execute((ConnectionFunction<Integer>) connection -> count(connection, table.toString()), 5000L);
     }
 
     public byte[] getBlob(DbEntry entry) throws SQLException, BusyException {
-        if (entry.getAction().getTable().hasBlob())
-            return executeReturn(connection -> {
-                try (PreparedStatement pstmt = connection.prepareStatement("SELECT ablob FROM " + entry.getAction().getTable() + " WHERE time=" + entry.getTime() + " LIMIT 1")) {
-                    try (ResultSet rs = pstmt.executeQuery()) {
-                        if (rs.next()) {
-                            return getBlob(rs, 1);
-                        }
-                    }
-                }
-                return null;
-            }, 30000L, byte[].class);
-
-        return getBlobManager(entry.getAction().getTable()).getBlob(entry);
+        if (entry.getAction().getTable().hasBlob()) {
+            return query("SELECT ablob FROM " + entry.getAction().getTable() + " WHERE time=? LIMIT 1", rs -> {
+                if (!rs.next()) return null;
+                return getBlob(rs, 1);
+            }, 10000L, entry.getSnowflake());
+        } else {
+            return getBlobManager(entry.getAction().getTable()).getBlob(entry);
+        }
     }
 
     public void getMultipleBlobs(DbEntry... entries) throws SQLException, BusyException {
@@ -683,18 +701,16 @@ public class SQLManager extends ConnectionPool {
                 if (table == null) table = entry.getAction().getTable();
                 else if (table != entry.getAction().getTable())
                     throw new IllegalArgumentException("Incompatible actions");
-                stmt.append(entry.getTime()).append(",");
-                entryHash.put(entry.getTime(), entry);
+                stmt.append(entry.getSnowflake()).append(",");
+                entryHash.put(entry.getSnowflake(), entry);
             }
             if (table == null) return;
             stmt = new StringBuilder(String.format(stmt.substring(0, stmt.length() - 1), table) + ")");
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt.toString())) {
-                try (ResultSet rs = pstmt.executeQuery()) {
-                    while (rs.next()) {
-                        entryHash.get(rs.getLong("time")).setBlob(getBlob(rs, "ablob"));
-                    }
+            query(connection, stmt.toString(), rs -> {
+                while (rs.next()) {
+                    entryHash.get(rs.getLong("time")).setBlob(getBlob(rs, "ablob"));
                 }
-            }
+            });
         }, 30000L);
     }
 
@@ -703,32 +719,21 @@ public class SQLManager extends ConnectionPool {
     }
 
     public void cleanup() {
-        usermanager.cleanup();
-        if (townyManager != null) {
-            townyManager.cleanup();
+        if (usermanager != null) {
+            usermanager.cleanup();
         }
-        if (invDiffManager != null) {
-            invDiffManager.cleanup();
+        if (invBlobManager != null) {
+            invBlobManager.cleanup();
+        }
+        if (transactionBlobManager != null) {
+            transactionBlobManager.cleanup();
         }
     }
 
     public void tick() {
         if (!isConnected() || !isConnectedAndInitDone) return;
         try {
-            execute(connection -> {
-                Arrays.asList(Table.values()).forEach(t -> {
-                    try {
-                        put(connection, t, null);
-                    } catch (BusyException ignored) {
-                        // Only thrown by UID lookups. Shouldn't happen because this thread already has the lock
-                    } catch (SQLException e) {
-                        plugin.print(e);
-                    }
-                });
-                if (invDiffManager != null) {
-                    invDiffManager.put(connection);
-                }
-            }, 0L);
+            execute(this::tickPuts, 0L);
         } catch (BusyException ignored) {
         } catch (SQLException e) {
             plugin.print(e);
@@ -736,23 +741,34 @@ public class SQLManager extends ConnectionPool {
         cleanup();
     }
 
-    //TODO implement
-    public void setLast(LastKeys key, long value) throws SQLException, BusyException {
-        key.value = value;
-        execute(connection -> setLast(key, value, connection), 30000L);
+    protected void tickPuts(Connection connection) {
+        Arrays.asList(Table.values()).forEach(t -> {
+            try {
+                put(connection, t, null);
+            } catch (BusyException ignored) {
+                // Only thrown by UID lookups. Shouldn't happen because this thread already has the lock
+            } catch (SQLException e) {
+                plugin.print(e);
+            }
+        });
     }
 
-    public void setLast(LastKeys key, long value, Connection connection) throws SQLException {
+    public void setLast(LastKeys key, long value) throws SQLException, BusyException {
         key.value = value;
-        execute("UPDATE " + Table.AUXPROTECT_LASTS + " SET value=? WHERE name=?", connection, value, key.id);
+        execute((ConnectionConsumer) connection -> setLast(connection, key, value), 30000L);
+    }
+
+    public void setLast(Connection connection, LastKeys key, long value) throws SQLException {
+        key.value = value;
+        execute(connection, "UPDATE " + Table.AUXPROTECT_LASTS + " SET value=? WHERE name=?", value, key.id);
     }
 
     public long getLast(LastKeys key) throws SQLException, BusyException {
         if (key.value != null) return key.value;
-        return executeReturn(connection -> getLast(key, connection), 30000L, Long.class);
+        return execute((ConnectionFunction<Long>) connection -> getLast(connection, key), 30000L);
     }
 
-    public long getLast(LastKeys key, Connection connection) throws SQLException {
+    public long getLast(Connection connection, LastKeys key) throws SQLException {
         if (key.value != null) return key.value;
         try (PreparedStatement stmt = connection.prepareStatement("SELECT value FROM " + Table.AUXPROTECT_LASTS + " WHERE name=?")) {
             stmt.setShort(1, key.id);
@@ -769,6 +785,9 @@ public class SQLManager extends ConnectionPool {
         return migrationmanager.getProgressString();
     }
 
+    protected IAuxProtect getPlugin() {
+        return plugin;
+    }
 
     public enum LastKeys {
         AUTO_PURGE(1), VACUUM(2), TELEMETRY(3), LEGACY_POSITIONS(4);
@@ -778,6 +797,85 @@ public class SQLManager extends ConnectionPool {
 
         LastKeys(int id) {
             this.id = (short) id;
+        }
+    }
+
+    public DbEntry convertToTransactionEntryForMigration(DbEntry entry, EntryAction action, short quantity, double cost, double balance, int target_id2) throws SQLException, BusyException {
+        return null;
+    }
+
+    public String indexedBy(String index) {
+        return String.format(isMySQL() ? "USE INDEX (%s)" : "INDEXED BY %s", index);
+    }
+
+    /**
+     * MySQL 8 accepts no conditional form of index creation or dropping, so existence is queried
+     * first and a plain statement is issued.
+     */
+    public boolean indexExists(Connection connection, String table, String index) throws SQLException {
+        final String resolved = resolveTableName(table);
+        if (isMySQL()) {
+            return query(connection, """
+                    SELECT 1 FROM information_schema.statistics
+                    WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?
+                    LIMIT 1""", ResultSet::next, resolved, index);
+        }
+        return query(connection, "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name=? AND name=?",
+                ResultSet::next, resolved, index);
+    }
+
+    /** Whether time is the primary key of the table, which enforces uniqueness just as well. */
+    public boolean timeIsPrimaryKey(Connection connection, String table) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(null, null, resolveTableName(table))) {
+            while (rs.next()) {
+                if ("time".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Nonnull
+    private String resolveTableName(@Nonnull String table) {
+        if (tablePrefix == null || tablePrefix.isEmpty() || table.startsWith(tablePrefix)) {
+            return table;
+        }
+        return tablePrefix + table;
+    }
+
+    public String getCreateIndexStatement(String table, String index, boolean unique, String columns) {
+        return "CREATE " + (unique ? "UNIQUE " : "") + "INDEX " + index + " ON " + resolveTableName(table) + " (" + columns + ")";
+    }
+
+    public void createIndexIfAbsent(Connection connection, String table, String index, boolean unique, String columns) throws SQLException {
+        if (indexExists(connection, table, index)) return;
+        execute(connection, getCreateIndexStatement(table, index, unique, columns));
+    }
+
+    public void createIndexIfAbsent(Connection connection, Table table, Table.Index index) throws SQLException {
+        if (indexExists(connection, table.toString(), index.getName(table))) return;
+        execute(connection, index.getCreate(table));
+    }
+
+    public void dropIndexIfPresent(Connection connection, String table, String index) throws SQLException {
+        if (!indexExists(connection, table, index)) return;
+        execute(connection, getDropIndexStatement(index, resolveTableName(table), false));
+    }
+
+    /**
+     * Drops indexes left behind by pre-v20 migrations: the unique (time, action_id) index, and the two
+     * non-unique time indexes the old action created and dropped again, which survive when a run dies
+     * in between. uidx_table_time is this version's own index and is never touched here.
+     */
+    public void dropLegacyTimeActionIndexes(Connection connection) throws SQLException {
+        for (Table table : Table.values()) {
+            if (!table.hasAPEntries()) continue;
+            String name = table.toString();
+            if (!tableExists(connection, name)) continue;
+            dropIndexIfPresent(connection, name, "uidx_" + table + "_time_action");
+            dropIndexIfPresent(connection, name, "idx_" + table + "_time");
+            dropIndexIfPresent(connection, name, "idx_" + table + "_action_time");
         }
     }
 }

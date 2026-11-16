@@ -1,28 +1,31 @@
 package dev.heliosares.auxprotect.core;
 
+import dev.heliosares.auxprotect.adapters.sender.PositionedSender;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.api.AuxProtectAPI;
 import dev.heliosares.auxprotect.core.Language.L;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
+import dev.heliosares.auxprotect.database.Snowflake;
 import dev.heliosares.auxprotect.database.Table;
-import dev.heliosares.auxprotect.database.XrayEntry;
-import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
+import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.ParseException;
 import dev.heliosares.auxprotect.utils.TimeUtil;
+import dev.kshl.kshlib.exceptions.BusyException;
+import jakarta.annotation.Nullable;
+import lombok.Getter;
 
-import javax.annotation.Nullable;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @SuppressWarnings({"UnusedReturnValue", "unused"})
 public class Parameters implements Cloneable {
@@ -32,37 +35,56 @@ public class Parameters implements Cloneable {
     // ----------------------------------------------
     public final long time_created = System.currentTimeMillis();
     private final IAuxProtect plugin;
+    @Getter
     private final Set<Long> exactTime = new HashSet<>();
     private final Set<String> uids = new HashSet<>();
+    @Getter
     private final Set<String> targets = new HashSet<>();
+    @Getter
     private final Set<String> users = new HashSet<>();
     // action
+    @Getter
     private final Set<Integer> actions = new HashSet<>();
+    @Getter
     private final Set<String> datas = new HashSet<>();
     // radius
+    @Getter
     private final HashMap<Integer, Boolean> radius = new HashMap<>();
     private final Set<Integer> worlds = new HashSet<>();
     // flags
+    @Getter
     private final Set<Flag> flags = new HashSet<>();
     // ratings
+    @Getter
     private final Set<Short> ratings = new HashSet<>();
     // user
+    @Getter
     boolean negateUser;
     // target
+    @Getter
     boolean negateTarget;
     // data
+    @Getter
     boolean negateData;
     // world
+    @Getter
     boolean negateWorld;
     // time
+    @Getter
     private long after;
+    @Getter
     private long before = Long.MAX_VALUE;
     // table
+    @Getter
     private Table table;
     private int world;
+    @Getter
     private int x;
+    @Getter
     private int y;
+    @Getter
     private int z;
+    @Getter
     private double groupRange;
 
     // ----------------------------------------------------
@@ -143,10 +165,19 @@ public class Parameters implements Cloneable {
                     case "radius" -> {
                         if (sender == null)
                             throw new ParseException(L.NOTPLAYERERROR);
-                        if (sender.getPlatform() != PlatformType.SPIGOT)
+                        if (sender.getPlatform().getLevel() != PlatformType.Level.SERVER)
                             throw new ParseException(L.INVALID_PARAMETER, line);
-                        if (sender.getSender() instanceof org.bukkit.entity.Player player) {
-                            parameters.setLocation(player.getWorld().getName(), player.getLocation().getBlockX(), player.getLocation().getBlockY(), player.getLocation().getBlockZ());
+                        if (sender instanceof PositionedSender positionedSender) {
+                            try {
+                                parameters.setLocation(
+                                        positionedSender.getLocation().getWorld(),
+                                        positionedSender.getLocation().getBlockX(),
+                                        positionedSender.getLocation().getBlockY(),
+                                        positionedSender.getLocation().getBlockZ()
+                                );
+                            } catch (NotPlayerException e) {
+                                throw new ParseException(L.NOTPLAYERERROR);
+                            }
                             parameters.radius(param);
                         } else {
                             throw new ParseException(L.NOTPLAYERERROR);
@@ -234,7 +265,7 @@ public class Parameters implements Cloneable {
             parameters.actions.add(EntryAction.ACTIVITY.idPos);
         }
         if (parameters.hasFlag(Flag.PLAYBACK)) {
-            if (plugin.getPlatform() != PlatformType.SPIGOT || sender == null)
+            if (plugin.getPlatform().getLevel() != PlatformType.Level.SERVER || sender == null)
                 throw new ParseException(L.INVALID_PARAMETER, "#" + Flag.PLAYBACK.toString().toLowerCase());
             parameters.actions.clear();
             parameters.actions.add(EntryAction.TP.id);
@@ -385,32 +416,11 @@ public class Parameters implements Cloneable {
         if (negateUser = param.startsWith("!")) {
             param = param.substring(1);
         }
-        for (String user : param.split(",")) {
-            int uid;
-            int altuid;
-            try {
-                uid = plugin.getSqlManager().getUserManager().getUIDFromUsername(user, false);
-                altuid = plugin.getSqlManager().getUserManager().getUIDFromUUID(user, false);
-            } catch (BusyException e) {
-                throw new LookupException(L.DATABASE_BUSY);
-            } catch (SQLException e) {
-                throw new LookupException(L.ERROR);
-            }
-
-            boolean good = false;
-            if (uid > 0) {
-                uids.add(Integer.toString(uid));
-                good = true;
-            }
-            if (altuid > 0) {
-                uids.add(Integer.toString(altuid));
-                good = true;
-            }
-            if (!good) {
-                throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, user);
-            }
-            users.add(user);
+        uids.addAll(userTargetParamToList(param));
+        if (uids.isEmpty()) { // catch-all
+            throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, param);
         }
+        users.addAll(Arrays.asList(param.split(",")));
         return this;
     }
 
@@ -469,7 +479,6 @@ public class Parameters implements Cloneable {
     /**
      * Sets the target of the lookup. Equivalent to target:<target>
      * <p>
-     * <<<<<<< Updated upstream
      *
      * @param param Null will clear
      * @throws IllegalStateException if the table is null
@@ -489,32 +498,36 @@ public class Parameters implements Cloneable {
         if (table.hasStringTarget()) {
             targets.addAll(split(param));
         } else {
-            for (String target : param.split(",")) {
-                int uid;
-                int altuid;
-                try {
-                    uid = plugin.getSqlManager().getUserManager().getUIDFromUsername(target, false);
-                    altuid = plugin.getSqlManager().getUserManager().getUIDFromUUID(target, false);
-                } catch (BusyException e) {
-                    throw new LookupException(L.DATABASE_BUSY);
-                } catch (SQLException e) {
-                    throw new LookupException(L.ERROR);
-                }
-                boolean good = false;
-                if (uid > 0) {
-                    targets.add(Integer.toString(uid));
-                    good = true;
-                }
-                if (altuid > 0) {
-                    targets.add(Integer.toString(altuid));
-                    good = true;
-                }
-                if (!good) {
-                    throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, target);
-                }
-            }
+            targets.addAll(userTargetParamToList(param));
         }
         return this;
+    }
+
+    private List<String> userTargetParamToList(String param) throws LookupException {
+        List<String> out = new ArrayList<>();
+        for (String user : param.split(",")) {
+            int uid;
+            int resolvedID;
+            try {
+                uid = plugin.getSqlManager().getUserManager().getUID(user, false);
+                resolvedID = plugin.getSqlManager().getUserManager().getUIDFromUsernameID(uid);
+            } catch (BusyException e) {
+                throw new LookupException(L.DATABASE_BUSY);
+            } catch (SQLException e) {
+                throw new LookupException(L.ERROR);
+            }
+            boolean good = false;
+            if (uid > 0) {
+                out.add(Integer.toString(uid));
+                good = true;
+            }
+            if (resolvedID > 0) {
+                out.add(Integer.toString(resolvedID));
+                good = true;
+            }
+            if (!good) throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, user);
+        }
+        return out;
     }
 
     /**
@@ -604,7 +617,7 @@ public class Parameters implements Cloneable {
         this.negateUser = negate;
         int uid;
         try {
-            uid = plugin.getSqlManager().getUserManager().getUIDFromUUID("$" + uuid.toString(), false);
+            uid = plugin.getSqlManager().getUserManager().getUID("$" + uuid.toString(), false);
         } catch (BusyException e) {
             throw new LookupException(L.DATABASE_BUSY);
         } catch (SQLException e) {
@@ -664,7 +677,7 @@ public class Parameters implements Cloneable {
         this.negateTarget = negate;
         int uid;
         try {
-            uid = plugin.getSqlManager().getUserManager().getUIDFromUUID("$" + uuid.toString(), false);
+            uid = plugin.getSqlManager().getUserManager().getUID("$" + uuid.toString(), false);
         } catch (BusyException e) {
             throw new LookupException(L.DATABASE_BUSY);
         } catch (SQLException e) {
@@ -723,77 +736,12 @@ public class Parameters implements Cloneable {
     // ------------------- GETTERS -------------------
     // -----------------------------------------------
 
-    public long getAfter() {
-        return after;
-    }
-
-    public long getBefore() {
-        return before;
-    }
-
-    public Set<Long> getExactTime() {
-        return exactTime;
-    }
-
-    public boolean isNegateUser() {
-        return negateUser;
-    }
-
-    /**
-     * This is only used in a select few places. Parameters#getUIDS matters more
-     *
-     * @return the set of users
-     */
-    public Set<String> getUsers() {
-        return users;
-    }
-
     public Set<String> getUIDs() {
         return uids;
     }
 
-    public Set<Integer> getActions() {
-        return actions;
-    }
-
-    public boolean isNegateTarget() {
-        return negateTarget;
-    }
-
-    public Set<String> getTargets() {
-        return targets;
-    }
-
-    public boolean isNegateData() {
-        return negateData;
-    }
-
-    public Set<String> getDatas() {
-        return datas;
-    }
-
-    public Table getTable() {
-        return table;
-    }
-
-    public HashMap<Integer, Boolean> getRadius() {
-        return radius;
-    }
-
     public int getWorldID() {
         return world;
-    }
-
-    public int getX() {
-        return x;
-    }
-
-    public int getY() {
-        return y;
-    }
-
-    public int getZ() {
-        return z;
     }
 
     public Parameters setLocation(String world, int x, int y, int z) throws ParseException {
@@ -811,10 +759,6 @@ public class Parameters implements Cloneable {
         return this;
     }
 
-    public boolean isNegateWorld() {
-        return negateWorld;
-    }
-
     public Parameters setNegateWorld(boolean negateWorld) {
         this.negateWorld = negateWorld;
         return this;
@@ -824,26 +768,10 @@ public class Parameters implements Cloneable {
         return worlds;
     }
 
-    public Set<Flag> getFlags() {
-        return flags;
-    }
-
-    public Set<Short> getRatings() {
-        return ratings;
-    }
-
-    public double getGroupRange() {
-        return groupRange;
-    }
-
     public boolean hasFlag(Flag flag) {
         if (!flag.isEnabled()) return false;
         return flags.contains(flag);
     }
-
-    // -----------------------------------------------
-    // ------------------- PRIVATE -------------------
-    // -----------------------------------------------
 
     public String[] toSQL(IAuxProtect plugin) {
         if (table == null) {
@@ -893,15 +821,15 @@ public class Parameters implements Cloneable {
                 if (!stmt.isEmpty()) {
                     stmt.append(" OR ");
                 }
-                stmt.append("time = ").append(exact);
+                stmt.append("time BETWEEN ").append(exact * Snowflake.COUNTER_FACTOR).append(" AND ").append((exact + 1) * Snowflake.COUNTER_FACTOR - 1);
             }
             stmts.add("(" + stmt + ")");
         }
         if (after > 0) {
-            stmts.add("time >= " + after);
+            stmts.add("time >= " + after * Snowflake.COUNTER_FACTOR);
         }
         if (before < Long.MAX_VALUE) {
-            stmts.add("time <= " + before);
+            stmts.add("time <= " + before * Snowflake.COUNTER_FACTOR);
         }
         if (!actions.isEmpty() && table.hasActionId()) {
             stmts.add("action_id IN " + toGroup(actions));
@@ -926,7 +854,7 @@ public class Parameters implements Cloneable {
             stmts.add((negateData ? "NOT " : "") + stmt + ")");
         }
 
-        if (table.hasLocation()) {
+        if (table.hasLocation(plugin.getPlatform())) {
             if (!radius.isEmpty() && world >= 0) {
                 radius.forEach((r, n) -> {
                     String between = " BETWEEN ";
@@ -973,73 +901,6 @@ public class Parameters implements Cloneable {
             output[i + 1] = out.get(i);
         }
         return output;
-    }
-
-    @Deprecated
-    public boolean matches(DbEntry entry) throws SQLException, BusyException {
-        if (!uids.isEmpty()) {
-            boolean contains = false;
-            for (String user : uids) {
-                if (user.equalsIgnoreCase(entry.getUserUUID())) {
-                    contains = true;
-                    break;
-                }
-            }
-            if (contains == negateUser) {
-                return false;
-            }
-        }
-        if (!targets.isEmpty()) {
-            boolean contains = false;
-            for (String target : targets) {
-                if (target.equalsIgnoreCase(entry.getTargetUUID())) {
-                    contains = true;
-                    break;
-                }
-            }
-            if (contains == negateTarget) {
-                return false;
-            }
-        }
-        if (!exactTime.isEmpty() && !exactTime.contains(entry.getTime())) {
-            return false;
-        }
-        if (entry.getTime() < after || entry.getTime() > before) {
-            return false;
-        }
-        if (!actions.isEmpty() && !actions.contains(entry.getAction().getId(entry.getState()))) {
-            return false;
-        }
-        if (!ratings.isEmpty() && entry instanceof XrayEntry && !ratings.contains(((XrayEntry) entry).getRating())) {
-            return false;
-        }
-        boolean any = false;
-        for (String data : datas) {
-            StringBuilder node = new StringBuilder();
-            for (String part : data.split("[*\\-]")) {
-                if (!node.isEmpty()) {
-                    node.append(".*");
-                }
-                node.append(Pattern.quote(part));
-            }
-            //noinspection AssignmentUsedAsCondition
-            if (any = data.matches(node.toString())) {
-                break;
-            }
-        }
-        if (!any) {
-            return false;
-        }
-        if (!radius.isEmpty() && world > 0) {
-            if (radius.entrySet().stream().anyMatch((e) -> e.getValue() == distance(entry) > e.getKey())) {
-                return false;
-            }
-        }
-        if (!worlds.isEmpty()) {
-            return worlds.contains(plugin.getSqlManager().getWID(entry.getWorld())) != negateWorld;
-        }
-
-        return true;
     }
 
     private Parameters time(String param, boolean before) throws ParseException {
@@ -1141,10 +1002,9 @@ public class Parameters implements Cloneable {
 
         public boolean isEnabled() {
             if (this == PLAYBACK || this == INCREMENTAL_POS || this == XRAY || this == RETENTION) {
-                return AuxProtectAPI.getInstance().getAPConfig().isPrivate();
+                return AuxProtectAPI.getInstance().isPrivate();
             }
             return true;
         }
     }
-
 }

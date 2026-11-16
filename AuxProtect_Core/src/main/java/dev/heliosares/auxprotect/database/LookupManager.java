@@ -3,11 +3,10 @@ package dev.heliosares.auxprotect.database;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Parameters;
-import dev.heliosares.auxprotect.core.PlatformType;
-import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
-import dev.heliosares.auxprotect.towny.TownyEntry;
 import dev.heliosares.auxprotect.utils.BidiMapCache;
+import dev.kshl.kshlib.concurrent.ConcurrentArrayList;
+import dev.kshl.kshlib.exceptions.BusyException;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -21,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class LookupManager {
     private final SQLManager sql;
     private final IAuxProtect plugin;
+    private final List<EntryLoader> loaders = new ConcurrentArrayList<>();
     private static final BidiMapCache<Long, Parameters> groupParameterCache = new BidiMapCache<>(3 * 3600000L, 3 * 3600000L, true);
 
     public LookupManager(SQLManager sql, IAuxProtect plugin) {
@@ -33,10 +33,21 @@ public class LookupManager {
 
         ArrayList<String> writeparams = new ArrayList<>(Arrays.asList(sqlstmts).subList(1, sqlstmts.length));
         String stmt = "SELECT * FROM " + param.getTable().toString();
-        if (sqlstmts[0].length() > 1) {
-            stmt += "\nWHERE " + sqlstmts[0];
+        if (!param.getActions().isEmpty() && plugin.getAPConfig().isIndexing()) {
+            Table.Index index = null;
+            if (!param.getUsers().isEmpty()) {
+                index = Table.Index.UID;
+            } else if (param.getTable().hasLocation(plugin.getPlatform()) && !param.getRadius().isEmpty() && param.getWorldID() >= 0) {
+                index = Table.Index.XZ;
+            }
+            if (index != null) {
+                stmt += " " + sql.indexedBy(index.getName(param.getTable()));
+            }
         }
-        stmt += "\nORDER BY time DESC\nLIMIT " + (SQLManager.MAX_LOOKUP_SIZE + 1) + ";";
+        if (sqlstmts[0].length() > 1) {
+            stmt += " WHERE " + sqlstmts[0];
+        }
+        stmt += " ORDER BY time DESC LIMIT " + (SQLManager.MAX_LOOKUP_SIZE + 1) + ";";
         List<DbEntry> out = lookup(param.getTable(), stmt, writeparams);
 
         if (param.hasFlag(Parameters.Flag.PLAYBACK) || param.hasFlag(Parameters.Flag.INCREMENTAL_POS)) {
@@ -72,13 +83,13 @@ public class LookupManager {
 
     public int count(Parameters... params) throws LookupException {
         try {
-            return sql.executeReturn(connection -> {
+            return sql.execute(connection -> {
                 int count = 0;
                 for (Parameters param : params) {
                     String[] sqlstmts = param.toSQL(plugin);
-                    String stmt = sql.getCountStmt(param.getTable().toString());
+                    String stmt = sql.getCountStmt() + param.getTable().toString();
                     if (sqlstmts[0].length() > 1) {
-                        stmt += "\nWHERE " + sqlstmts[0];
+                        stmt += " WHERE " + sqlstmts[0];
                     }
                     plugin.debug(stmt);
                     try (PreparedStatement statement = connection.prepareStatement(stmt)) {
@@ -93,7 +104,7 @@ public class LookupManager {
                     }
                 }
                 return count;
-            }, 3000L, Integer.class);
+            }, 3000L);
         } catch (BusyException e) {
             throw new LookupException(Language.L.DATABASE_BUSY);
         } catch (Exception e1) {
@@ -151,7 +162,7 @@ public class LookupManager {
      * @see LookupManager#lookup(dev.heliosares.auxprotect.core.Parameters)
      */
     protected void lookup(Connection connection, ArrayList<DbEntry> output, Table table, String stmt, ArrayList<String> writeParams) throws LookupException {
-        final boolean hasLocation = plugin.getPlatform() == PlatformType.SPIGOT && table.hasLocation();
+        final boolean hasLocation = table.hasLocation(plugin.getPlatform());
         final boolean hasData = table.hasData();
         final boolean hasAction = table.hasActionId();
         final boolean hasLook = table.hasLook();
@@ -176,7 +187,7 @@ public class LookupManager {
                     int count = 0;
                     parseStart = System.currentTimeMillis();
                     while (rs.next()) {
-                        long time = rs.getLong("time");
+                        long snowflake = rs.getLong("time");
                         int uid = rs.getInt("uid");
                         int action_id = -1;
                         if (hasAction) {
@@ -213,7 +224,7 @@ public class LookupManager {
                             continue;
                         }
                         boolean state = entryAction.hasDual && entryAction.id != action_id;
-                        DbEntry entry;
+                        DbEntry entry = null;
                         String target = null;
                         int target_id = -1;
                         if (table.hasStringTarget()) {
@@ -221,32 +232,16 @@ public class LookupManager {
                         } else {
                             target_id = rs.getInt("target_id");
                         }
-                        int qty = -1;
-                        int damage = -1;
-                        if (table.hasBlobID() && table.hasItemMeta()) {
-                            qty = rs.getInt("qty");
-                            if (rs.wasNull()) qty = -1;
-                            damage = rs.getInt("damage");
-                            if (rs.wasNull()) damage = -1;
+
+                        EntryData entryData = new EntryData(table, snowflake, uid, entryAction, state, world, x, y, z, pitch, yaw, target, target_id, data, rs);
+                        for (EntryLoader loader : loaders) {
+                            if (!loader.applies().test(entryData)) continue;
+                            entry = loader.loader().load(entryData);
+                            if (entry != null) break;
                         }
-                        if (table == Table.AUXPROTECT_XRAY) {
-                            short rating = rs.getShort("rating");
-                            entry = new XrayEntry(time, uid, world, x, y, z, target_id, rating, data);
-                        } else if (table == Table.AUXPROTECT_TOWNY || entryAction.equals(EntryAction.TOWNYNAME)) {
-                            entry = new TownyEntry(time, uid, entryAction, state, world, x, y, z, pitch, yaw, target,
-                                    target_id, data);
-                        } else if (table == Table.AUXPROTECT_POSITION) {
-                            entry = new PosEntry(time, uid, entryAction, state, world, x, y, z, rs.getByte("increment"), pitch, yaw, target, target_id, data);
-                        } else if (table == Table.AUXPROTECT_TRANSACTIONS) {
-                            short quantity = rs.getShort("quantity");
-                            double cost = rs.getDouble("cost");
-                            double balance = rs.getDouble("balance");
-                            int target_id2 = rs.getInt("target_id2");
-                            entry = new TransactionEntry(time, uid, entryAction, state, world, x, y, z, pitch, yaw, target_id, data, quantity, cost, balance, target_id2, sql);
-                        } else if (table.hasBlobID() && table.hasItemMeta() && qty >= 0 && damage >= 0) {
-                            entry = new SingleItemEntry(time, uid, entryAction, state, world, x, y, z, pitch, yaw, target, target_id, data, qty, damage);
-                        } else {
-                            entry = new DbEntry(time, uid, entryAction, state, world, x, y, z, pitch, yaw, target, target_id, data, sql);
+
+                        if (entry == null) {
+                            entry = new DbEntry(snowflake, uid, entryAction, state, world, x, y, z, pitch, yaw, target, target_id, data, sql);
                         }
 
                         if (table.hasBlobID()) {
@@ -268,5 +263,9 @@ public class LookupManager {
             plugin.print(e);
             throw new LookupException(Language.L.ERROR);
         }
+    }
+
+    public void addLoader(EntryLoader loader) {
+        loaders.add(loader);
     }
 }
