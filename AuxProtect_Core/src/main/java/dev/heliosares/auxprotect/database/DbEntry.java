@@ -269,7 +269,29 @@ public class DbEntry {
         message.append(GenericTextColor.WHITE + getAction().getText(getState()));
     }
 
-    public void appendTarget(GenericBuilder message, IAuxProtect plugin) throws SQLException, BusyException {
+    /**
+     * Returns true when a session entry's target (the client IP) must be hidden from this sender.
+     */
+    public static boolean hidesSessionIp(EntryAction action, SenderAdapter<?, ?> sender) {
+        return EntryAction.SESSION.equals(action) && sender != null
+                && !APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender);
+    }
+
+    /**
+     * Returns the redaction marker appended in place of a session entry's IP.
+     */
+    private static String sessionIpRedaction() {
+        return " " + GenericTextColor.COLOR_CHAR + "8[" + GenericTextColor.COLOR_CHAR + "7"
+                + Language.L.RESULTS__REDACTED.translate() + GenericTextColor.COLOR_CHAR + "8]";
+    }
+
+    public void appendTarget(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) throws SQLException, BusyException {
+        if (hidesSessionIp(getAction(), sender)) {
+            if (!getTarget().isEmpty()) {
+                message.append(sessionIpRedaction());
+            }
+            return;
+        }
         message.append(getTarget(), false)
                 .color(GenericTextColor.BLUE)
                 .hover(Results.clickToCopyHoverEvent)
@@ -290,8 +312,8 @@ public class DbEntry {
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-            if (getAction().equals(EntryAction.SESSION) && !APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender)) {
-                message.append(" " + GenericTextColor.COLOR_CHAR + "8[" + GenericTextColor.COLOR_CHAR + "7" + Language.L.RESULTS__REDACTED.translate() + GenericTextColor.COLOR_CHAR + "8]");
+            if (hidesSessionIp(getAction(), sender)) {
+                message.append(sessionIpRedaction());
             } else {
                 message.append(" [").color(GenericTextColor.GRAY);
                 message.append(data, false)

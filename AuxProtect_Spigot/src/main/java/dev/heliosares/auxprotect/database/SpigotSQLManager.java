@@ -4,6 +4,7 @@ import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.towny.TownyEntry;
 import dev.heliosares.auxprotect.towny.TownyManager;
 import dev.kshl.kshlib.exceptions.BusyException;
+import org.bukkit.plugin.PluginManager;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,19 +21,26 @@ public class SpigotSQLManager extends SQLManager {
         super(plugin, host, database, prefix, sqliteFile, user, pass);
 
         TownyManager _townyManager = null;
-        try {
-            _townyManager = new TownyManager(plugin, this);
+        if (isTownyPresent(plugin.getServer().getPluginManager())) {
+            try {
+                _townyManager = new TownyManager(plugin, this);
 
-            getLookupManager().addLoader(new EntryLoader(
-                    data -> data.table() == Table.AUXPROTECT_TOWNY || data.action().equals(EntryAction.TOWNYNAME),
-                    data -> new TownyEntry(data.time(), data.uid(), data.action(), data.state(), data.world(),
-                            data.x(), data.y(), data.z(), data.pitch(), data.yaw(), data.target(), data.target_id(), data.data())
-            ));
-        } catch (ClassNotFoundException e) {
+                getLookupManager().addLoader(new EntryLoader(
+                        data -> data.table() == Table.AUXPROTECT_TOWNY || data.action().equals(EntryAction.TOWNYNAME),
+                        data -> new TownyEntry(data.time(), data.uid(), data.action(), data.state(), data.world(),
+                                data.x(), data.y(), data.z(), data.pitch(), data.yaw(), data.target(), data.target_id(), data.data())
+                ));
+            } catch (ClassNotFoundException e) {
+                plugin.info("Towny not detected");
+                _townyManager = null;
+            } catch (Throwable e) {
+                // Includes NoClassDefFoundError when Towny is installed but its classes are missing.
+                plugin.warning("Failed to initialize TownyManager, Towny will not be logged for this session");
+                plugin.print(e);
+                _townyManager = null;
+            }
+        } else {
             plugin.info("Towny not detected");
-        } catch (Throwable e) {
-            plugin.warning("Failed to initialize TownyManager, Towny will not be logged for this session");
-            plugin.print(e);
         }
         this.townyManager = _townyManager;
         this.invDiffManager = new InvDiffManager(this, plugin);
@@ -73,6 +81,13 @@ public class SpigotSQLManager extends SQLManager {
         super.postInit();
 
         if (townyManager != null) townyManager.init();
+    }
+
+    /**
+     * Returns true when the Towny plugin is installed, so its classes may be referenced safely.
+     */
+    static boolean isTownyPresent(PluginManager pluginManager) {
+        return pluginManager != null && pluginManager.getPlugin("Towny") != null;
     }
 
     public TownyManager getTownyManager() {

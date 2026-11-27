@@ -118,7 +118,7 @@ public class TransactionEntry extends SpigotDbEntry {
     }
 
     @Override
-    public void appendTarget(GenericBuilder message, IAuxProtect plugin) throws SQLException, BusyException {
+    public void appendTarget(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) throws SQLException, BusyException {
         HoverEvent hoverEvent = null;
         if (getQuantity() > 0) {
             message.append(GenericTextColor.BLUE + "" + getQuantity() + " ");

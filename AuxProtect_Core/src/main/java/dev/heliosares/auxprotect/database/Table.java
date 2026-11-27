@@ -234,6 +234,8 @@ public enum Table {
                 false
         ),
         // time is a snowflake and rows are looked up by time alone, so uniqueness is on time only.
+        // Only a table whose time is not a primary key gets this index; a fresh table's primary key
+        // already enforces it.
         TIME(
                 "uidx_%s_time",
                 List.of("time"),
@@ -264,8 +266,11 @@ public enum Table {
                 return table.hasLocation(platform);
             }
             if (this == TARGET) {
-                // Tables with a string target have a text target column and no target_id.
-                return !table.hasStringTarget();
+                // Tables with a string target have a text target column and no target_id. The spam
+                // and position targets never narrow a lookup: position rows have none and spam is
+                // looked up by its player and location, so the index only costs writes.
+                return !table.hasStringTarget()
+                        && table != Table.AUXPROTECT_SPAM && table != Table.AUXPROTECT_POSITION;
             }
             return true;
         }

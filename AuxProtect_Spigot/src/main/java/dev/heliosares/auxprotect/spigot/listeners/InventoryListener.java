@@ -90,9 +90,9 @@ public class InventoryListener implements Listener {
         InventoryType type;
 
         if (MinecraftVersion.serverIsAtLeast("1.21")) {
-            type = InventoryUtil_1_20.getTopInventory(e.getWhoClicked()).getType();
-        } else {
             type = InventoryUtil_1_21.getTopInventory(e.getWhoClicked()).getType();
+        } else {
+            type = InventoryUtil_1_20.getTopInventory(e.getWhoClicked()).getType();
         }
 
 

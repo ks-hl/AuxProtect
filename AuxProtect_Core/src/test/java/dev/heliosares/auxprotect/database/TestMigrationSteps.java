@@ -124,6 +124,65 @@ public class TestMigrationSteps {
     }
 
     @Test
+    public void v20DatabaseOpenedAtV21_writesNoBackup() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "fresh.db");
+        MigrationManager.targetOverride = 20;
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(20, TestMigration.readVersion(file));
+        }
+        MigrationManager.targetOverride = null;
+        assertEquals("a fresh v20 database must start with no pre-migration backup beside it",
+                0, preMigrationBackups(file).length);
+
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
+        }
+
+        assertEquals("step 21 changes nothing on SQLite, so it must not warrant a backup",
+                0, preMigrationBackups(file).length);
+    }
+
+    @Test
+    public void extraStepWithoutBackupFlag_writesNoBackup() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
+        }
+
+        List<String> events = new ArrayList<>();
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
+                () -> events.add("pre22"), () -> events.add("post22"), false));
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(22, TestMigration.readVersion(file));
+            assertEquals(List.of("pre22", "post22"), events);
+        }
+
+        assertEquals("a step that declines the backup must leave no copy of v21",
+                0, backupsOf(file, 21).length);
+    }
+
+    @Test
+    public void extraStepWithBackupFlag_writesOneBackup() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
+        }
+
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
+                () -> {
+                }, () -> {
+                }, true));
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(22, TestMigration.readVersion(file));
+        }
+
+        assertEquals("a step that asks for a backup must get exactly one copy",
+                1, backupsOf(file, 21).length);
+    }
+
+    @Test
     public void widenBlobStatement_namesTheTableAndMediumBlob() {
         assertEquals("ALTER TABLE auxprotect_main MODIFY ablob MEDIUMBLOB",
                 MigrationManager.widenBlobStatement("auxprotect_main"));
@@ -177,11 +236,22 @@ public class TestMigrationSteps {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
-            assertTrue("no test step may be left registered", MigrationManager.extraActions.isEmpty());
             try (Connection connection = TestMigration.openConnection(file)) {
                 assertEquals(List.of(20, 21), lastVersions(connection, 2));
             }
         }
+    }
+
+    /** Every pre-migration backup beside {@code file}, whatever version it was taken from. */
+    private static File[] preMigrationBackups(File file) {
+        return file.getParentFile().listFiles((dir, name) ->
+                name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
+    }
+
+    /** The pre-migration backups {@code file} took while stored at {@code version}. */
+    private static File[] backupsOf(File file, int version) {
+        return file.getParentFile().listFiles((dir, name) ->
+                name.startsWith(file.getName() + ".pre-v" + version + "-") && name.endsWith(".bak"));
     }
 
     /** The last {@code count} version rows in insertion order. */

@@ -191,9 +191,15 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerAnimation(PlayerAnimationEvent e) {
         DbEntry entry = swingEntry(e.getPlayer(), e.getAnimationType());
-        if (entry != null) {
-            plugin.add(entry);
+        if (entry == null) {
+            return;
         }
+        // A held-down attack key sends a swing every tick; one row per hand per interval is enough.
+        if (!plugin.getAPPlayer(e.getPlayer()).shouldLogSwing(
+                e.getAnimationType() == PlayerAnimationType.OFF_ARM_SWING, System.currentTimeMillis())) {
+            return;
+        }
+        plugin.add(entry);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -404,12 +410,17 @@ public class PlayerListener implements Listener {
                 e.getRespawnLocation(), "", ""));
     }
 
+    /** The COMMAND entry for a command a player is about to run, as the whole message typed. */
+    static DbEntry commandEntry(Player player, String message) {
+        return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.COMMAND, false,
+                player.getLocation(), message, "");
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
         plugin.getAPPlayer(e.getPlayer()).addActivity(Activity.COMMAND);
 
-        plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.COMMAND, false,
-                e.getPlayer().getLocation(), e.getMessage(), ""));
+        plugin.add(commandEntry(e.getPlayer(), e.getMessage()));
     }
 
     @EventHandler(ignoreCancelled = true)

@@ -90,7 +90,7 @@ command:
       - '&p/$prefix info &s- 版本和鸣谢信息'
       - '&p/$prefix help [command] &s- 显示此消息，或获取关于子命令的更多信息'
       - '&s'
-      - '&t查看更多信息请访问 Wiki：https://github.com/Heliosares/AuxProtect/wiki'
+      - '&t查看更多信息请访问 Wiki：https://github.com/ks-hl/AuxProtect/wiki'
   lookup-playernotfound: '&c找不到玩家 &p<target>。'
   lookup-unknownaction: '&c未知的操作：&l<action>。'
   xray-rate-nochange: '&c该条目的评级已经是这个值了。'

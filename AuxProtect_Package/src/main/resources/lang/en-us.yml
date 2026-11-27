@@ -115,7 +115,7 @@ command:
     - '&p/$prefix info &s- Version and credit information'
     - '&p/$prefix help [command] &s- Show this message, or more information on a subcommand'
     - '&s'
-    - '&tSee the Wiki for more: https://github.com/Heliosares/AuxProtect/wiki'
+    - '&tSee the Wiki for more: https://github.com/ks-hl/AuxProtect/wiki'
     inventory:
       - '&s/$prefix &pinventory &s<name> [time]'
     lookup:

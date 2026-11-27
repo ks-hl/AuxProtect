@@ -88,7 +88,7 @@ public class Results {
 
             if (entry.getTarget() != null && !entry.getTarget().isEmpty()) {
                 message.append(" ");
-                entry.appendTarget(message, plugin);
+                entry.appendTarget(message, plugin, player);
             }
 
             if (showData) {

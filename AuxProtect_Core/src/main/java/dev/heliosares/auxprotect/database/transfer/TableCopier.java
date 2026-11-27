@@ -1,5 +1,7 @@
 package dev.heliosares.auxprotect.database.transfer;
 
+import dev.heliosares.auxprotect.api.AuxProtectAPI;
+
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
@@ -31,6 +33,8 @@ public final class TableCopier {
     public static final int DEFAULT_BATCH_SIZE = 5000;
     /** Table names come from metadata, so they are untrusted input for identifier interpolation. */
     private static final Pattern SAFE_IDENTIFIER = Pattern.compile("^[A-Za-z0-9_]+$");
+    /** Seconds a streaming MySQL/MariaDB source may spend sending one result set to a paused client. */
+    static final int STREAMING_WRITE_TIMEOUT_SECONDS = 3600;
 
     private TableCopier() {
     }
@@ -131,22 +135,55 @@ public final class TableCopier {
         return rows;
     }
 
+    /**
+     * The statement that reads a source table. A MySQL or MariaDB source streams one row at a time
+     * through Connector/J's row streaming mode; every other driver is asked for the batch size.
+     */
+    private static Statement createSourceStatement(Connection src, int batchSize) throws SQLException {
+        if (streamsRows(src)) {
+            Statement select = src.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+            try {
+                select.setFetchSize(Integer.MIN_VALUE);
+            } catch (SQLException e) {
+                select.close();
+                throw e;
+            }
+            return select;
+        }
+        Statement select = src.createStatement();
+        try {
+            select.setFetchSize(batchSize);
+        } catch (SQLFeatureNotSupportedException ignored) {
+            // Streaming is an optimisation; the driver may not support it.
+        }
+        return select;
+    }
+
+    /**
+     * Whether the source is MySQL or MariaDB. Connector/J buffers a whole result set unless cursor
+     * fetch is enabled, which this connection does not do, so a positive fetch size is not enough.
+     */
+    private static boolean streamsRows(Connection src) throws SQLException {
+        String product = src.getMetaData().getDatabaseProductName();
+        if (product == null) {
+            return false;
+        }
+        String lower = product.toLowerCase(Locale.ROOT);
+        return lower.contains("mysql") || lower.contains("mariadb");
+    }
+
     private static long copyTable(Connection src, String source, Connection dst, String target,
                                   String base, int batchSize, ProgressListener listener) throws SQLException {
         boolean destinationAutoCommit = dst.getAutoCommit();
         dst.setAutoCommit(false);
+        Integer previousWriteTimeout = streamsRows(src) ? raiseNetWriteTimeout(src, base) : null;
         try {
             Set<String> destinationColumns = destinationColumns(dst, target);
             List<String> columnNames = new ArrayList<>();
             List<Boolean> binaryColumns = new ArrayList<>();
 
             long rows = 0;
-            try (Statement select = src.createStatement()) {
-                try {
-                    select.setFetchSize(batchSize);
-                } catch (SQLFeatureNotSupportedException ignored) {
-                    // Streaming is an optimisation; the driver may not support it.
-                }
+            try (Statement select = createSourceStatement(src, batchSize)) {
                 try (ResultSet rs = select.executeQuery("SELECT * FROM " + source)) {
                     ResultSetMetaData meta = rs.getMetaData();
                     int columnCount = meta.getColumnCount();
@@ -216,7 +253,44 @@ public final class TableCopier {
             }
             throw e;
         } finally {
+            if (previousWriteTimeout != null) {
+                restoreNetWriteTimeout(src, previousWriteTimeout, base);
+            }
             dst.setAutoCommit(destinationAutoCommit);
+        }
+    }
+
+    /**
+     * Raises the session write timeout for a streaming copy and returns the previous value, or null when it cannot be restored.
+     */
+    private static Integer raiseNetWriteTimeout(Connection src, String base) {
+        Integer previous = null;
+        try (Statement statement = src.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT @@SESSION.net_write_timeout")) {
+            if (rs.next()) {
+                int value = rs.getInt(1);
+                if (!rs.wasNull()) {
+                    previous = value;
+                }
+            }
+        } catch (SQLException e) {
+            AuxProtectAPI.warning("Could not read net_write_timeout for " + base + ", streaming without raising it: " + e.getMessage());
+            return null;
+        }
+        try (Statement statement = src.createStatement()) {
+            statement.execute("SET SESSION net_write_timeout = " + STREAMING_WRITE_TIMEOUT_SECONDS);
+        } catch (SQLException e) {
+            AuxProtectAPI.warning("Could not raise net_write_timeout for " + base + ": " + e.getMessage());
+            return null;
+        }
+        return previous;
+    }
+
+    private static void restoreNetWriteTimeout(Connection src, int previous, String base) {
+        try (Statement statement = src.createStatement()) {
+            statement.execute("SET SESSION net_write_timeout = " + previous);
+        } catch (SQLException e) {
+            AuxProtectAPI.warning("Could not restore net_write_timeout for " + base + ": " + e.getMessage());
         }
     }
 

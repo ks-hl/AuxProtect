@@ -15,7 +15,10 @@ import java.util.regex.Pattern;
  */
 public final class TransferNames {
     public static final String CORE_PREFIX = "auxprotect_";
-    /** Created by {@link dev.heliosares.auxprotect.database.MigrationManager}; never prefixed. */
+    /**
+     * Created by {@link dev.heliosares.auxprotect.database.MigrationManager} under the configured
+     * table prefix; never copied, because it is bookkeeping, not data.
+     */
     public static final String LOCK_TABLE = "auxprotect_migration_lock";
     /** Temporary tables left behind by an interrupted migration. */
     private static final String TEMP_SUFFIX = "_aptemp";

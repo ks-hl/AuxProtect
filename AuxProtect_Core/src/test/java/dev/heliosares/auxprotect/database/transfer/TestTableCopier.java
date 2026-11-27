@@ -5,7 +5,11 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -225,6 +229,190 @@ public class TestTableCopier {
                 compareTables(source, table, back, table);
                 compareTables(source, table, middle, "srv_" + table);
             }
+        }
+    }
+
+    @Test
+    public void copyAll_mysqlOrMariaDbSource_streamsRowsAndSQLiteUsesTheBatchSize() throws Exception {
+        try (Connection source = open("fetch-source.db");
+             Connection destination = open("fetch-destination.db")) {
+            for (Connection connection : List.of(source, destination)) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
+                }
+            }
+            try (Statement statement = source.createStatement()) {
+                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
+            }
+
+            for (String product : List.of("MySQL", "MariaDB")) {
+                List<String> events = new ArrayList<>();
+                Connection streaming = sourceReporting(source, product, events);
+                assertEquals(Map.of("auxprotect_main", 1L),
+                        TableCopier.copyAll(streaming, "", destination, "", 512, null));
+                assertTrue(product + ": a streaming source must be opened forward only: " + events,
+                        events.contains("createStatement:forwardOnly"));
+                assertTrue(product + ": a streaming source must request the streaming fetch size: " + events,
+                        events.contains("fetchSize:" + Integer.MIN_VALUE));
+            }
+
+            List<String> events = new ArrayList<>();
+            Connection plain = sourceReporting(source, "SQLite", events);
+            assertEquals(Map.of("auxprotect_main", 1L),
+                    TableCopier.copyAll(plain, "", destination, "", 512, null));
+            assertTrue("an ordinary source keeps the plain statement: " + events,
+                    events.contains("createStatement:plain"));
+            assertTrue("an ordinary source must request the batch size: " + events,
+                    events.contains("fetchSize:512"));
+        }
+    }
+
+    @Test
+    public void copyAll_mysqlSource_raisesAndRestoresNetWriteTimeout() throws Exception {
+        try (Connection source = open("timeout-source.db");
+             Connection destination = open("timeout-destination.db")) {
+            for (Connection connection : List.of(source, destination)) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
+                }
+            }
+            try (Statement statement = source.createStatement()) {
+                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
+            }
+
+            List<String> executed = new ArrayList<>();
+            assertEquals(Map.of("auxprotect_main", 1L),
+                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed, 60), "", destination, "", 512, null));
+            assertEquals(List.of(
+                    "SELECT @@SESSION.net_write_timeout",
+                    "SET SESSION net_write_timeout = 3600",
+                    "SELECT * FROM auxprotect_main",
+                    "SET SESSION net_write_timeout = 60"), executed);
+
+            executed.clear();
+            assertEquals(Map.of("auxprotect_main", 1L),
+                    TableCopier.copyAll(timeoutRecordingSource(source, "SQLite", executed, 60), "", destination, "", 512, null));
+            assertFalse("an SQLite source must run neither the read nor the SET: " + executed,
+                    executed.stream().anyMatch(sql -> sql.contains("net_write_timeout")));
+        }
+    }
+
+    /**
+     * Wraps a real connection so it reports {@code product}, recording every statement that runs on
+     * it and answering the net_write_timeout read with {@code netWriteTimeout}.
+     */
+    private static Connection timeoutRecordingSource(Connection real, String product, List<String> executed,
+                                                     int netWriteTimeout) throws SQLException {
+        DatabaseMetaData realMeta = real.getMetaData();
+        DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
+                (proxy, method, args) -> "getDatabaseProductName".equals(method.getName())
+                        ? product : invoke(realMeta, method, args));
+        return (Connection) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    if ("getMetaData".equals(method.getName())) {
+                        return meta;
+                    }
+                    if ("createStatement".equals(method.getName())) {
+                        Statement statement = args != null && args.length == 2
+                                ? real.createStatement((Integer) args[0], (Integer) args[1])
+                                : real.createStatement();
+                        return executingStatement(statement, executed, netWriteTimeout);
+                    }
+                    return invoke(real, method, args);
+                });
+    }
+
+    private static Statement executingStatement(Statement real, List<String> executed, int netWriteTimeout) {
+        return (Statement) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "setFetchSize":
+                            return null;
+                        case "executeQuery": {
+                            String sql = (String) args[0];
+                            executed.add(sql);
+                            if (sql.contains("@@SESSION.net_write_timeout")) {
+                                return singleIntResultSet(netWriteTimeout);
+                            }
+                            return invoke(real, method, args);
+                        }
+                        case "execute": {
+                            executed.add((String) args[0]);
+                            return true;
+                        }
+                        default:
+                            return invoke(real, method, args);
+                    }
+                });
+    }
+
+    private static ResultSet singleIntResultSet(int value) {
+        boolean[] pending = {true};
+        return (ResultSet) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{ResultSet.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "next": {
+                            boolean more = pending[0];
+                            pending[0] = false;
+                            return more;
+                        }
+                        case "getInt":
+                            return value;
+                        case "wasNull":
+                            return false;
+                        case "close":
+                            return null;
+                        default:
+                            throw new UnsupportedOperationException(method.getName());
+                    }
+                });
+    }
+
+    /**
+     * Wraps a real connection so it reports {@code product} as its product name, recording which
+     * statement overload and fetch size the copier asks for.
+     */
+    private static Connection sourceReporting(Connection real, String product, List<String> events) throws SQLException {
+        DatabaseMetaData realMeta = real.getMetaData();
+        DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
+                (proxy, method, args) -> "getDatabaseProductName".equals(method.getName())
+                        ? product : invoke(realMeta, method, args));
+        return (Connection) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    if ("getMetaData".equals(method.getName())) {
+                        return meta;
+                    }
+                    if ("createStatement".equals(method.getName())) {
+                        events.add(args != null && args.length == 2 ? "createStatement:forwardOnly" : "createStatement:plain");
+                        return recordingStatement(real.createStatement(), events);
+                    }
+                    return invoke(real, method, args);
+                });
+    }
+
+    private static Statement recordingStatement(Statement real, List<String> events) {
+        return (Statement) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
+                (proxy, method, args) -> {
+                    if ("setFetchSize".equals(method.getName())) {
+                        events.add("fetchSize:" + args[0]);
+                        return null;
+                    }
+                    return invoke(real, method, args);
+                });
+    }
+
+    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
         }
     }
 

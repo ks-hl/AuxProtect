@@ -32,7 +32,8 @@ import java.util.function.Consumer;
  * <ol>
  *   <li>Bump {@link #TARGET_DB_VERSION} to N.</li>
  *   <li>Add {@code migrationActions.put(N, new MigrationAction(necessary, preTables, postTables))}
- *       in the constructor.</li>
+ *       in the constructor; the three argument form takes a pre-migration backup, so pass
+ *       {@code warrantsBackup} false when the step has nothing to lose on SQLite.</li>
  *   <li>Steps run in ascending order inside the one transaction. Each step is stamped by
  *       {@code postTables} after its post action, so a step must NOT call {@code setVersion}.</li>
  *   <li>Steps below {@link #FIRST_STEP} (20) never run. Databases at 15-19 all start at step 20
@@ -51,11 +52,27 @@ public class MigrationManager {
     /** Times below this are raw milliseconds; anything above is already a scaled snowflake. */
     private static final long UNSCALED_LIMIT = 100_000_000_000_000L;
     static final String LOCK_TABLE = "auxprotect_migration_lock";
+    /** The lock row's name; one row per database, whatever the table prefix is. */
+    private static final String LOCK_ROW = "migration";
     /** MySQL-only column used to target rows by a stable id while deduplicating. */
     private static final String HELPER_COLUMN = "ap_migration_row";
-    private static final String LOCK_TABLE_DDL = "CREATE TABLE IF NOT EXISTS " + LOCK_TABLE
-            + " (name varchar(64) PRIMARY KEY, acquired BIGINT)";
-    private static final String CLEAR_LOCK_STATEMENT = "DELETE FROM " + LOCK_TABLE + " WHERE name='migration'";
+
+    /**
+     * The migration lock lives beside the data it protects, so it carries the table prefix like
+     * every other AuxProtect table. The unprefixed name is only the base tests and
+     * {@link dev.heliosares.auxprotect.database.transfer.TransferNames} know.
+     */
+    private String lockTable() {
+        return sql.getTablePrefix() + LOCK_TABLE;
+    }
+
+    private String lockTableDdl() {
+        return "CREATE TABLE IF NOT EXISTS " + lockTable() + " (name varchar(64) PRIMARY KEY, acquired BIGINT)";
+    }
+
+    private String clearLockStatement() {
+        return "DELETE FROM " + lockTable() + " WHERE name='" + LOCK_ROW + "'";
+    }
 
     private final SQLManager sql;
     private final Connection connection;
@@ -83,6 +100,9 @@ public class MigrationManager {
     static final Map<Integer, MigrationAction> extraActions = new HashMap<>();
     private Connection lockConnection;
     private boolean lockHeld;
+    /** The backup this start wrote, if any; pruning never removes it. */
+    @Nullable
+    private File lastBackup;
     private int storedVersion;
     @Getter
     private int version;
@@ -107,7 +127,7 @@ public class MigrationManager {
         // that dies half way through simply runs the same phases again.
         migrationActions.put(20, new MigrationAction(true, this::preMigrate, this::postMigrate));
         // Step 21 only widens an existing column on MySQL, so it has no pre-table phase.
-        migrationActions.put(21, new MigrationAction(true, null, this::postWidenBlobs));
+        migrationActions.put(21, new MigrationAction(true, null, this::postWidenBlobs, false));
         migrationActions.putAll(extraActions);
         this.migrationActions = Collections.unmodifiableMap(migrationActions);
 
@@ -164,15 +184,32 @@ public class MigrationManager {
     void prepare() throws SQLException {
         storedVersion = readStoredVersion(connection);
         if (storedVersion <= 0 || storedVersion >= target) {
+            pruneBackups();
             return;
         }
-        backup(storedVersion);
-        if (!sql.isMySQL()) {
-            return;
+        if (plannedStepWarrantsBackup(storedVersion)) {
+            backup(storedVersion);
         }
-        lockConnection = sql.openMigrationConnection();
-        sql.execute(lockConnection, LOCK_TABLE_DDL);
-        acquireLock(lockConnection);
+        if (sql.isMySQL()) {
+            lockConnection = sql.openMigrationConnection();
+            sql.execute(lockConnection, lockTableDdl());
+            acquireLock(lockConnection);
+        }
+        pruneBackups();
+    }
+
+    /**
+     * Whether any planned step is necessary and asks for a backup. A run that only does work with
+     * nothing to lose, such as widening a column on MySQL, leaves the SQLite file alone.
+     */
+    private boolean plannedStepWarrantsBackup(int storedVersion) {
+        for (int step : stepsToRun(storedVersion, target)) {
+            MigrationAction action = migrationActions.get(step);
+            if (action != null && action.necessary() && action.warrantsBackup()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int readStoredVersion(Connection connection) throws SQLException {
@@ -202,7 +239,83 @@ public class MigrationManager {
         // start would silently replace the first backup.
         File backup = new File(file.getAbsolutePath() + ".pre-v" + storedVersion + "-" + System.currentTimeMillis() + ".bak");
         writeBackup(connection, backup, sourcePages, target);
+        lastBackup = backup;
         plugin.info("Created a pre-migration backup at " + backup.getAbsolutePath());
+    }
+
+    /**
+     * Deletes every pre-migration backup of this database whose name says it is older than the
+     * configured retention. Runs on every SQLite start, after this start's backup, and never fails
+     * the start.
+     */
+    void pruneBackups() {
+        try {
+            if (sql.isMySQL()) return;
+            File file = sql.getSqliteFile();
+            if (file == null || plugin.getAPConfig() == null) return;
+            int days = plugin.getAPConfig().getMigrationBackupRetentionDays();
+            for (File backup : expiredBackups(file, System.currentTimeMillis(), days)) {
+                if (backup.equals(lastBackup)) continue;
+                if (backup.delete()) {
+                    plugin.info("Deleted pre-migration backup " + backup.getAbsolutePath()
+                            + " (older than " + days + " days)");
+                } else if (backup.exists()) {
+                    plugin.warning("Unable to delete the pre-migration backup " + backup.getAbsolutePath());
+                }
+            }
+        } catch (RuntimeException e) {
+            plugin.warning("Unable to prune old pre-migration backups: " + e);
+        }
+    }
+
+    /**
+     * The pre-migration backups of {@code databaseFile} whose name carries a timestamp more than
+     * {@code retentionDays} days before {@code now}. The timestamp in the name is what counts, not
+     * the file's modification time, which a copy or a restore rewrites. A retention of zero or less
+     * keeps everything; files that are not this database's own backups are never selected.
+     */
+    static List<File> expiredBackups(File databaseFile, long now, int retentionDays) {
+        List<File> expired = new ArrayList<>();
+        if (retentionDays <= 0) return expired;
+        File directory = databaseFile.getAbsoluteFile().getParentFile();
+        File[] files = directory == null ? null : directory.listFiles();
+        if (files == null) return expired;
+        long cutoff = now - retentionDays * 86_400_000L;
+        String prefix = databaseFile.getName() + ".pre-v";
+        for (File file : files) {
+            Long written = backupTimestamp(file.getName(), prefix);
+            if (written == null || !file.isFile()) continue;
+            if (written < cutoff) expired.add(file);
+        }
+        return expired;
+    }
+
+    /**
+     * The epoch millis in a name of the form {@code <database file name>.pre-v<digits>-<millis>.bak},
+     * or null when the name is anything else.
+     */
+    @Nullable
+    private static Long backupTimestamp(String name, String prefix) {
+        String suffix = ".bak";
+        if (!name.startsWith(prefix) || !name.endsWith(suffix) || name.length() <= prefix.length() + suffix.length()) {
+            return null;
+        }
+        String middle = name.substring(prefix.length(), name.length() - suffix.length());
+        int dash = middle.indexOf('-');
+        if (dash <= 0) return null;
+        if (!allDigits(middle.substring(0, dash)) || !allDigits(middle.substring(dash + 1))) return null;
+        try {
+            return Long.parseLong(middle.substring(dash + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static boolean allDigits(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) < '0' || value.charAt(i) > '9') return false;
+        }
+        return !value.isEmpty();
     }
 
     /**
@@ -229,7 +342,7 @@ public class MigrationManager {
                 if (verificationHook != null) {
                     verificationHook.accept(source);
                 }
-                verifyBackup(target, sourcePages);
+                verifyBackup(target, sourcePages, targetVersion);
                 verified = true;
                 return;
             }
@@ -262,7 +375,7 @@ public class MigrationManager {
      * a quick check finds no corruption. A copy that fails is deleted along with its sidecars, and
      * the migration is refused.
      */
-    static void verifyBackup(File target, int sourcePages) throws SQLException {
+    static void verifyBackup(File target, int sourcePages, int targetVersion) throws SQLException {
         String reason = null;
         SQLiteConfig config = new SQLiteConfig();
         config.setReadOnly(true);
@@ -289,7 +402,7 @@ public class MigrationManager {
             deleteQuietly(target);
             deleteSidecars(target);
             throw new SQLException("The backup at " + target + " does not match the database it was copied from,"
-                    + " so it was deleted. Refusing to migrate to v" + TARGET_DB_VERSION + " without one: " + reason);
+                    + " so it was deleted. Refusing to migrate to v" + targetVersion + " without one: " + reason);
         }
         // The copy keeps the source's WAL header, so opening it read-only leaves an empty -wal and
         // -shm beside it; the backup that stays on disk must be one self-contained file.
@@ -332,12 +445,13 @@ public class MigrationManager {
 
     private void acquireLock(Connection connection) throws SQLException {
         try {
-            sql.execute(connection, "INSERT INTO " + LOCK_TABLE + " (name, acquired) VALUES ('migration', ?)", System.currentTimeMillis());
+            sql.execute(connection, "INSERT INTO " + lockTable() + " (name, acquired) VALUES ('" + LOCK_ROW + "', ?)",
+                    System.currentTimeMillis());
             lockHeld = true;
         } catch (SQLException e) {
             if (sql.isConstraintViolation(e)) {
                 throw new SQLException("Another server is migrating this database. If no other server is running, "
-                        + "the lock is stale and can be cleared with: " + CLEAR_LOCK_STATEMENT, e);
+                        + "the lock is stale and can be cleared with: " + clearLockStatement(), e);
             }
             throw e;
         }
@@ -349,7 +463,7 @@ public class MigrationManager {
      */
     private void releaseTransactionLock() throws SQLException {
         if (sql.isMySQL() || !lockHeld) return;
-        sql.execute(connection, CLEAR_LOCK_STATEMENT);
+        sql.execute(connection, clearLockStatement());
         lockHeld = false;
     }
 
@@ -357,10 +471,10 @@ public class MigrationManager {
         if (lockConnection == null) return;
         try {
             if (lockHeld) {
-                sql.execute(lockConnection, CLEAR_LOCK_STATEMENT);
+                sql.execute(lockConnection, clearLockStatement());
             }
         } catch (SQLException e) {
-            plugin.warning("Unable to release the migration lock. If no other server is running, run: " + CLEAR_LOCK_STATEMENT);
+            plugin.warning("Unable to release the migration lock. If no other server is running, run: " + clearLockStatement());
             plugin.print(e);
         } finally {
             try {
@@ -428,7 +542,7 @@ public class MigrationManager {
             if (!sql.isMySQL()) {
                 // SQLite has a single writer; keeping the lock row in this transaction means a failed
                 // run releases it by rolling back.
-                sql.execute(connection, LOCK_TABLE_DDL);
+                sql.execute(connection, lockTableDdl());
                 acquireLock(connection);
             }
             List<Integer> steps = stepsToRun(currentVersion, target);
@@ -641,7 +755,8 @@ public class MigrationManager {
 
     /**
      * After dedupe every table can carry a unique index on time. A table that already has one, or
-     * that is keyed by time, is left alone.
+     * that is keyed by time, is left alone; the post-migration index pass later drops a duplicate
+     * unique index from a table whose time is the primary key.
      */
     private void enforceUniqueTime() throws SQLException {
         for (Table table : Table.values()) {
@@ -1005,8 +1120,16 @@ public class MigrationManager {
         void run() throws SQLException;
     }
 
+    /**
+     * One step. {@code warrantsBackup} is false for a step that changes nothing a backup could
+     * restore on SQLite, so a run of only such steps leaves no copy beside the database.
+     */
     record MigrationAction(boolean necessary, @Nullable MigrateRunnable preTableAction,
-                           @Nullable MigrateRunnable postTableAction) {
+                           @Nullable MigrateRunnable postTableAction, boolean warrantsBackup) {
+        MigrationAction(boolean necessary, @Nullable MigrateRunnable preTableAction,
+                        @Nullable MigrateRunnable postTableAction) {
+            this(necessary, preTableAction, postTableAction, true);
+        }
     }
 
     private static class OptionalMigrationTask {

@@ -212,7 +212,28 @@ public class TestLegacyMessageActors {
             assertFalse(resolve(plugin, OWNER_VALUE).isPresent());
             assertFalse(resolve(plugin, "AtoZ_1234").isPresent());
             assertFalse(resolve(plugin, "ab").isPresent());
+            assertFalse(resolve(plugin, ".NoSuchFox").isPresent());
             assertFalse(resolve(plugin, "").isPresent());
+        }
+    }
+
+    @Test
+    public void resolve_nonVanillaName_returnsPair() throws Exception {
+        File file = legacyActorCase(77, ".bedrockfox", 54512, ".BedrockFox",
+                OLD_MSG_TIME, EntryAction.MSG, LINK_TIME);
+        seed(file, connection -> mainRow(connection, OWNER_MSG_TIME, OWNER_ID, EntryAction.MSG, 0, null));
+        try (TestPlugin plugin = open(file)) {
+            LegacyMessageActors.ActorPair expected = new LegacyMessageActors.ActorPair(77, OWNER_ID);
+            assertEquals(expected, resolve(plugin, ".BedrockFox").orElse(null));
+            assertEquals(expected, resolve(plugin, ".bedrockfox").orElse(null));
+        }
+        try (TestPlugin plugin = openVelocity(file)) {
+            List<String> expected = List.of(
+                    tuple(OWNER_MSG_TIME, OWNER_ID, EntryAction.MSG),
+                    tuple(OLD_MSG_TIME, 77, EntryAction.MSG));
+            for (String name : List.of(".BedrockFox", ".bedrockfox")) {
+                assertEquals(name, expected, tuples(lookup(plugin, userParameters(plugin, name))));
+            }
         }
     }
 
@@ -554,7 +575,9 @@ public class TestLegacyMessageActors {
         try (TestPlugin velocity = openVelocity(file)) {
             Parameters uuidActor = new Parameters(Table.AUXPROTECT_MAIN);
             uuidActor.user(UUID.fromString("00000000-0000-0000-0000-000000000001"), false);
-            assertGatedOutAndBaseline(velocity, uuidActor);
+            // The gate no longer rejects a name by its shape; a UUID has no legacy MSG actor, so
+            // the resolver declines and the result is the untouched baseline.
+            assertEligibleButBaseline(velocity, uuidActor);
 
             Parameters targetOnly = new Parameters(Table.AUXPROTECT_MAIN);
             targetOnly.target("targetone");

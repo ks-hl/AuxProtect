@@ -9,6 +9,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,80 @@ class TestPlayerAppearanceActions {
         assertEquals("", entry.getTargetUUID());
         assertEquals("4", entry.getData());
         assertEquals("minecraft:overworld", entry.getWorld());
+    }
+
+    @Test
+    void shouldLogSwing_firstSwing_isAlwaysLogged() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        assertTrue(new APPlayerSpigot(null, player()).shouldLogSwing(true, 1_000), "the off hand keeps its own timer");
+    }
+
+    @Test
+    void shouldLogSwing_secondSwingWithinTheInterval_isDropped() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        assertFalse(player.shouldLogSwing(false, 1_100), "100 ms later is inside the 250 ms interval");
+        assertFalse(player.shouldLogSwing(false, 1_249), "249 ms later is still inside the interval");
+    }
+
+    @Test
+    void shouldLogSwing_exactlyOneIntervalLater_isLogged() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        assertTrue(player.shouldLogSwing(false, 1_000 + APPlayerSpigot.SWING_LOG_INTERVAL_MS), "250 ms after the logged swing the next one is logged");
+    }
+
+    @Test
+    void shouldLogSwing_offHandAfterMainHand_isLogged() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        assertTrue(player.shouldLogSwing(true, 1_100), "the hands are throttled independently");
+        assertFalse(player.shouldLogSwing(false, 1_100), "a main-hand swing 100 ms after the logged one is dropped");
+        assertFalse(player.shouldLogSwing(true, 1_200), "the off hand is now throttled too");
+    }
+
+    @Test
+    void shouldLogSwing_droppedSwing_doesNotPushTheNextAllowedTimeBack() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        for (long now = 1_050; now < 1_250; now += 50) {
+            assertFalse(player.shouldLogSwing(false, now), "every swing before the interval ends is dropped");
+        }
+        assertTrue(player.shouldLogSwing(false, 1_250), "the dropped swings must not have moved the timer");
+    }
+
+    @Test
+    void shouldLogSwing_mixedHandSequence_logsEachHandIndependently() {
+        APPlayerSpigot player = new APPlayerSpigot(null, player());
+        assertTrue(player.shouldLogSwing(false, 1_000));
+        assertTrue(player.shouldLogSwing(false, 1_250));
+        assertFalse(player.shouldLogSwing(false, 1_400));
+        assertTrue(player.shouldLogSwing(true, 1_400));
+        assertFalse(player.shouldLogSwing(true, 1_500));
+        assertTrue(player.shouldLogSwing(false, 1_500));
+        assertFalse(player.shouldLogSwing(true, 1_649));
+        assertTrue(player.shouldLogSwing(true, 1_650));
+    }
+
+    @Test
+    void commandEntry_player_reportsUuidLabelLocationAndFullMessage() throws Exception {
+        DbEntry entry = PlayerListener.commandEntry(player(), "/ap lookup u:Alice");
+
+        assertEquals(EntryAction.COMMAND, entry.getAction());
+        assertEquals("$" + PLAYER_UUID, entry.getUserUUID());
+        assertFalse(entry.getState(), "commands are single state");
+        assertEquals("/ap lookup u:Alice", entry.getTargetUUID());
+        assertEquals("", entry.getData());
+        assertEquals("minecraft:overworld", entry.getWorld());
+        assertEquals(10, entry.getX());
+        assertEquals(64, entry.getY());
+        assertEquals(-5, entry.getZ());
+    }
+
+    @Test
+    void handlers_commandLoggerStaysMonitorAndIgnoresCancelled() throws Exception {
+        assertMonitorIgnoreCancelled("onCommand", PlayerCommandPreprocessEvent.class);
     }
 
     @Test

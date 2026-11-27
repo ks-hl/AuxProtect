@@ -45,8 +45,13 @@ public class SQLManager extends ConnectionManager {
     static final String INLINE_BLOB_LABEL = "ablob";
     /** Column width of the uid table, matching the uid manager's own construction. */
     private static final int UID_VARCHAR_LENGTH = 200;
-    @Getter
     private static SQLManager instance;
+    /**
+     * The manager {@link #getInstance()} answers with on this thread only. It is set while an empty
+     * schema is being built, so the build sees its temporary unprefixed manager while every other
+     * thread keeps the live one. Null everywhere else.
+     */
+    private static final ThreadLocal<SQLManager> instanceOverride = new ThreadLocal<>();
     private final IAuxProtect plugin;
     private final HashMap<String, Integer> worlds = new HashMap<>();
     @Getter
@@ -86,6 +91,16 @@ public class SQLManager extends ConnectionManager {
     private final SQLIDManager.Str enumIDManager;
 
     public SQLManager(IAuxProtect plugin, String host, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, IOException {
+        this(plugin, host, database, prefix, sqliteFile, user, pass, true);
+    }
+
+    /**
+     * @param publish whether this manager becomes the one {@link #getInstance()} answers with for
+     *                every thread. A temporary manager built for an empty schema passes false and
+     *                is reached through {@link #instanceOverride} instead.
+     */
+    private SQLManager(IAuxProtect plugin, String host, String database, String prefix, File sqliteFile, String user,
+                       String pass, boolean publish) throws ClassNotFoundException, SQLException, IOException {
         super(sqliteFile, host, database, user, pass, 10);
         // The prefix is assigned first so that any Table.toString() called during construction is
         // already prefixed.
@@ -98,7 +113,9 @@ public class SQLManager extends ConnectionManager {
             }
             tablePrefix = prefix;
         }
-        instance = this;
+        if (publish) {
+            instance = this;
+        }
         this.plugin = plugin;
         this.host = host;
         this.database = database;
@@ -113,6 +130,12 @@ public class SQLManager extends ConnectionManager {
         // and Table.toString() would resolve to an unprefixed name.
         uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), UID_VARCHAR_LENGTH);
         enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
+    }
+
+    /** The live manager, or the temporary one on a thread that is building an empty schema. */
+    public static SQLManager getInstance() {
+        SQLManager override = instanceOverride.get();
+        return override != null ? override : instance;
     }
 
     public SQLUserManager getUserManager() {
@@ -413,16 +436,53 @@ public class SQLManager extends ConnectionManager {
             // A database migrated from before target_id existed only gains that column in a
             // migration step; the post-migration pass creates this index then.
             if (index == Table.Index.TARGET && !columnExists(connection, table.toString(), "target_id")) continue;
+            // A table keyed by time already enforces uniqueness, so the unique index on time would
+            // duplicate the primary key.
+            if (index == Table.Index.TIME && timeIsPrimaryKey(connection, table.toString())) continue;
             createIndexIfAbsent(connection, table, index);
         }
     }
 
-    /** Second index pass after migrations, for indexes whose columns a migration added. */
+    /**
+     * Second index pass after migrations: drops the indexes this schema no longer creates and
+     * creates the ones whose columns a migration added.
+     */
     private void createMigratedIndexes(Connection connection) throws SQLException {
+        dropObsoleteIndexes(connection);
         boolean doIndex = plugin.getAPConfig().isIndexing();
         for (Table table : Table.values()) {
             if (table.hasAPEntries() && table.exists(plugin)) {
                 createIndexes(connection, table, doIndex);
+            }
+        }
+    }
+
+    /**
+     * Drops indexes an existing table may carry from an older version but this schema no longer
+     * creates, such as the target index on the spam and position tables or the unique index on time
+     * beside a time primary key. It runs whatever the indexing option says, because such an index
+     * is wrong rather than optional.
+     *
+     * <p>The decision asks {@link Table.Index#exists} with {@link PlatformType#SPIGOT} rather than
+     * the running platform: a proxy shares a database whose schema a server created, and its view
+     * of the tables has no location columns, so asking with the proxy platform would drop every
+     * location index.
+     */
+    private void dropObsoleteIndexes(Connection connection) throws SQLException {
+        for (Table table : Table.values()) {
+            if (!table.hasAPEntries() || !table.exists(plugin)) continue;
+            String name = table.toString();
+            if (!tableExists(connection, name)) continue;
+            for (Table.Index index : Table.Index.values()) {
+                boolean obsolete = !index.exists(table, PlatformType.SPIGOT);
+                if (!obsolete && index == Table.Index.TIME && timeIsPrimaryKey(connection, name)) {
+                    obsolete = true;
+                }
+                if (!obsolete) continue;
+                String indexName = index.getName(table);
+                if (!indexExists(connection, name, indexName)) continue;
+                dropIndexIfPresent(connection, name, indexName);
+                plugin.info("Dropped obsolete index " + indexName + " on " + name);
             }
         }
     }
@@ -915,7 +975,9 @@ public class SQLManager extends ConnectionManager {
 
     /** Whether time is the primary key of the table, which enforces uniqueness just as well. */
     public boolean timeIsPrimaryKey(Connection connection, String table) throws SQLException {
-        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(null, null, resolveTableName(table))) {
+        // The catalog must be the connected one: a null catalog may answer from a same-named
+        // table in another database on MySQL/MariaDB.
+        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(connection.getCatalog(), null, resolveTableName(table))) {
             while (rs.next()) {
                 if ("time".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
                     return true;
@@ -1057,35 +1119,32 @@ public class SQLManager extends ConnectionManager {
      *
      * <p>The DDL comes from the plugin itself: a temporary SQLite manager over the file is
      * initialised normally, so the file gets exactly the tables and indexes a fresh SQLite install
-     * has (no table list is duplicated here). {@link Table#toString()} resolves through the
-     * {@link #instance} singleton and therefore needs the temporary manager installed while the
-     * DDL runs; the previous instance is restored in a finally block, so a failure cannot leave the
-     * singleton pointing at the temporary database.
+     * has (no table list is duplicated here). {@link Table#toString()} resolves through
+     * {@link #getInstance()}, which answers with the temporary manager on this thread only, so
+     * every other thread keeps resolving table names against the live manager while the file is
+     * built. The override is cleared in a finally block; the global manager is never touched.
      *
-     * <p>That swap is only safe while logging is paused ({@link #beginTransfer()}): another thread
-     * resolving a table name during it would see the temporary, unprefixed one.
+     * @param restoreInstanceTo the live manager, kept for callers; the build no longer swaps it
      */
     public static void buildEmptySqliteDatabase(IAuxProtect plugin, File file, SQLManager restoreInstanceTo) throws SQLException {
+        SQLManager previousOverride = instanceOverride.get();
         try {
-            SQLManager temporary = null;
+            SQLManager temporary = new SQLManager(plugin, null, null, null, file, null, null, false);
+            instanceOverride.set(temporary);
             try {
-                temporary = new SQLManager(plugin, null, null, null, file, null, null);
                 temporary.init();
             } finally {
-                if (temporary != null) {
-                    temporary.close();
-                }
+                temporary.close();
             }
         } catch (ClassNotFoundException | IOException e) {
             throw new SQLException("Unable to create " + file.getName() + ": " + e.getMessage(), e);
         } finally {
-            restoreInstance(restoreInstanceTo);
+            if (previousOverride == null) {
+                instanceOverride.remove();
+            } else {
+                instanceOverride.set(previousOverride);
+            }
         }
-    }
-
-    /** Restores the manager {@link Table#toString()} resolves through; see buildEmptySqliteDatabase. */
-    private static void restoreInstance(SQLManager manager) {
-        instance = manager;
     }
 
     /** Loads the world name to id map, as both init and {@link #reloadCaches()} need. */

@@ -99,7 +99,7 @@ command:
     - '&p/$prefix info &s- Версия и информация об авторах'
     - '&p/$prefix help [команда] &s- Показать это сообщение или более подробную информации об указанной субкоманде'
     - '&s'
-    - '&tЧитайте вики, чтобы узнать больше: https://github.com/Heliosares/AuxProtect/wiki'
+    - '&tЧитайте вики, чтобы узнать больше: https://github.com/ks-hl/AuxProtect/wiki'
     inventory:
     - '&s/$prefix &pinventory &s<имя> [время]'
     lookup:

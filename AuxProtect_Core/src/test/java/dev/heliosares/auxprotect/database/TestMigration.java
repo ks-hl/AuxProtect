@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.database;
 
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import org.junit.After;
 import org.junit.Test;
 
 import java.io.File;
@@ -251,6 +252,200 @@ public class TestMigration {
     }
 
     @Test
+    public void expiredBackups_selectsByTheTimestampInTheName() throws Exception {
+        File directory = MigrationFixtures.newDirectory();
+        File database = new File(directory, "database.db");
+        long day = 86_400_000L;
+        long now = 1_700_000_000_000L;
+        File old = touch(directory, "database.db.pre-v15-" + (now - 31 * day) + ".bak");
+        File fresh = touch(directory, "database.db.pre-v15-" + (now - 29 * day) + ".bak");
+        File justNow = touch(directory, "database.db.pre-v21-" + now + ".bak");
+        File otherDatabase = touch(directory, "other.db.pre-v15-" + (now - 40 * day) + ".bak");
+        File nonMatching = touch(directory, "database.db.pre-v15-yesterday.bak");
+        File unrelated = touch(directory, "database.db.backup");
+
+        assertEquals("only a matching name with a timestamp older than the retention may expire",
+                List.of(old.getName()), names(MigrationManager.expiredBackups(database, now, 30)));
+        assertEquals("a retention of zero keeps everything", List.of(),
+                names(MigrationManager.expiredBackups(database, now, 0)));
+        assertEquals("a negative retention keeps everything", List.of(),
+                names(MigrationManager.expiredBackups(database, now, -1)));
+        assertEquals("every matching name expires at a huge retention",
+                List.of(fresh.getName(), justNow.getName(), old.getName()).stream().sorted().toList(),
+                names(MigrationManager.expiredBackups(database, now + 400L * day, 30)).stream().sorted().toList());
+        assertTrue(nonMatching.isFile() && unrelated.isFile() && otherDatabase.isFile());
+    }
+
+    @Test
+    public void startupDeletesExpiredPreMigrationBackupsAndKeepsFreshOnes() throws Exception {
+        File directory = MigrationFixtures.newDirectory();
+        File file = new File(directory, "database.db");
+        String retention = "MigrationBackupRetentionDays: 30\n";
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, retention)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        long day = 86_400_000L;
+        long now = System.currentTimeMillis();
+        File old = touch(directory, "database.db.pre-v15-" + (now - 31 * day) + ".bak");
+        File recent = touch(directory, "database.db.pre-v15-" + (now - day) + ".bak");
+        File justNow = touch(directory, "database.db.pre-v21-" + now + ".bak");
+
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, retention)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        assertTrue("a backup older than the retention must be gone", !old.exists());
+        assertTrue("a backup inside the retention must survive", recent.isFile());
+        assertTrue("a backup written just now must survive", justNow.isFile());
+    }
+
+    @Test
+    public void startupWithoutRetentionKeyUsesTheThirtyDayDefault() throws Exception {
+        File directory = MigrationFixtures.newDirectory();
+        File file = new File(directory, "database.db");
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, "")) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        long day = 86_400_000L;
+        long now = System.currentTimeMillis();
+        File old = touch(directory, "database.db.pre-v15-" + (now - 31 * day) + ".bak");
+        File recent = touch(directory, "database.db.pre-v15-" + (now - day) + ".bak");
+
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, "")) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        assertTrue("the default retention is 30 days, so a 31-day-old backup must be gone", !old.exists());
+        assertTrue("a backup inside the default retention must survive", recent.isFile());
+    }
+
+    @Test
+    public void startupWithZeroRetentionKeepsExpiredBackups() throws Exception {
+        File directory = MigrationFixtures.newDirectory();
+        File file = new File(directory, "database.db");
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null,
+                "MigrationBackupRetentionDays: 0\n")) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        File old = touch(directory, "database.db.pre-v15-" + (System.currentTimeMillis() - 400 * 86_400_000L) + ".bak");
+
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null,
+                "MigrationBackupRetentionDays: 0\n")) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+
+        assertTrue("a retention of zero must keep an ancient backup", old.isFile());
+    }
+
+    @Test
+    public void startsFromV16ToV19_addOneVersionRowPerPlannedStep() throws Exception {
+        List<Map.Entry<String, File>> fixtures = new ArrayList<>();
+        fixtures.add(Map.entry("v16.db", new MigrationFixtures(MigrationFixtures.newDirectory()).v16()));
+        fixtures.add(Map.entry("v17.db", new MigrationFixtures(MigrationFixtures.newDirectory()).v17()));
+        fixtures.add(Map.entry("v18.db", new MigrationFixtures(MigrationFixtures.newDirectory()).v18()));
+        fixtures.add(Map.entry("v19clean.db", new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean()));
+
+        for (Map.Entry<String, File> fixture : fixtures) {
+            String name = fixture.getKey();
+            File file = fixture.getValue();
+            int before;
+            try (Connection connection = openConnection(file)) {
+                before = count(connection, "SELECT COUNT(*) FROM auxprotect_version");
+            }
+            try (TestPlugin ignored = open(file)) {
+                assertEquals(name + ": stored version", MigrationManager.TARGET_DB_VERSION, readVersion(file));
+            }
+            try (Connection connection = openConnection(file)) {
+                assertEquals(name + ": the planned steps are 20 and 21, each stamping once",
+                        List.of(20, 21), versionRowsFrom(connection, before));
+            }
+        }
+    }
+
+    @Test
+    public void verifyBackup_refusalNamesThePassedTargetVersion() throws Exception {
+        File target = new File(MigrationFixtures.newDirectory(), "truncated.bak");
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            out.write(new byte[100]);
+        }
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, 10, 23));
+        assertTrue("the refusal must name the version the migration goes to: " + thrown.getMessage(),
+                thrown.getMessage().contains("Refusing to migrate to v23"));
+    }
+
+    @Test
+    public void refusedBackupNamesTheOverriddenTargetVersion() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true, () -> {
+        }, () -> {
+        }));
+        MigrationManager.verificationHook = connection -> truncateTheFirstBackupOfAnyVersion(file);
+        try {
+            SQLException thrown = assertThrows(SQLException.class, () -> open(file));
+            assertTrue("a refusal must not name TARGET_DB_VERSION when the run goes further: "
+                            + thrown.getMessage(),
+                    thrown.getMessage().contains("Refusing to migrate to v22"));
+        } finally {
+            MigrationManager.verificationHook = null;
+        }
+        assertEquals("a refused migration must not stamp the target", 19, readVersion(file));
+    }
+
+    /** Truncates the single backup beside {@code file}, whatever version its name says. */
+    private static void truncateTheFirstBackupOfAnyVersion(File file) {
+        File[] backups = backupsOfAnyVersion(file);
+        if (backups == null || backups.length != 1) {
+            throw new AssertionError("expected exactly one backup, found " + (backups == null ? 0 : backups.length));
+        }
+        try (FileOutputStream out = new FileOutputStream(backups[0], false)) {
+            out.write(new byte[0]);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Every pre-migration backup beside {@code file}, whatever version its name says. */
+    private static File[] backupsOfAnyVersion(File file) {
+        return file.getParentFile().listFiles((dir, name) ->
+                name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
+    }
+
+    private static List<Integer> versionRowsFrom(Connection connection, int alreadyThere) throws SQLException {
+        List<Integer> versions = new ArrayList<>();
+        try (var statement = connection.createStatement();
+             var rs = statement.executeQuery("SELECT version FROM auxprotect_version ORDER BY rowid")) {
+            while (rs.next()) {
+                versions.add(rs.getInt(1));
+            }
+        }
+        return versions.subList(Math.min(alreadyThere, versions.size()), versions.size());
+    }
+
+    @After
+    public void resetMigrationHooks() {
+        MigrationManager.targetOverride = null;
+        MigrationManager.extraActions.clear();
+    }
+
+    private static File touch(File directory, String name) throws Exception {
+        File file = new File(directory, name);
+        assertTrue("unable to create " + name, file.createNewFile());
+        return file;
+    }
+
+    private static List<String> names(List<File> files) {
+        List<String> out = new ArrayList<>();
+        for (File file : files) {
+            out.add(file.getName());
+        }
+        return out;
+    }
+
+    @Test
     public void writeBackup_uncommittedWriteOnSource_throwsBusyMessage() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         File target = new File(file.getParentFile(), "uncommitted.bak");
@@ -338,7 +533,7 @@ public class TestMigration {
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[100]);
         }
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, 10));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, 10, MigrationManager.TARGET_DB_VERSION));
         assertTrue("a file that cannot be read must be refused: " + thrown.getMessage(),
                 thrown.getMessage().contains("does not match the database it was copied from"));
         assertTrue("the unreadable backup must be deleted", !target.exists());
@@ -382,7 +577,7 @@ public class TestMigration {
                     pages, count(corrupted, "PRAGMA page_count"));
         }
 
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, pages));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, pages, MigrationManager.TARGET_DB_VERSION));
         assertTrue("the message must name quick_check: " + thrown.getMessage(),
                 thrown.getMessage().contains("quick_check"));
         assertTrue("the rejected backup must be deleted", !target.exists());
@@ -446,8 +641,94 @@ public class TestMigration {
         assertEquals("a refused run must not stamp the new version", 15, readVersion(file));
     }
 
+    @Test
+    public void prefixedMigrationCreatesAndReleasesThePrefixedLockTable() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
+        try (TestPlugin ignored = openPrefixed(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
+        }
+        try (Connection connection = openConnection(file)) {
+            execute(connection, "DROP TABLE IF EXISTS srv_auxprotect_migration_lock");
+            execute(connection, "DELETE FROM srv_auxprotect_version");
+            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
+                    System.currentTimeMillis());
+        }
+
+        try (TestPlugin ignored = openPrefixed(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
+        }
+
+        try (Connection connection = openConnection(file)) {
+            assertTrue("the lock table must carry the table prefix",
+                    tableExists(connection, "srv_auxprotect_migration_lock"));
+            assertEquals("the lock must be released", 0,
+                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
+            assertTrue("the unprefixed lock table must not be created in a prefixed database",
+                    !tableExists(connection, "auxprotect_migration_lock"));
+        }
+    }
+
+    @Test
+    public void unprefixedLockRowDoesNotBlockAPrefixedDatabase() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
+        try (TestPlugin ignored = openPrefixed(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
+        }
+        try (Connection connection = openConnection(file)) {
+            execute(connection, "CREATE TABLE auxprotect_migration_lock (name varchar(64) PRIMARY KEY, acquired BIGINT)");
+            execute(connection, "INSERT INTO auxprotect_migration_lock (name, acquired) VALUES ('migration', 1)");
+            execute(connection, "DELETE FROM srv_auxprotect_version");
+            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
+                    System.currentTimeMillis());
+        }
+
+        try (TestPlugin ignored = openPrefixed(file)) {
+            assertEquals("a lock in another schema's table must not stop the migration",
+                    MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
+        }
+
+        try (Connection connection = openConnection(file)) {
+            assertEquals("the unprefixed lock row must be left alone", 1,
+                    count(connection, "SELECT COUNT(*) FROM auxprotect_migration_lock"));
+            assertEquals("the prefixed lock must be released", 0,
+                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
+        }
+    }
+
+    @Test
+    public void prefixedCommittedLockRowAbortsNamingThePrefixedTable() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
+        try (TestPlugin ignored = openPrefixed(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
+        }
+        try (Connection connection = openConnection(file)) {
+            execute(connection, "CREATE TABLE srv_auxprotect_migration_lock (name varchar(64) PRIMARY KEY, acquired BIGINT)");
+            execute(connection, "INSERT INTO srv_auxprotect_migration_lock (name, acquired) VALUES ('migration', 1)");
+            execute(connection, "DELETE FROM srv_auxprotect_version");
+            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
+                    System.currentTimeMillis());
+        }
+
+        SQLException thrown = assertThrows(SQLException.class, () -> openPrefixed(file));
+        assertTrue("the message must name the conflict: " + thrown.getMessage(),
+                thrown.getMessage().contains("Another server is migrating"));
+        assertTrue("the message must name the statement that clears the prefixed lock: " + thrown.getMessage(),
+                thrown.getMessage().contains("DELETE FROM srv_auxprotect_migration_lock WHERE name='migration'"));
+
+        try (Connection connection = openConnection(file)) {
+            assertEquals("this run did not own the lock, so it must survive", 1,
+                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
+        }
+        assertEquals("a refused run must not stamp the new version", 20, readVersion(file, "srv_"));
+    }
+
     static TestPlugin open(File file) throws Exception {
         return new TestPlugin(null, null, null, file, null, null);
+    }
+
+    /** Opens a SQLite database whose every table carries the {@code srv_} prefix. */
+    static TestPlugin openPrefixed(File file) throws Exception {
+        return new TestPlugin(null, null, "srv_", file, null, null);
     }
 
     /** Every pre-migration backup the run left beside {@code file}, sidecars excluded. */
@@ -485,10 +766,14 @@ public class TestMigration {
     }
 
     static int readVersion(File file) throws SQLException {
+        return readVersion(file, "");
+    }
+
+    static int readVersion(File file, String prefix) throws SQLException {
         try (Connection connection = openConnection(file);
              var statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
-                     "SELECT version FROM auxprotect_version ORDER BY time DESC LIMIT 1")) {
+                     "SELECT version FROM " + prefix + "auxprotect_version ORDER BY time DESC LIMIT 1")) {
             return rs.next() ? rs.getInt(1) : -1;
         }
     }

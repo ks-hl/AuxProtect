@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Objects;
 
 public class APPlayerSpigot extends APPlayer<Player> {
+    /** Minimum gap between two logged swings of the same hand. */
+    public static final long SWING_LOG_INTERVAL_MS = 250;
     private final List<ActivityRecord> activityStack = new ArrayList<>();
     private ArrayList<Activity> currentActivity;
     private final Player player;
@@ -28,6 +30,10 @@ public class APPlayerSpigot extends APPlayer<Player> {
     public long lastLoggedInventory;
     public long lastLoggedInventoryDiff;
     public long lastLoggedPos;
+    /** When this player's last main-hand swing was logged; 0 means never. */
+    public long lastLoggedMainSwing;
+    /** When this player's last off-hand swing was logged; 0 means never. */
+    public long lastLoggedOffSwing;
     public long lastMoved;
     public Location lastLocation;
     public long lastCheckedMovement;
@@ -131,6 +137,24 @@ public class APPlayerSpigot extends APPlayer<Player> {
             return;
         }
         plugin.add(hotbarEntry(getPlayer(), data));
+    }
+
+    /**
+     * Whether a swing of one hand at {@code now} is logged, recording that time when it is. A
+     * throttled swing leaves the timestamp where it was, so a burst does not delay the next
+     * logged swing.
+     */
+    public boolean shouldLogSwing(boolean offHand, long now) {
+        long last = offHand ? lastLoggedOffSwing : lastLoggedMainSwing;
+        if (last > 0 && now - last < SWING_LOG_INTERVAL_MS) {
+            return false;
+        }
+        if (offHand) {
+            lastLoggedOffSwing = now;
+        } else {
+            lastLoggedMainSwing = now;
+        }
+        return true;
     }
 
     /** Records a real selection change; same or invalid slots are ignored. */

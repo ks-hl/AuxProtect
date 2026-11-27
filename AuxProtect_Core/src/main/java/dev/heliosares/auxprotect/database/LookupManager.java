@@ -108,10 +108,11 @@ public class LookupManager {
         return legacyUsername(param) != null;
     }
 
+    /** The single named actor of the lookup, whatever characters the name has. */
     private static String legacyUsername(Parameters param) {
         if (param.getUsers().size() != 1) return null;
         String user = param.getUsers().iterator().next();
-        return LegacyMessageActors.isUsername(user) ? user : null;
+        return user == null || user.isEmpty() ? null : user;
     }
 
     private int[] legacyExpansion(Parameters param) throws LookupException {

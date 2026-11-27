@@ -45,14 +45,9 @@ public class TimeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
                 if (add || timeStr.startsWith("-")) timeStr = timeStr.substring(1);
                 boolean exact = timeStr.matches("\\d+e");
                 try {
-                    if (exact) {
-                        epochTime = Long.parseLong(timeStr.substring(0, timeStr.length() - 1));
-                        relativeTime = System.currentTimeMillis() - epochTime;
-                    } else {
-                        relativeTime = TimeUtil.stringToMillis(timeStr);
-                        if (!add) relativeTime *= -1;
-                        epochTime = System.currentTimeMillis() - relativeTime;
-                    }
+                    long now = System.currentTimeMillis();
+                    epochTime = resolveEpoch(args[1], now);
+                    relativeTime = exact ? now - epochTime : Math.abs(now - epochTime);
                 } catch (NumberFormatException e) {
                     throw new SyntaxException();
                 }
@@ -97,6 +92,19 @@ public class TimeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
             return;
         }
         throw new SyntaxException();
+    }
+
+    /**
+     * Resolves a time argument against now: "2h" and "-2h" point into the past, "+2h" into the future, and a value ending in 'e' is an exact epoch.
+     */
+    static long resolveEpoch(String arg, long now) {
+        boolean forwards = arg.startsWith("+");
+        String offset = (forwards || arg.startsWith("-")) ? arg.substring(1) : arg;
+        if (offset.matches("\\d+e")) {
+            return Long.parseLong(offset.substring(0, offset.length() - 1));
+        }
+        long delta = TimeUtil.stringToMillis(offset);
+        return forwards ? now + delta : now - delta;
     }
 
     @Override

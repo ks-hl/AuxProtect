@@ -1,5 +1,6 @@
 # AuxProtect
-Wiki: https://github.com/Heliosares/AuxProtect/wiki
+Wiki: https://github.com/ks-hl/AuxProtect/wiki
+Setup, commands, permissions and database guides (including /ap import and /ap export) are on the wiki.
 
 ## API
 [![](https://jitpack.io/v/Heliosares/AuxProtect.svg)](https://jitpack.io/#Heliosares/AuxProtect)

@@ -238,7 +238,7 @@ public class Parameters implements Cloneable {
             }
             parameters.table = Table.AUXPROTECT_MAIN;
         }
-        if (!parameters.datas.isEmpty() && (parameters.actions.contains(EntryAction.SESSION.id) || parameters.actions.contains(EntryAction.SESSION.idPos))) {
+        if ((!parameters.datas.isEmpty() || !parameters.targets.isEmpty()) && (parameters.actions.contains(EntryAction.SESSION.id) || parameters.actions.contains(EntryAction.SESSION.idPos))) {
             if (!APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender)) {
                 throw new ParseException(Language.L.COMMAND__LOOKUP__ACTION_NONE);
             }

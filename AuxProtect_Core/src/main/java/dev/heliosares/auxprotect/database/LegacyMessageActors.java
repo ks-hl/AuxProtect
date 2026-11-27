@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * Resolves the UUID actor behind a pre-cutover MSG name, reading only, so both stored spellings of
@@ -16,7 +15,8 @@ import java.util.regex.Pattern;
  * <p>The resolver never writes: no uid is inserted, no row is updated and no username cache is
  * touched. It first proves the name is a real legacy actor (a pre-cutover MSG row logged against
  * the name-keyed uid) and only then asks the USERNAME history for its single UUID-backed owner.
- * Every name is a JDBC parameter.
+ * Any non-empty name is resolved, including the ones that are not vanilla usernames. Every name is
+ * a JDBC parameter.
  */
 final class LegacyMessageActors {
 
@@ -26,19 +26,12 @@ final class LegacyMessageActors {
      */
     static final long CUTOVER = 164947540300000000L;
 
-    private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
-
     private final Connection connection;
     private final SQLManager sql;
 
     LegacyMessageActors(Connection connection, SQLManager sql) {
         this.connection = connection;
         this.sql = sql;
-    }
-
-    /** Whether the label is an ASCII Minecraft username, the only spelling the resolver accepts. */
-    static boolean isUsername(String label) {
-        return label != null && USERNAME.matcher(label).matches();
     }
 
     /**
@@ -48,7 +41,7 @@ final class LegacyMessageActors {
      *         missing, malformed, post-cutover or ambiguous
      */
     Optional<ActorPair> resolve(String label) throws SQLException {
-        if (!isUsername(label)) {
+        if (label == null || label.isEmpty()) {
             return Optional.empty();
         }
         String folded = label.toLowerCase(Locale.ROOT);

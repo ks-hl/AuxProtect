@@ -12,6 +12,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -89,6 +94,86 @@ public class TestSqlManagerTransferHooks {
                     assertEquals("a fresh file has no log entries", 0, rs.getInt(1));
                 }
             }
+        }
+    }
+
+    @Test
+    public void buildEmptySqliteDatabase_otherThreadsKeepTheLiveManager() throws Exception {
+        File liveFile = databaseFile("hooks-thread-live.db");
+        BlockingPlugin plugin = new BlockingPlugin(null, null, "srv_", liveFile, null, null);
+        try (plugin) {
+            SQLManager live = plugin.getSqlManager();
+            File target = databaseFile("hooks-thread-empty.db");
+            plugin.arm();
+
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                Future<?> build = worker.submit(() -> {
+                    SQLManager.buildEmptySqliteDatabase(plugin, target, live);
+                    return null;
+                });
+                assertTrue("the build has to reach the temporary manager's init",
+                        plugin.awaitReached(30, TimeUnit.SECONDS));
+
+                assertEquals("while the build runs, another thread must still see the live prefix",
+                        "srv_auxprotect_main", Table.AUXPROTECT_MAIN.toString());
+                assertSame("while the build runs, the global manager must stay the live one",
+                        live, SQLManager.getInstance());
+
+                plugin.release();
+                build.get(30, TimeUnit.SECONDS);
+            } finally {
+                worker.shutdownNow();
+            }
+
+            assertEquals("after the build the live prefix must still resolve",
+                    "srv_auxprotect_main", Table.AUXPROTECT_MAIN.toString());
+            assertSame(live, SQLManager.getInstance());
+
+            try (Connection empty = TestMigration.openConnection(target)) {
+                assertTrue("the empty file must have the unprefixed schema",
+                        hasTable(empty, "auxprotect_main"));
+                assertFalse("the empty file must not carry the live prefix",
+                        hasTable(empty, "srv_auxprotect_main"));
+            }
+        }
+    }
+
+    /** A live manager on a prefixed SQLite database whose first extra info line blocks. */
+    private static class BlockingPlugin extends TestPlugin {
+        private final CountDownLatch reached = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private volatile boolean armed;
+
+        BlockingPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass)
+                throws Exception {
+            super(hostAndPort, database, prefix, sqliteFile, user, pass);
+        }
+
+        void arm() {
+            armed = true;
+        }
+
+        boolean awaitReached(long timeout, TimeUnit unit) throws InterruptedException {
+            return reached.await(timeout, unit);
+        }
+
+        void release() {
+            release.countDown();
+        }
+
+        @Override
+        public void info(String msg) {
+            if (armed) {
+                armed = false;
+                reached.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            super.info(msg);
         }
     }
 

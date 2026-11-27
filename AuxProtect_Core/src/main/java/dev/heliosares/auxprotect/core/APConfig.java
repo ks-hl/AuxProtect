@@ -41,6 +41,8 @@ public class APConfig {
     private boolean sessionLogIP;
     @Getter
     private boolean skipRowCount;
+    @Getter
+    private int migrationBackupRetentionDays;
     private KeyUtil key;
     @Getter
     private YamlConfig config;
@@ -99,13 +101,17 @@ public class APConfig {
             inventoryInterval = config.getLong("Actions.inventory.Interval").orElse(3600000L);
             inventoryDiffInterval = config.getLong("Actions.inventory.Diff-Interval").orElse(0L);
             moneyInterval = config.getLong("Actions.money.Interval").orElse(60000L);
-            townBankInterval = config.getLong("Actions.townbank.Interval").orElse(5000L);
-            nationBankInterval = config.getLong("Actions.nationbank.Interval").orElse(5000L);
+            // The shipped keys are townbalance/nationbalance; townbank/nationbank are the old names.
+            townBankInterval = config.getLong("Actions.townbalance.Interval")
+                    .or(() -> config.getLong("Actions.townbank.Interval")).orElse(5000L);
+            nationBankInterval = config.getLong("Actions.nationbalance.Interval")
+                    .or(() -> config.getLong("Actions.nationbank.Interval")).orElse(5000L);
             logIncrementalPosition = config.getBoolean("Actions.pos.Incremental").orElse(false);
         }
         sanitizeUnicode = config.getBoolean("SanitizeUnicode").orElse(false);
         sessionLogIP = config.getBoolean("Actions.session.LogIP").orElse(true);
         skipRowCount = config.getBoolean("SkipRowCount").orElse(false);
+        migrationBackupRetentionDays = config.getInt("MigrationBackupRetentionDays").orElse(30);
         for (EntryAction action : EntryAction.values()) {
             if (!action.exists()) {
                 action.setEnabled(false);

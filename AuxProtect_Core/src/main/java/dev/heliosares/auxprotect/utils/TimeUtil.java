@@ -88,7 +88,8 @@ public class TimeUtil {
         if (timeStr.endsWith("e")) {
             return Long.parseLong(timeStr.substring(0, timeStr.length() - 1));
         }
-        for (char c : timeStr.toCharArray()) {
+        for (int i = 0; i < timeStr.length(); i++) {
+            char c = timeStr.charAt(i);
             if (c >= '0' && c <= '9' || c == '.') {
                 builder.append(c);
                 continue;
@@ -102,6 +103,11 @@ public class TimeUtil {
                 case 'h':
                     modifier *= 60;
                 case 'm':
+                    if (i + 1 < timeStr.length() && timeStr.charAt(i + 1) == 's') {
+                        // "ms" is milliseconds: consume both characters and keep the modifier at 1.
+                        i++;
+                        break;
+                    }
                     modifier *= 60;
                 case 's':
                     modifier *= 1000;
