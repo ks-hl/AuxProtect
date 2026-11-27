@@ -239,6 +239,8 @@ actions:
   smith: 升级到下界合金
   tame: 驯服
   totem: 使用不死图腾
+  swing: 挥动手臂
+  hotbar: 选择了快捷栏槽位
   townbank:
     p: 存入
     n: 取出

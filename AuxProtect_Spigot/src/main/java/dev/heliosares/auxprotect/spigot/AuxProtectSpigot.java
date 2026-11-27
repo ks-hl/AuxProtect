@@ -295,7 +295,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         // This is a patch for when reloading the plugin, online players will receive
         // immediate periodic logs
         for (Player player : Bukkit.getOnlinePlayers()) {
-            this.getAPPlayer(player);
+            this.getAPPlayer(player).logHotbarSlot();
         }
 
         new BukkitRunnable() {

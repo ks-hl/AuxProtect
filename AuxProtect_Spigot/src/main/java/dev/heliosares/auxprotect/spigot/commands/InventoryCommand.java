@@ -21,6 +21,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 
+import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
@@ -73,9 +74,21 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
         final long time = time_;
 
         int uid;
+        try {
+            uid = plugin.getSqlManager().getUserManager().getUIDFromUsername(target);
+        } catch (BusyException e) {
+            sender.sendLang(Language.L.DATABASE_BUSY);
+            return;
+        } catch (SQLException e) {
+            sender.sendLang(Language.L.ERROR);
+            return;
+        }
+        if (uid <= 0) {
+            sender.sendLang(Language.L.LOOKUP_PLAYERNOTFOUND, target);
+            return;
+        }
         String uuid;
         try {
-            uid = plugin.getSqlManager().getUserManager().getUID(target, false);
             uuid = plugin.getSqlManager().getUserManager().getUUIDFromUID(uid);
         } catch (BusyException e) {
             sender.sendLang(Language.L.DATABASE_BUSY);
@@ -84,14 +97,20 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
             sender.sendLang(Language.L.ERROR);
             return;
         }
-        OfflinePlayer targetP = Bukkit.getOfflinePlayer(UUID.fromString(uuid.substring(1)));
-        if (uid < 0) {
+        if (uuid == null || !uuid.startsWith("$")) {
+            sender.sendLang(Language.L.LOOKUP_PLAYERNOTFOUND, target);
+            return;
+        }
+        OfflinePlayer targetP;
+        try {
+            targetP = Bukkit.getOfflinePlayer(UUID.fromString(uuid.substring(1)));
+        } catch (IllegalArgumentException e) {
             sender.sendLang(Language.L.LOOKUP_PLAYERNOTFOUND, target);
             return;
         }
         DiffInventoryRecord inv;
         try {
-            inv = getPlugin().getSqlManager().getInvDiffManager().getContentsAt(uid, time);
+            inv = getContentsAt(uid, time);
         } catch (BusyException e) {
             sender.sendLang(Language.L.DATABASE_BUSY);
             return;
@@ -129,6 +148,11 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
             out.add("@");
         }
         return out;
+    }
+
+    /** Inventory diff retrieval, kept separate so command tests can observe whether it is reached. */
+    DiffInventoryRecord getContentsAt(int uid, long time) throws SQLException, BusyException, IOException, ClassNotFoundException {
+        return getPlugin().getSqlManager().getInvDiffManager().getContentsAt(uid, time);
     }
 
     private AuxProtectSpigot getPlugin() {

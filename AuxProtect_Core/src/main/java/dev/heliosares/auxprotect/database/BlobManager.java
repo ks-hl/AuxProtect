@@ -21,6 +21,7 @@ public class BlobManager {
         this.table = table;
         this.sql = sqlManager;
         this.plugin = plugin;
+        if (sqlManager != null) sqlManager.registerBlobManager(this);
     }
 
     protected void createTable(Connection connection) throws SQLException {
@@ -95,6 +96,13 @@ public class BlobManager {
                     it.remove();
                 }
             }
+        }
+    }
+
+    /** Drops cached blobs after the tables they came from were replaced. */
+    void clearCache() {
+        synchronized (cache) {
+            cache.clear();
         }
     }
 

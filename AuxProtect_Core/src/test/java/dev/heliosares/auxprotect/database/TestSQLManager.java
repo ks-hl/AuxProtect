@@ -5,15 +5,26 @@ import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.sql.Blob;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -108,6 +119,179 @@ public class TestSQLManager {
             assertTrue("a skipped vacuum must not be stamped, was " + after, after <= 0);
             assertEquals("a skipped vacuum must not change the stored time", before, after);
         }
+    }
+
+    private static final long NULL_ROW = 1_700_000_000_001L * Snowflake.COUNTER_FACTOR;
+    private static final long EMPTY_ROW = 1_700_000_000_002L * Snowflake.COUNTER_FACTOR;
+    private static final long BINARY_ROW = 1_700_000_000_003L * Snowflake.COUNTER_FACTOR;
+    private static final long MISSING_ROW = 1_700_000_000_004L * Snowflake.COUNTER_FACTOR;
+    private static final byte[] BINARY = {0x00, 0x7f, (byte) 0xff};
+
+    @Test
+    public void readInlineBlob_mysqlNullBlob_returnsNullWithoutOpeningStream() throws Exception {
+        AtomicInteger reads = new AtomicInteger();
+        assertNull(SQLManager.readInlineBlob(mysqlRow(null, reads), true));
+        assertEquals("the MySQL blob must be read exactly once", 1, reads.get());
+    }
+
+    @Test
+    public void readInlineBlob_mysqlZeroLengthBlob_returnsEmptyArray() throws Exception {
+        assertArrayEquals(new byte[0], SQLManager.readInlineBlob(mysqlRow(blobOf(new byte[0], null, null), null), true));
+    }
+
+    @Test
+    public void readInlineBlob_mysqlBinaryBlob_returnsExactBytes() throws Exception {
+        assertArrayEquals(BINARY, SQLManager.readInlineBlob(mysqlRow(blobOf(BINARY, null, null), null), true));
+    }
+
+    @Test
+    public void readInlineBlob_mysqlNonNullBlob_opensAndClosesStreamOnce() throws Exception {
+        AtomicInteger opened = new AtomicInteger();
+        AtomicInteger closed = new AtomicInteger();
+        byte[] read = SQLManager.readInlineBlob(mysqlRow(blobOf(BINARY, opened, closed), null), true);
+        assertArrayEquals(BINARY, read);
+        assertEquals("one stream must be opened", 1, opened.get());
+        assertEquals("the stream must be closed", 1, closed.get());
+    }
+
+    @Test
+    public void readInlineBlob_mysqlStreamIoFailure_throwsSqlExceptionWithCause() {
+        Blob failing = blobOf(null, null, null, new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("boom");
+            }
+        });
+        SQLException thrown = assertThrows(SQLException.class,
+                () -> SQLManager.readInlineBlob(mysqlRow(failing, null), true));
+        assertEquals("Failed to read ablob", thrown.getMessage());
+        assertTrue(thrown.getCause() instanceof IOException);
+    }
+
+    @Test
+    public void getBlob_sqliteNullZeroBinaryAndMissingRows_returnsEachValueOrNull() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "single-blob.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            insertPositionRows(file);
+            SQLManager sql = plugin.getSqlManager();
+            assertNull("SQL NULL must stay null", sql.getBlob(positionEntry(sql, NULL_ROW)));
+            assertArrayEquals("zero-length bytes must stay empty", new byte[0], sql.getBlob(positionEntry(sql, EMPTY_ROW)));
+            assertArrayEquals("binary bytes must be exact", BINARY, sql.getBlob(positionEntry(sql, BINARY_ROW)));
+            assertNull("a missing time must yield null", sql.getBlob(positionEntry(sql, MISSING_ROW)));
+        }
+    }
+
+    @Test
+    public void getMultipleBlobs_sqliteMixedRows_eachEntryGetsOwnValueInAnyOrder() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "bulk-blob.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            insertPositionRows(file);
+            SQLManager sql = plugin.getSqlManager();
+            long[][] orders = {{BINARY_ROW, NULL_ROW, EMPTY_ROW, MISSING_ROW}, {EMPTY_ROW, MISSING_ROW, BINARY_ROW, NULL_ROW}};
+            for (long[] order : orders) {
+                List<CapturingEntry> entries = new ArrayList<>();
+                for (long snowflake : order) {
+                    entries.add(new CapturingEntry(sql, snowflake));
+                }
+                sql.getMultipleBlobs(entries.toArray(new DbEntry[0]));
+                for (CapturingEntry entry : entries) {
+                    if (entry.snowflake == MISSING_ROW) {
+                        assertEquals("a missing row must not be set", 0, entry.setCount);
+                    } else {
+                        assertEquals("each present entry must be set exactly once", 1, entry.setCount);
+                    }
+                }
+                assertCaptured(entries, NULL_ROW, null);
+                assertCaptured(entries, EMPTY_ROW, new byte[0]);
+                assertCaptured(entries, BINARY_ROW, BINARY);
+            }
+        }
+    }
+
+    private static void assertCaptured(List<CapturingEntry> entries, long snowflake, byte[] expected) {
+        for (CapturingEntry entry : entries) {
+            if (entry.snowflake != snowflake) continue;
+            if (expected == null) {
+                assertNull("entry " + snowflake + " must receive null", entry.captured);
+            } else {
+                assertArrayEquals("entry " + snowflake + " must receive its own bytes", expected, entry.captured);
+            }
+        }
+    }
+
+    private static DbEntry positionEntry(SQLManager sql, long snowflake) {
+        return new DbEntry(snowflake, 0, EntryAction.POS, true, null, 0, 0, 0, 0, 0, null, 0, null, sql);
+    }
+
+    private static void insertPositionRows(File file) throws SQLException {
+        try (Connection connection = TestMigration.openConnection(file);
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO " + Table.AUXPROTECT_POSITION + " (time, ablob) VALUES (?, ?)")) {
+            connection.setAutoCommit(false);
+            long[] times = {NULL_ROW, EMPTY_ROW, BINARY_ROW};
+            byte[][] values = {null, new byte[0], BINARY};
+            for (int i = 0; i < times.length; i++) {
+                statement.setLong(1, times[i]);
+                statement.setBytes(2, values[i]);
+                statement.addBatch();
+            }
+            statement.executeBatch();
+            connection.commit();
+        }
+    }
+
+    /** Captures setBlob calls instead of reading the blob back, so a lazy re-read cannot hide a failure. */
+    private static final class CapturingEntry extends DbEntry {
+        final long snowflake;
+        int setCount;
+        byte[] captured;
+
+        CapturingEntry(SQLManager sql, long snowflake) {
+            super(snowflake, 0, EntryAction.POS, true, null, 0, 0, 0, 0, 0, null, 0, null, sql);
+            this.snowflake = snowflake;
+        }
+
+        @Override
+        public void setBlob(byte[] blob) {
+            setCount++;
+            captured = blob;
+        }
+    }
+
+    private static ResultSet mysqlRow(Blob blob, AtomicInteger reads) {
+        return (ResultSet) Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
+                new Class<?>[]{ResultSet.class}, (proxy, method, args) -> {
+                    if (!"getBlob".equals(method.getName())) {
+                        throw new UnsupportedOperationException("MySQL path must not call " + method.getName());
+                    }
+                    if (!"ablob".equals(args[0])) {
+                        throw new AssertionError("unexpected label " + args[0]);
+                    }
+                    if (reads != null) reads.incrementAndGet();
+                    return blob;
+                });
+    }
+
+    private static Blob blobOf(byte[] bytes, AtomicInteger opened, AtomicInteger closed) {
+        return blobOf(bytes, opened, closed, null);
+    }
+
+    private static Blob blobOf(byte[] bytes, AtomicInteger opened, AtomicInteger closed, InputStream failing) {
+        return (Blob) Proxy.newProxyInstance(Blob.class.getClassLoader(), new Class<?>[]{Blob.class},
+                (proxy, method, args) -> {
+                    if (!"getBinaryStream".equals(method.getName())) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    if (opened != null) opened.incrementAndGet();
+                    if (failing != null) return failing;
+                    return new ByteArrayInputStream(bytes) {
+                        @Override
+                        public void close() throws IOException {
+                            if (closed != null) closed.incrementAndGet();
+                            super.close();
+                        }
+                    };
+                });
     }
 
     private static String readTempStoreDirectory(File file) throws SQLException {

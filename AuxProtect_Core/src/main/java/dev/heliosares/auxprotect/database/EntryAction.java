@@ -70,6 +70,8 @@ public class EntryAction {
     public static final EntryAction TOTEM = new EntryAction("totem", 266, Table.AUXPROTECT_SPAM);
     public static final EntryAction RAIDTRIGGER = new EntryAction("raidtrigger", 267, Table.AUXPROTECT_SPAM);
     public static final EntryAction RAIDSPAWN = new EntryAction("raidspawn", 268, Table.AUXPROTECT_SPAM);
+    public static final EntryAction SWING = new EntryAction("swing", 269, Table.AUXPROTECT_SPAM);
+    public static final EntryAction HOTBAR = new EntryAction("hotbar", 270, Table.AUXPROTECT_SPAM);
 
     // ABANDONED
     public static final EntryAction IGNOREABANDONED = new EntryAction("ignoreabandoned", 512, Table.AUXPROTECT_ABANDONED);

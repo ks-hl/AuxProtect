@@ -3,10 +3,12 @@ package dev.heliosares.auxprotect.database;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Parameters;
+import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.utils.BidiMapCache;
 import dev.kshl.kshlib.concurrent.ConcurrentArrayList;
 import dev.kshl.kshlib.exceptions.BusyException;
+import dev.kshl.kshlib.function.ConnectionFunction;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -29,7 +31,9 @@ public class LookupManager {
     }
 
     public List<DbEntry> lookup(Parameters param) throws LookupException {
-        String[] sqlstmts = param.toSQL(plugin);
+        int[] expansion = legacyExpansion(param);
+        String[] sqlstmts = expansion == null ? param.toSQL(plugin)
+                : param.toSQL(plugin, expansion[0], expansion[1], LegacyMessageActors.CUTOVER);
 
         ArrayList<String> writeparams = new ArrayList<>(Arrays.asList(sqlstmts).subList(1, sqlstmts.length));
         String stmt = "SELECT * FROM " + param.getTable().toString();
@@ -77,6 +81,58 @@ public class LookupManager {
         return out;
     }
 
+    /**
+     * The only lookups the legacy MSG expansion may widen: one named actor on a Velocity SQLite
+     * main-table lookup with no grouping, no negated user, only count flags and no other action.
+     */
+    private boolean legacyExpansionEligible(Parameters param) {
+        return legacyExpansionEligible(param, plugin, sql.isMySQL());
+    }
+
+    /**
+     * The gate itself, separable from the live dialect so a MySQL database can be rejected without
+     * a server: only Velocity over SQLite may widen a lookup.
+     */
+    static boolean legacyExpansionEligible(Parameters param, IAuxProtect plugin, boolean mysql) {
+        if (plugin.getPlatform() != PlatformType.VELOCITY || mysql) return false;
+        if (param.getTable() != Table.AUXPROTECT_MAIN) return false;
+        if (param.getGroupRange() > 0) return false;
+        if (param.isNegateUser() || param.getUIDs().isEmpty()) return false;
+        if (param.getUsers().size() != 1) return false;
+        if (!param.getActions().isEmpty() && !param.getActions().contains(EntryAction.MSG.id)) {
+            return false;
+        }
+        for (Parameters.Flag flag : param.getFlags()) {
+            if (flag != Parameters.Flag.COUNT && flag != Parameters.Flag.COUNT_ONLY) return false;
+        }
+        return legacyUsername(param) != null;
+    }
+
+    private static String legacyUsername(Parameters param) {
+        if (param.getUsers().size() != 1) return null;
+        String user = param.getUsers().iterator().next();
+        return LegacyMessageActors.isUsername(user) ? user : null;
+    }
+
+    private int[] legacyExpansion(Parameters param) throws LookupException {
+        if (!legacyExpansionEligible(param)) return null;
+        String user = legacyUsername(param);
+        try {
+            return sql.execute(
+                    (ConnectionFunction<int[]>) connection -> expansion(connection, user), 3000L);
+        } catch (BusyException e) {
+            throw new LookupException(Language.L.DATABASE_BUSY);
+        } catch (SQLException e) {
+            throw new LookupException(Language.L.ERROR);
+        }
+    }
+
+    private int[] expansion(Connection connection, String user) throws SQLException {
+        return new LegacyMessageActors(connection, sql).resolve(user)
+                .map(pair -> new int[]{pair.legacyId(), pair.ownerId()})
+                .orElse(null);
+    }
+
     public static Parameters getParametersForGroup(long groupHash) {
         return groupParameterCache.get(groupHash);
     }
@@ -86,7 +142,10 @@ public class LookupManager {
             return sql.execute(connection -> {
                 int count = 0;
                 for (Parameters param : params) {
-                    String[] sqlstmts = param.toSQL(plugin);
+                    int[] expansion = legacyExpansionEligible(param)
+                            ? expansion(connection, legacyUsername(param)) : null;
+                    String[] sqlstmts = expansion == null ? param.toSQL(plugin)
+                            : param.toSQL(plugin, expansion[0], expansion[1], LegacyMessageActors.CUTOVER);
                     String stmt = sql.getCountStmt() + param.getTable().toString();
                     if (sqlstmts[0].length() > 1) {
                         stmt += " WHERE " + sqlstmts[0];

@@ -41,13 +41,22 @@ public class ClaimInvCommand implements CommandExecutor {
             try {
                 other = (args.length == 1) && APPermission.INV_RECOVER.hasPermission(new SpigotSenderAdapter(plugin, sender));
                 if (other) {
-                    uid = plugin.getSqlManager().getUserManager().getUID(args[0], false);
+                    uid = plugin.getSqlManager().getUserManager().getUIDFromUsername(args[0]);
                     if (uid <= 0) {
                         sender.sendMessage(Language.L.PLAYERNOTFOUND.translate());
                         return;
                     }
-                    target = Bukkit.getOfflinePlayer(UUID.fromString(
-                            plugin.getSqlManager().getUserManager().getUUIDFromUID(uid).substring(1)));
+                    String uuid = plugin.getSqlManager().getUserManager().getUUIDFromUID(uid);
+                    if (uuid == null || !uuid.startsWith("$")) {
+                        sender.sendMessage(Language.L.PLAYERNOTFOUND.translate());
+                        return;
+                    }
+                    try {
+                        target = Bukkit.getOfflinePlayer(UUID.fromString(uuid.substring(1)));
+                    } catch (IllegalArgumentException e) {
+                        sender.sendMessage(Language.L.PLAYERNOTFOUND.translate());
+                        return;
+                    }
                 } else if (sender instanceof Player player) {
                     uid = plugin.getSqlManager().getUserManager().getUID("$" + player.getUniqueId(),
                             false);

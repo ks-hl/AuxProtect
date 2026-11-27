@@ -7,9 +7,14 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * A player's first sighting of an address is recorded once and only once, and the username lookup
@@ -72,6 +77,78 @@ public class TestUserManager {
             try (Connection connection = TestMigration.openConnection(file)) {
                 assertEquals("each player needs their own row for the shared address", 2, rows(connection, EntryAction.IP.id));
             }
+        }
+    }
+
+    @Test
+    public void getUIDFromUsername_knownName_returnsPlayerUid() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-lookup.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            UUID uuid = UUID.randomUUID();
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            users.updateUsernameAndIP(uuid, "Alice", IP);
+            plugin.drain();
+            int playerUid = users.getUID("$" + uuid, false);
+            assertEquals(playerUid, users.getUIDFromUsername("Alice"));
+            assertTrue("a player uid is always positive", playerUid > 0);
+            assertNotEquals("the name-string id must not be returned",
+                    users.getUID("Alice", false), users.getUIDFromUsername("Alice"));
+        }
+    }
+
+    @Test
+    public void getUIDFromUsername_uuidForms_returnSamePlayerUid() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-uuid.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            UUID uuid = UUID.randomUUID();
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            users.updateUsernameAndIP(uuid, "Alice", IP);
+            plugin.drain();
+            int playerUid = users.getUID("$" + uuid, false);
+            assertEquals(playerUid, users.getUIDFromUsername("$" + uuid));
+            assertEquals(playerUid, users.getUIDFromUsername(uuid.toString()));
+        }
+    }
+
+    @Test
+    public void getUIDFromUsername_unknownOrBlank_returnsMinusOne() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-unknown.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            assertEquals(-1, users.getUIDFromUsername("Nobody"));
+            assertEquals(-1, users.getUIDFromUsername(""));
+            assertEquals(-1, users.getUIDFromUsername("   "));
+            assertEquals(-1, users.getUIDFromUsername(null));
+        }
+    }
+
+    @Test
+    public void getJoinTimes_knownUidsInOneQueryAndUnknownAbsent() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-joins.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            UUID alice = UUID.randomUUID();
+            UUID bob = UUID.randomUUID();
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            users.updateUsernameAndIP(alice, "Alice", IP);
+            users.updateUsernameAndIP(bob, "Bob", IP);
+            plugin.drain();
+
+            int aliceUid = users.getUID("$" + alice, false);
+            int bobUid = users.getUID("$" + bob, false);
+            Map<Integer, Long> joinTimes = users.getJoinTimes(List.of(aliceUid, bobUid, 999999));
+
+            assertEquals(2, joinTimes.size());
+            assertEquals(users.getJoinTime(aliceUid), (long) joinTimes.get(aliceUid));
+            assertEquals(users.getJoinTime(bobUid), (long) joinTimes.get(bobUid));
+            assertFalse("a uid with no rows must be absent", joinTimes.containsKey(999999));
+        }
+    }
+
+    @Test
+    public void getJoinTimes_emptyInput_returnsEmptyMap() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-nojoins.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            assertTrue(plugin.getSqlManager().getUserManager().getJoinTimes(List.of()).isEmpty());
         }
     }
 

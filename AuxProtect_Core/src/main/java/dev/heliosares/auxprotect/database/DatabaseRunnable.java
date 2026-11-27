@@ -64,6 +64,10 @@ public class DatabaseRunnable implements Runnable {
     }
 
     public synchronized void run(boolean force) {
+        // Logging is deliberately paused while a transfer copies or replaces the tables.
+        if (sqlManager.isTransferring()) {
+            return;
+        }
         lockedSince = System.currentTimeMillis();
         try {
             checkCache(force);

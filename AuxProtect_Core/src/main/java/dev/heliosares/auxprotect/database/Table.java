@@ -181,7 +181,7 @@ public enum Table {
         }
 
         if (hasBlob()) {
-            map.put("ablob", "BLOB");
+            map.put("ablob", "MEDIUMBLOB");
         } else if (hasBlobID()) {
             map.put("blobid", "BIGINT");
         }
@@ -243,6 +243,11 @@ public enum Table {
                 "idx_%s_action_xz",
                 List.of("action_id", "x", "z"),
                 false
+        ),
+        TARGET(
+                "idx_%s_action_target",
+                List.of("action_id", "target_id"),
+                false
         );
 
         private final String name;
@@ -257,6 +262,10 @@ public enum Table {
         public boolean exists(Table table, PlatformType platform) {
             if (this == XZ) {
                 return table.hasLocation(platform);
+            }
+            if (this == TARGET) {
+                // Tables with a string target have a text target column and no target_id.
+                return !table.hasStringTarget();
             }
             return true;
         }

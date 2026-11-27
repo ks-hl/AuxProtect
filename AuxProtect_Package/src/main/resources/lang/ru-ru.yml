@@ -280,6 +280,8 @@ actions:
   smith: улучшил до незерита
   tame: приручил
   totem: использовал тотем
+  swing: взмахнул рукой
+  hotbar: выбрал слот хотбара
   townbalance: баланс города
   townbank:
     p: внёс

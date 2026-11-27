@@ -774,6 +774,14 @@ public class Parameters implements Cloneable {
     }
 
     public String[] toSQL(IAuxProtect plugin) {
+        return toSQL(plugin, 0, 0, 0);
+    }
+
+    /**
+     * Builds the lookup SQL, optionally widening the named uid to a legacy name-keyed actor and
+     * its single UUID-backed owner; a non-positive id or cutoff keeps the baseline SQL.
+     */
+    public String[] toSQL(IAuxProtect plugin, int legacyId, int ownerId, long legacyCutoff) {
         if (table == null) {
             throw new IllegalStateException();
         }
@@ -783,15 +791,23 @@ public class Parameters implements Cloneable {
 
         if (!uids.isEmpty()) {
             boolean onlyUser2 = table == Table.AUXPROTECT_TRANSACTIONS && hasFlag(Flag.ONLY_USER2);
-            String stmt = (onlyUser2 ? "target_id2 " : "uid ") + (negateUser ? "NOT " : "") + "IN ";
             String uidGroup = toGroup(uids);
-            stmt += uidGroup;
+            if (isLegacyExpansion(legacyId, ownerId, legacyCutoff)) {
+                // Every branch stays inside one parenthesis so the AND filters cannot bind to the
+                // wrong one; only the historical branch is limited to pre-cutover MSG rows.
+                stmts.add("(uid IN " + uidGroup + " OR uid = " + ownerId
+                        + " OR (uid = " + legacyId + " AND action_id = " + EntryAction.MSG.id
+                        + " AND time < " + legacyCutoff + "))");
+            } else {
+                String stmt = (onlyUser2 ? "target_id2 " : "uid ") + (negateUser ? "NOT " : "") + "IN ";
+                stmt += uidGroup;
 
-            if (table == Table.AUXPROTECT_TRANSACTIONS && !onlyUser2) {
-                stmt += " OR target_id2 IN " + uidGroup;
+                if (table == Table.AUXPROTECT_TRANSACTIONS && !onlyUser2) {
+                    stmt += " OR target_id2 IN " + uidGroup;
+                }
+
+                stmts.add(stmt);
             }
-
-            stmts.add(stmt);
         }
         if (!targets.isEmpty()) {
             StringBuilder stmt = new StringBuilder("(");
@@ -931,6 +947,11 @@ public class Parameters implements Cloneable {
             return Integer.MAX_VALUE;
         }
         return Math.max(Math.max(Math.abs(entry.getX() - getX()), Math.abs(entry.getY() - getY())), Math.abs(entry.getZ() - getZ()));
+    }
+
+    private boolean isLegacyExpansion(int legacyId, int ownerId, long legacyCutoff) {
+        return table == Table.AUXPROTECT_MAIN && !negateUser
+                && legacyId > 0 && ownerId > 0 && ownerId != legacyId && legacyCutoff > 0;
     }
 
     private String toGroup(Set<?> set) {

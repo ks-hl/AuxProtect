@@ -1,5 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
+import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
@@ -98,6 +99,47 @@ public class TestIndexes {
                     indexExists(after, "auxprotect_main", "idx_auxprotect_main_action_time"));
             assertTrue("the unique time index this version creates must stay",
                     indexExists(after, "auxprotect_main", "uidx_auxprotect_main_time"));
+        }
+    }
+
+    @Test
+    public void targetIndexCoversActionAndTarget() {
+        String create = Table.Index.TARGET.getCreate(Table.AUXPROTECT_LONGTERM);
+        assertEquals("CREATE INDEX idx_auxprotect_longterm_action_target ON auxprotect_longterm (action_id, target_id)", create);
+    }
+
+    @Test
+    public void targetIndexExistsOnlyOnTablesWithTargetId() {
+        assertFalse("a string-target table has no target_id column",
+                Table.Index.TARGET.exists(Table.AUXPROTECT_COMMANDS, PlatformType.SPIGOT));
+        assertTrue("the longterm table stores numeric target_id",
+                Table.Index.TARGET.exists(Table.AUXPROTECT_LONGTERM, PlatformType.SPIGOT));
+    }
+
+    @Test
+    public void targetIndexIsCreatedOnInit() throws Exception {
+        try (TestPlugin plugin = freshPlugin()) {
+            SQLManager sql = plugin.getSqlManager();
+            sql.execute(connection -> {
+                assertTrue(indexExists(connection, "auxprotect_longterm", "idx_auxprotect_longterm_action_target"));
+                assertFalse("the commands table must not get a target_id index",
+                        indexExists(connection, "auxprotect_commands", "idx_auxprotect_commands_action_target"));
+                return null;
+            }, 30000L);
+        }
+    }
+
+    @Test
+    public void targetIndexIsCreatedOnMigration() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        try (TestPlugin ignored = TestMigration.open(file)) {
+        }
+        try (Connection connection = TestMigration.openConnection(file)) {
+            assertTrue("longterm gains target_id in a migration step",
+                    indexExists(connection, "auxprotect_longterm", "idx_auxprotect_longterm_action_target"));
+            assertTrue(indexExists(connection, "auxprotect_main", "idx_auxprotect_main_action_target"));
+            assertTrue("chat gains target_id and has no action_id, so the index is on target_id",
+                    indexExists(connection, "auxprotect_chat", "idx_auxprotect_chat_action_target"));
         }
     }
 

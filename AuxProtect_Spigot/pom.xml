@@ -159,13 +159,15 @@
         </dependency>
         <dependency>
             <groupId>su.nightexpress.excellentcrates</groupId>
-            <artifactId>ExcellentCrates</artifactId>
-            <version>6.5.0</version>
+            <artifactId>crates-api</artifactId>
+            <version>7.2.0</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>su.nightexpress.nightcore</groupId>
             <artifactId>main</artifactId>
-            <version>2.10.0</version>
+            <version>2.16.7</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>

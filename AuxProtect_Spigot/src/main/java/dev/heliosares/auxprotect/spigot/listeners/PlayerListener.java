@@ -35,10 +35,13 @@ import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -173,6 +176,31 @@ public class PlayerListener implements Listener {
         }
     }
 
+    /**
+     * Builds the SWING entry for a real arm swing, or null for any other animation type.
+     */
+    static DbEntry swingEntry(Player player, PlayerAnimationType type) {
+        String data = APPlayerSpigot.swingData(type);
+        if (data == null) {
+            return null;
+        }
+        return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.SWING, false,
+                player.getLocation(), "", data);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerAnimation(PlayerAnimationEvent e) {
+        DbEntry entry = swingEntry(e.getPlayer(), e.getAnimationType());
+        if (entry != null) {
+            plugin.add(entry);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerItemHeld(PlayerItemHeldEvent e) {
+        plugin.getAPPlayer(e.getPlayer()).logHotbarSwitch(e.getPreviousSlot(), e.getNewSlot());
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityToggleGlideEvent(EntityToggleGlideEvent e) {
         DbEntry entry = new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getEntity()), EntryAction.ELYTRA, e.isGliding(),
@@ -233,6 +261,7 @@ public class PlayerListener implements Listener {
         }
 
         apPlayer.logInventory("join");
+        apPlayer.logHotbarSlot();
 
         plugin.getServer().getScheduler().runTaskLaterAsynchronously(plugin, () -> {
             try {

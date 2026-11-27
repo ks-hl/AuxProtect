@@ -55,18 +55,18 @@ public class TestMigrationSteps {
     }
 
     @Test
-    public void v15RunsStep20ThenStep21() throws Exception {
+    public void v15RunsEveryStepUpToStep22() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         List<String> events = new ArrayList<>();
-        MigrationManager.targetOverride = 21;
-        MigrationManager.extraActions.put(21, new MigrationManager.MigrationAction(true,
-                () -> events.add("pre21"), () -> events.add("post21")));
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
+                () -> events.add("pre22"), () -> events.add("post22")));
 
         try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(21, TestMigration.readVersion(file));
-            assertEquals(List.of("pre21", "post21"), events);
+            assertEquals(22, TestMigration.readVersion(file));
+            assertEquals(List.of("pre22", "post22"), events);
             try (Connection connection = TestMigration.openConnection(file)) {
-                assertEquals(List.of(20, 21), lastVersions(connection, 2));
+                assertEquals(List.of(20, 21, 22), lastVersions(connection, 3));
                 assertEquals("step 20 must still do its work", MigrationFixtures.MAIN_ROWS,
                         TestMigration.count(connection, "SELECT COUNT(*) FROM auxprotect_main"));
                 assertEquals(1, TestMigration.count(connection,
@@ -76,47 +76,90 @@ public class TestMigrationSteps {
     }
 
     @Test
-    public void v20RunsOnlyStep21() throws Exception {
+    public void v21RunsOnlyStep22() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
+            assertEquals("the upgrade from a fixture must land on the current target", 21,
+                    MigrationManager.TARGET_DB_VERSION);
         }
 
         List<String> events = new ArrayList<>();
-        MigrationManager.targetOverride = 21;
-        MigrationManager.extraActions.put(21, new MigrationManager.MigrationAction(true,
-                () -> events.add("pre21"), () -> events.add("post21")));
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
+                () -> events.add("pre22"), () -> events.add("post22")));
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(22, TestMigration.readVersion(file));
+            assertEquals(List.of("pre22", "post22"), events);
+            try (Connection connection = TestMigration.openConnection(file)) {
+                assertEquals(List.of(21, 22), lastVersions(connection, 2));
+                assertEquals("step 21 must not run a second time", 1, TestMigration.count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_version WHERE version=21"));
+            }
+        }
+
+        File[] backups = file.getParentFile().listFiles((dir, name) ->
+                name.startsWith(file.getName() + ".pre-v21-") && name.endsWith(".bak"));
+        assertNotNull("the v21 to v22 run must back up first", backups);
+        assertEquals(1, backups.length);
+    }
+
+    @Test
+    public void v20RunsOnlyStep21() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        MigrationManager.targetOverride = 20;
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals(20, TestMigration.readVersion(file));
+        }
+        MigrationManager.targetOverride = null;
+
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(21, TestMigration.readVersion(file));
-            assertEquals(List.of("pre21", "post21"), events);
             try (Connection connection = TestMigration.openConnection(file)) {
                 assertEquals(List.of(20, 21), lastVersions(connection, 2));
                 assertEquals("step 20 must not run a second time", 1, TestMigration.count(connection,
                         "SELECT COUNT(*) FROM auxprotect_version WHERE version=20"));
             }
         }
-
-        File[] backups = file.getParentFile().listFiles((dir, name) ->
-                name.startsWith(file.getName() + ".pre-v20-") && name.endsWith(".bak"));
-        assertNotNull("the v20 to v21 run must back up first", backups);
-        assertEquals(1, backups.length);
     }
 
     @Test
-    public void failingStep21RollsBackStep20Too() throws Exception {
+    public void widenBlobStatement_namesTheTableAndMediumBlob() {
+        assertEquals("ALTER TABLE auxprotect_main MODIFY ablob MEDIUMBLOB",
+                MigrationManager.widenBlobStatement("auxprotect_main"));
+    }
+
+    @Test
+    public void widenBlobs_sqliteUpgrade_stampsStep21AndKeepsTheData() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            assertEquals("the fixture must upgrade to the current target", 21,
+                    MigrationManager.TARGET_DB_VERSION);
+            assertEquals(21, TestMigration.readVersion(file));
+            try (Connection connection = TestMigration.openConnection(file)) {
+                assertEquals(List.of(20, 21), lastVersions(connection, 2));
+                assertEquals("step 21 must not touch the rows", MigrationFixtures.MAIN_ROWS,
+                        TestMigration.count(connection, "SELECT COUNT(*) FROM auxprotect_main"));
+            }
+        }
+    }
+
+    @Test
+    public void failingStep22RollsBackEarlierSteps() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         List<String> events = new ArrayList<>();
-        MigrationManager.targetOverride = 21;
-        MigrationManager.extraActions.put(21, new MigrationManager.MigrationAction(true,
-                () -> events.add("pre21"), () -> {
-                    events.add("post21");
+        MigrationManager.targetOverride = 22;
+        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
+                () -> events.add("pre22"), () -> {
+                    events.add("post22");
                     throw new SQLException("injected");
                 }));
 
         assertThrows(SQLException.class, () -> TestMigration.open(file));
 
         assertEquals("the whole run must roll back, step 20 included", 15, TestMigration.readVersion(file));
-        assertEquals(List.of("pre21", "post21"), events);
+        assertEquals(List.of("pre22", "post22"), events);
         try (Connection connection = TestMigration.openConnection(file)) {
             assertTrue("the v15 uids schema must be restored",
                     TestMigration.hasColumn(connection, "auxprotect_uids", "uuid"));
@@ -136,7 +179,7 @@ public class TestMigrationSteps {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
             assertTrue("no test step may be left registered", MigrationManager.extraActions.isEmpty());
             try (Connection connection = TestMigration.openConnection(file)) {
-                assertEquals(List.of(20), lastVersions(connection, 1));
+                assertEquals(List.of(20, 21), lastVersions(connection, 2));
             }
         }
     }

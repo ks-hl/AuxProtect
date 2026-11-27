@@ -7,8 +7,12 @@ import dev.kshl.kshlib.exceptions.BusyException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -103,6 +107,31 @@ public class SQLUserManager {
         }, 3000L, uid) / Snowflake.COUNTER_FACTOR;
     }
 
+    /**
+     * Resolves the earliest logged time for many uids at once, in grouped queries of bounded size.
+     *
+     * @return uid to join time in milliseconds, the same unit as {@link #getJoinTime(int)}; a uid
+     * with no rows is absent
+     */
+    public Map<Integer, Long> getJoinTimes(Collection<Integer> uids) throws SQLException, BusyException {
+        Map<Integer, Long> out = new HashMap<>();
+        if (uids == null || uids.isEmpty()) return out;
+        List<Integer> all = new ArrayList<>(uids);
+        for (int start = 0; start < all.size(); start += 500) {
+            List<Integer> chunk = all.subList(start, Math.min(start + 500, all.size()));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            String query = "SELECT uid, MIN(time) FROM " + Table.AUXPROTECT_LONGTERM
+                    + " WHERE uid IN (" + placeholders + ") GROUP BY uid";
+            sql.query(query, rs -> {
+                while (rs.next()) {
+                    out.put(rs.getInt(1), rs.getLong(2) / Snowflake.COUNTER_FACTOR);
+                }
+                return null;
+            }, 3000L, chunk.toArray());
+        }
+        return out;
+    }
+
     public int getUID(String value, boolean insert) throws SQLException, BusyException {
         if (value == null || value.equalsIgnoreCase("#null")) return -1;
         if (value.isBlank()) return 0;
@@ -121,6 +150,25 @@ public class SQLUserManager {
             if (!rs.next()) return -1;
             return rs.getInt("uid");
         }, 3000L, nameID, EntryAction.USERNAME.id);
+    }
+
+    /**
+     * Resolves a username, a bare uuid string, or a "$uuid" string to a player uid.
+     *
+     * @param name the username or uuid to resolve
+     * @return the player uid, or -1 when the name does not resolve to a player
+     */
+    public int getUIDFromUsername(String name) throws SQLException, BusyException {
+        if (name == null || name.isBlank()) return -1;
+        if (name.startsWith("$")) return getUID(name, false);
+        try {
+            return getUID("$" + UUID.fromString(name), false);
+        } catch (IllegalArgumentException ignored) {
+            // Not a uuid, fall through to the username lookup.
+        }
+        int nameID = getUID(name, false);
+        if (nameID <= 0) return -1;
+        return getUIDFromUsernameID(nameID);
     }
 
     public String getUUIDFromUID(int uid) throws SQLException, BusyException {
@@ -169,6 +217,11 @@ public class SQLUserManager {
 
     protected void cleanup() {
         usernames.cleanup();
+    }
+
+    /** Drops cached uid to username mappings after the uids table was replaced. */
+    void clearCache() {
+        usernames.clear();
     }
 
     public void init(Connection connection) throws SQLException {

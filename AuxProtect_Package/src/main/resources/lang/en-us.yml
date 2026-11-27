@@ -20,12 +20,27 @@ error: '&cAn error occurred'
 action-disabled: '&cThat action is disabled.'
 notplayererror: 'That command can only be used ingame'
 backup-sqliteonly: 'Backups only work on SQLite'
+transfer-mysqlonly: 'Import/export requires MySQL to be enabled and connected.'
 unknown-subcommand: 'Unknown subcommand. Do ''/ap help'' for more info.'
 command:
   ap:
     help: '&tDo &p/ap help&t for more info.'
     developed-by: 'Developed by'
     backup-created: 'Backup created: <file>'
+    transfer-usage: 'Usage: <usage>'
+    transfer-started: 'Starting <action> of <file>. Logging is paused until it finishes.'
+    transfer-table: '  <table>: <rows> rows'
+    transfer-done: 'Finished <action> of <file>: <rows> rows in <tables> tables.'
+    transfer-skipped: 'Skipped tables that do not exist on this platform: <tables>'
+    transfer-badname: 'Invalid file name. Use letters, numbers, ''.'', ''-'' and ''_'' only; files live in plugins/AuxProtect/database/.'
+    transfer-busy: 'Another import/export is already running.'
+    transfer-notconnected: 'The database is not connected.'
+    transfer-failed: 'Transfer failed: <detail>. See console. If this was an import, MySQL data may be incomplete; rerun with -confirm.'
+    export-exists: '<file> already exists and would be overwritten. To overwrite it, run: <command>'
+    import-exists: 'MySQL already contains AuxProtect data. Importing will DELETE ALL of it and replace it with the file''s contents. To proceed, run: <command>'
+    import-missing: 'File not found: <file>'
+    import-notdb: 'That file is not an AuxProtect database.'
+    import-version: 'That database is schema version <found>, but version <expected> is required. Start AuxProtect on it once (SQLite mode) so it migrates, then export/import again.'
     config-reloaded: '&pConfig reloaded.'
     lang-reloaded: '&pLanguage reloaded: <locale>'
     lang-not-found: '&pLanguage file not found: <file>'
@@ -289,6 +304,8 @@ actions:
   smith: upgraded to netherite
   tame: tamed
   totem: used totem
+  swing: swung arm
+  hotbar: selected hotbar slot
   townbalance: town balance
   townbank:
     p: deposited

@@ -60,9 +60,10 @@ public class TownyManager implements Runnable {
             return names.get(uid);
         }
 
-        return sql.query("SELECT target FROM " + Table.AUXPROTECT_LONGTERM + " WHERE action_id=? AND uid=? ORDER BY time DESC LIMIT 1", rs -> {
+        return sql.query("SELECT u.value FROM " + Table.AUXPROTECT_LONGTERM + " LEFT JOIN " + Table.AUXPROTECT_UIDS
+                + " AS u ON u.id=target_id WHERE action_id=? AND uid=? ORDER BY time DESC LIMIT 1", rs -> {
             if (!rs.next()) return null;
-            String username = rs.getString("target");
+            String username = rs.getString(1);
             plugin.debug("Resolved UID " + uid + " to " + username);
             if (username != null) {
                 names.put(uid, username);
@@ -79,13 +80,17 @@ public class TownyManager implements Runnable {
             return names.getKey(name);
         }
 
-        return sql.query("SELECT uid FROM " + Table.AUXPROTECT_LONGTERM + " WHERE action_id=? AND target=? ORDER BY time DESC LIMIT 1", rs -> {
-            if (!rs.next()) return null;
+        int nameID = sql.getUserManager().getUID(name, false);
+        if (nameID <= 0) {
+            return -1;
+        }
+        return sql.query("SELECT uid FROM " + Table.AUXPROTECT_LONGTERM + " WHERE action_id=? AND target_id=? ORDER BY time DESC LIMIT 1", rs -> {
+            if (!rs.next()) return -1;
             int uid = rs.getInt("uid");
             plugin.debug("Resolved name " + name + " to " + uid);
             if (uid > 0) names.put(uid, name);
             return uid;
-        }, 5000L, EntryAction.TOWNYNAME.id, name);
+        }, 5000L, EntryAction.TOWNYNAME.id, nameID);
     }
 
     public void updateName(Government gov, boolean async) {

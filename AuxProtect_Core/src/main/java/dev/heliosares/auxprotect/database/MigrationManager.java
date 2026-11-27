@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  * </ol>
  */
 public class MigrationManager {
-    public static final int TARGET_DB_VERSION = 20;
+    public static final int TARGET_DB_VERSION = 21;
     /**
      * Versions 16-19 never shipped; every database at 15-19 starts at step 20, which folds them. A
      * future step N is added as another map entry and TARGET_DB_VERSION is raised to N.
@@ -106,6 +106,8 @@ public class MigrationManager {
         // Step 20 folds the phases of the never-shipped versions 16-19 and is idempotent, so a start
         // that dies half way through simply runs the same phases again.
         migrationActions.put(20, new MigrationAction(true, this::preMigrate, this::postMigrate));
+        // Step 21 only widens an existing column on MySQL, so it has no pre-table phase.
+        migrationActions.put(21, new MigrationAction(true, null, this::postWidenBlobs));
         migrationActions.putAll(extraActions);
         this.migrationActions = Collections.unmodifiableMap(migrationActions);
 
@@ -368,6 +370,26 @@ public class MigrationManager {
             lockConnection = null;
             lockHeld = false;
         }
+    }
+
+    /**
+     * Creates the bookkeeping tables a brand-new database gets: the migration task set and the
+     * version table. The version row itself is written by {@link #stampVersion()} once the schema
+     * exists, so a failure in between cannot leave a database claiming to be current.
+     */
+    void createVersionTables() throws SQLException {
+        migrationTaskSet.init(connection);
+        sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_VERSION + " (time BIGINT, version INTEGER)");
+    }
+
+    /**
+     * Stamps the target version as a brand-new database does. Used by
+     * {@link SQLManager#recreateSchema(Connection)} after an import replaced every table; no
+     * migration step runs, because the imported data is already at this version.
+     */
+    void stampVersion() throws SQLException {
+        setVersion(target);
+        originalVersion = version;
     }
 
     void preTables() throws SQLException {
@@ -706,7 +728,32 @@ public class MigrationManager {
             String name = table.toString();
             if (!sql.tableExists(connection, name)) continue;
             if (sql.columnExists(connection, name, "ablob")) continue;
-            sql.execute(connection, "ALTER TABLE " + name + " ADD COLUMN ablob BLOB");
+            sql.execute(connection, "ALTER TABLE " + name + " ADD COLUMN ablob MEDIUMBLOB");
+        }
+    }
+
+    /**
+     * The statement that widens an ablob column to MEDIUMBLOB. MySQL's BLOB holds at most 65535
+     * bytes, which a single row of a large imported database exceeds, so the transfer import fails
+     * with "Data too long for column 'ablob'". Modifying a column to the type it already has is
+     * harmless, which keeps the step idempotent.
+     */
+    static String widenBlobStatement(String table) {
+        return "ALTER TABLE " + table + " MODIFY ablob MEDIUMBLOB";
+    }
+
+    /**
+     * Step 21: widens every existing ablob column on MySQL. SQLite has no length cap and keeps BLOB
+     * affinity for MEDIUMBLOB, so there is nothing to do there.
+     */
+    void postWidenBlobs() throws SQLException {
+        if (!sql.isMySQL()) return;
+        for (Table table : Table.values()) {
+            if (!table.hasBlob()) continue;
+            String name = table.toString();
+            if (!sql.tableExists(connection, name)) continue;
+            if (!sql.columnExists(connection, name, "ablob")) continue;
+            sql.execute(connection, widenBlobStatement(name));
         }
     }
 

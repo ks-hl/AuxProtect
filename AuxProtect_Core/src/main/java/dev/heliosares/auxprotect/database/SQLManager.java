@@ -19,7 +19,10 @@ import lombok.Getter;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
+import java.sql.Blob;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -32,10 +35,16 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class SQLManager extends ConnectionManager {
     public static final int MAX_LOOKUP_SIZE = 500000;
+    /** Column label of the inline position payload, identical in SQLite and MySQL. */
+    static final String INLINE_BLOB_LABEL = "ablob";
+    /** Column width of the uid table, matching the uid manager's own construction. */
+    private static final int UID_VARCHAR_LENGTH = 200;
     @Getter
     private static SQLManager instance;
     private final IAuxProtect plugin;
@@ -50,6 +59,8 @@ public class SQLManager extends ConnectionManager {
     private final LookupManager lookupManager;
     private final BlobManager invBlobManager;
     private final BlobManager transactionBlobManager;
+    /** Every blob manager built on this manager, so a reload can drop all of their caches. */
+    private final List<BlobManager> blobManagers = new CopyOnWriteArrayList<>();
     private final SQLUserManager usermanager;
     @Getter
     private final String tablePrefix;
@@ -57,6 +68,12 @@ public class SQLManager extends ConnectionManager {
     private MigrationManager migrationmanager;
     private boolean isConnected;
     private boolean isConnectedAndInitDone;
+    /**
+     * Logging is deliberately paused while a transfer runs: {@link #tick()} and the database pump
+     * do nothing, so no insert races the copy. Queued entries are kept and flushed afterwards,
+     * except after an import, which calls {@link #discardPendingEntries()}.
+     */
+    private final AtomicBoolean transferring = new AtomicBoolean();
     private int nextWid;
     private int nextActionId = 1;
     @Getter
@@ -94,7 +111,7 @@ public class SQLManager extends ConnectionManager {
         this.sqliteFile = sqliteFile;
         // Built here rather than in field initialisers: those run before tablePrefix is assigned,
         // and Table.toString() would resolve to an unprefixed name.
-        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), 200);
+        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), UID_VARCHAR_LENGTH);
         enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
     }
 
@@ -109,6 +126,41 @@ public class SQLManager extends ConnectionManager {
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public boolean isConnected() {
         return isConnected;
+    }
+
+    /** Whether {@link #init(Connection)} finished, so the tables the pump writes to exist. */
+    public boolean isConnectedAndInitDone() {
+        return isConnected && isConnectedAndInitDone;
+    }
+
+    /** Whether a transfer is running; logging is paused for its duration. */
+    public boolean isTransferring() {
+        return transferring.get();
+    }
+
+    /**
+     * Claims the single transfer slot.
+     *
+     * @return false when a transfer is already running
+     */
+    public boolean beginTransfer() {
+        return transferring.compareAndSet(false, true);
+    }
+
+    /** Releases the transfer slot and lets the queue flush again. */
+    public void endTransfer() {
+        transferring.set(false);
+    }
+
+    /**
+     * Throws away every queued log entry. Only an import may do this: it replaces the tables, so
+     * the uids and ids the queued entries carry belong to data that no longer exists.
+     */
+    public void discardPendingEntries() {
+        // The pump has no queue of its own; DatabaseRunnable#add puts every entry on a Table queue.
+        for (Table table : Table.values()) {
+            table.queue.clear();
+        }
     }
 
     public int getVersion() {
@@ -147,6 +199,8 @@ public class SQLManager extends ConnectionManager {
                 migrationmanager.postTables();
 
                 postTables(connection);
+
+                createMigratedIndexes(connection);
 
                 plugin.debug("table init done.");
             });
@@ -306,12 +360,7 @@ public class SQLManager extends ConnectionManager {
         for (Table table : Table.values()) {
             if (table.hasAPEntries() && table.exists(plugin)) {
                 execute(connection, table.getSQLCreateString(plugin));
-                for (Table.Index index : Table.Index.values()) {
-                    if (!index.exists(table, plugin.getPlatform())) continue;
-                    // Uniqueness is correctness, not a performance option, so it is created even when indexing is off.
-                    if (!doIndex && !index.isUnique()) continue;
-                    createIndexIfAbsent(connection, table, index);
-                }
+                createIndexes(connection, table, doIndex);
             }
         }
         String stmt;
@@ -326,20 +375,7 @@ public class SQLManager extends ConnectionManager {
             stmt += " (name varchar(255), wid SMALLINT);";
             execute(connection, stmt);
 
-            stmt = "SELECT * FROM " + Table.AUXPROTECT_WORLDS + ";";
-            debugSQLStatement(stmt);
-            try (Statement statement = connection.createStatement()) {
-                try (ResultSet results = statement.executeQuery(stmt)) {
-                    while (results.next()) {
-                        String world = results.getString("name");
-                        int wid = results.getInt("wid");
-                        worlds.put(world, wid);
-                        if (wid >= nextWid) {
-                            nextWid = wid + 1;
-                        }
-                    }
-                }
-            }
+            loadWorlds(connection);
         }
 
         execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_LASTS + " (name SMALLINT PRIMARY KEY, value BIGINT)");
@@ -364,6 +400,29 @@ public class SQLManager extends ConnectionManager {
                     nextActionId = Math.max(nextActionId, Math.max(nid, pid) + 1);
                     new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
                 }
+            }
+        }
+    }
+
+    /** Creates every index that applies to one table. Idempotent, so it runs again after migrations. */
+    private void createIndexes(Connection connection, Table table, boolean doIndex) throws SQLException {
+        for (Table.Index index : Table.Index.values()) {
+            if (!index.exists(table, plugin.getPlatform())) continue;
+            // Uniqueness is correctness, not a performance option, so it is created even when indexing is off.
+            if (!doIndex && !index.isUnique()) continue;
+            // A database migrated from before target_id existed only gains that column in a
+            // migration step; the post-migration pass creates this index then.
+            if (index == Table.Index.TARGET && !columnExists(connection, table.toString(), "target_id")) continue;
+            createIndexIfAbsent(connection, table, index);
+        }
+    }
+
+    /** Second index pass after migrations, for indexes whose columns a migration added. */
+    private void createMigratedIndexes(Connection connection) throws SQLException {
+        boolean doIndex = plugin.getAPConfig().isIndexing();
+        for (Table table : Table.values()) {
+            if (table.hasAPEntries() && table.exists(plugin)) {
+                createIndexes(connection, table, doIndex);
             }
         }
     }
@@ -649,8 +708,17 @@ public class SQLManager extends ConnectionManager {
         return action;
     }
 
-    private BlobManager getBlobManager(Table table) {
-        return switch (table) {
+    /** Called by every {@link BlobManager} built on this manager so reloads can clear its cache. */
+    void registerBlobManager(BlobManager manager) {
+        if (manager == null) return;
+        synchronized (blobManagers) {
+            if (!blobManagers.contains(manager)) {
+                blobManagers.add(manager);
+            }
+        }
+    }
+
+    private BlobManager getBlobManager(Table table) {        return switch (table) {
             case AUXPROTECT_INVENTORY -> invBlobManager;
             case AUXPROTECT_TRANSACTIONS -> transactionBlobManager;
             default -> throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
@@ -685,7 +753,7 @@ public class SQLManager extends ConnectionManager {
         if (entry.getAction().getTable().hasBlob()) {
             return query("SELECT ablob FROM " + entry.getAction().getTable() + " WHERE time=? LIMIT 1", rs -> {
                 if (!rs.next()) return null;
-                return getBlob(rs, 1);
+                return readInlineBlob(rs, isMySQL());
             }, 10000L, entry.getSnowflake());
         } else {
             return getBlobManager(entry.getAction().getTable()).getBlob(entry);
@@ -708,10 +776,30 @@ public class SQLManager extends ConnectionManager {
             stmt = new StringBuilder(String.format(stmt.substring(0, stmt.length() - 1), table) + ")");
             query(connection, stmt.toString(), rs -> {
                 while (rs.next()) {
-                    entryHash.get(rs.getLong("time")).setBlob(getBlob(rs, "ablob"));
+                    entryHash.get(rs.getLong("time")).setBlob(readInlineBlob(rs, isMySQL()));
                 }
             });
         }, 30000L);
+    }
+
+    /**
+     * Reads the inline {@code ablob} column of the current row. SQLite returns null for SQL NULL through
+     * {@code getBytes}. MySQL returns a null {@link Blob} for SQL NULL, which must not be dereferenced; an
+     * empty blob is returned as {@code byte[0]}, so only SQL NULL maps to null.
+     */
+    static byte[] readInlineBlob(ResultSet rs, boolean mysql) throws SQLException {
+        if (!mysql) {
+            return rs.getBytes(INLINE_BLOB_LABEL);
+        }
+        Blob blob = rs.getBlob(INLINE_BLOB_LABEL);
+        if (blob == null) {
+            return null;
+        }
+        try (InputStream stream = blob.getBinaryStream()) {
+            return stream.readAllBytes();
+        } catch (IOException e) {
+            throw new SQLException("Failed to read " + INLINE_BLOB_LABEL, e);
+        }
     }
 
     protected void incrementRows() {
@@ -732,6 +820,7 @@ public class SQLManager extends ConnectionManager {
 
     public void tick() {
         if (!isConnected() || !isConnectedAndInitDone) return;
+        if (transferring.get()) return;
         try {
             execute(this::tickPuts, 0L);
         } catch (BusyException ignored) {
@@ -876,6 +965,144 @@ public class SQLManager extends ConnectionManager {
             dropIndexIfPresent(connection, name, "uidx_" + table + "_time_action");
             dropIndexIfPresent(connection, name, "idx_" + table + "_time");
             dropIndexIfPresent(connection, name, "idx_" + table + "_action_time");
+        }
+    }
+
+    /**
+     * Drops every cached uid, enum value, username, blob, world and last-key value and reads them
+     * from the database again. Required after an import replaced the tables the caches came from.
+     */
+    public void reloadCaches() throws SQLException {
+        try {
+            execute((ConnectionConsumer) this::reloadCaches, 60000L);
+        } catch (BusyException e) {
+            throw new SQLException("The database was busy while reloading cached values.", e);
+        }
+    }
+
+    private void reloadCaches(Connection connection) throws SQLException {
+        uidManager.clearCache();
+        enumIDManager.clearCache();
+        usermanager.clearCache();
+        for (BlobManager manager : blobManagers) manager.clearCache();
+        // World ids belong to the replaced world table. nextWid is left alone so an id handed out
+        // before the import is never reused.
+        worlds.clear();
+        if (plugin.getPlatform() == PlatformType.SPIGOT) {
+            loadWorlds(connection);
+        }
+        loadLastKeys(connection);
+    }
+
+    /** Re-reads one key at a time so a row that vanished (or reappeared) is reflected exactly. */
+    private void loadLastKeys(Connection connection) throws SQLException {
+        for (LastKeys key : LastKeys.values()) {
+            key.value = null;
+            key.value = getLast(connection, key);
+        }
+    }
+
+    /**
+     * Recreates an empty current-version schema on a live connection, after every AuxProtect table
+     * was dropped. The DDL is the plugin's own ({@link #createTables(Connection)} and
+     * {@link SQLUserManager#init(Connection)}); no backup is taken and no data migration runs
+     * because there is no data left to migrate.
+     *
+     * <p>Callers must hold the transfer slot and call {@link #reloadCaches()} afterwards.
+     */
+    public void recreateSchema(Connection connection) throws SQLException {
+        worlds.clear();
+        MigrationManager fresh = new MigrationManager(this, connection, plugin);
+        fresh.createVersionTables();
+        createTables(connection);
+        recreateIdTables(connection);
+        usermanager.init(connection);
+        postTables(connection);
+        createMigratedIndexes(connection);
+        fresh.stampVersion();
+        migrationmanager = fresh;
+    }
+
+    /** Recreates the two id tables {@link SQLIDManager} owns: uids and enum ids. */
+    private void recreateIdTables(Connection connection) throws SQLException {
+        initIdManagerAgain(uidManager, connection);
+        initIdManagerAgain(enumIDManager, connection);
+    }
+
+    /**
+     * Runs {@link SQLIDManager#init(Connection)} again on one of this manager's id managers so
+     * that its table is recreated after an import dropped it.
+     *
+     * <p>SQLIDManager refuses to initialise twice and keeps its DDL private, and the plugin has no
+     * other way to reach that DDL (repeating it here would let a recreated database drift from a
+     * fresh install). Its guard field is therefore cleared for the duration of the call; the DDL
+     * itself still comes from the library. If KshLib ever renames the field this fails loudly
+     * rather than silently leaving the table out, and a test compares the recreated columns with a
+     * fresh install's.
+     */
+    private static void initIdManagerAgain(SQLIDManager<?> manager, Connection connection) throws SQLException {
+        try {
+            Field initDone = SQLIDManager.class.getDeclaredField("initDone");
+            initDone.setAccessible(true);
+            initDone.setBoolean(manager, false);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            throw new SQLException("Unable to recreate the " + manager.getTableName()
+                    + " table: " + e.getMessage(), e);
+        }
+        manager.init(connection);
+    }
+
+    /**
+     * Writes an empty, current-version AuxProtect schema into a SQLite file.
+     *
+     * <p>The DDL comes from the plugin itself: a temporary SQLite manager over the file is
+     * initialised normally, so the file gets exactly the tables and indexes a fresh SQLite install
+     * has (no table list is duplicated here). {@link Table#toString()} resolves through the
+     * {@link #instance} singleton and therefore needs the temporary manager installed while the
+     * DDL runs; the previous instance is restored in a finally block, so a failure cannot leave the
+     * singleton pointing at the temporary database.
+     *
+     * <p>That swap is only safe while logging is paused ({@link #beginTransfer()}): another thread
+     * resolving a table name during it would see the temporary, unprefixed one.
+     */
+    public static void buildEmptySqliteDatabase(IAuxProtect plugin, File file, SQLManager restoreInstanceTo) throws SQLException {
+        try {
+            SQLManager temporary = null;
+            try {
+                temporary = new SQLManager(plugin, null, null, null, file, null, null);
+                temporary.init();
+            } finally {
+                if (temporary != null) {
+                    temporary.close();
+                }
+            }
+        } catch (ClassNotFoundException | IOException e) {
+            throw new SQLException("Unable to create " + file.getName() + ": " + e.getMessage(), e);
+        } finally {
+            restoreInstance(restoreInstanceTo);
+        }
+    }
+
+    /** Restores the manager {@link Table#toString()} resolves through; see buildEmptySqliteDatabase. */
+    private static void restoreInstance(SQLManager manager) {
+        instance = manager;
+    }
+
+    /** Loads the world name to id map, as both init and {@link #reloadCaches()} need. */
+    private void loadWorlds(Connection connection) throws SQLException {
+        String stmt = "SELECT * FROM " + Table.AUXPROTECT_WORLDS + ";";
+        debugSQLStatement(stmt);
+        try (Statement statement = connection.createStatement()) {
+            try (ResultSet results = statement.executeQuery(stmt)) {
+                while (results.next()) {
+                    String world = results.getString("name");
+                    int wid = results.getInt("wid");
+                    worlds.put(world, wid);
+                    if (wid >= nextWid) {
+                        nextWid = wid + 1;
+                    }
+                }
+            }
         }
     }
 }

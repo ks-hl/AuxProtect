@@ -12,6 +12,7 @@ import dev.heliosares.auxprotect.utils.InvSerialization;
 import jakarta.annotation.Nullable;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
@@ -87,6 +88,58 @@ public class APPlayerSpigot extends APPlayer<Player> {
 
     public List<ActivityRecord> getActivityStack() {
         return activityStack;
+    }
+
+    /**
+     * Data stored for a real arm swing: the main or off hand, and nothing for other animations.
+     */
+    public static String swingData(PlayerAnimationType type) {
+        if (type == PlayerAnimationType.ARM_SWING) {
+            return "main";
+        }
+        if (type == PlayerAnimationType.OFF_ARM_SWING) {
+            return "off";
+        }
+        return null;
+    }
+
+    /** A zero-based hotbar slot as exactly one ASCII digit, or null outside 0..8. */
+    public static String hotbarSlotData(int slot) {
+        return slot >= 0 && slot <= 8 ? Integer.toString(slot) : null;
+    }
+
+    /** Data for a selection change: null when the slot did not change or is out of range. */
+    public static String hotbarSwitchData(int previous, int next) {
+        return previous == next ? null : hotbarSlotData(next);
+    }
+
+    /** Builds the ordinary HOTBAR entry for an already validated slot digit. */
+    public static DbEntry hotbarEntry(Player player, String data) {
+        return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.HOTBAR, false,
+                player.getLocation(), "", data);
+    }
+
+    /** Seeds the selected slot, read from the player's inventory. */
+    public void logHotbarSlot() {
+        logHotbarSlot(getPlayer().getInventory().getHeldItemSlot());
+    }
+
+    /** Seeds or records a selected slot; values outside 0..8 are ignored. */
+    public void logHotbarSlot(int slot) {
+        String data = hotbarSlotData(slot);
+        if (data == null) {
+            return;
+        }
+        plugin.add(hotbarEntry(getPlayer(), data));
+    }
+
+    /** Records a real selection change; same or invalid slots are ignored. */
+    public void logHotbarSwitch(int previous, int next) {
+        String data = hotbarSwitchData(previous, next);
+        if (data == null) {
+            return;
+        }
+        plugin.add(hotbarEntry(getPlayer(), data));
     }
 
     public long logInventory(String reason) {
