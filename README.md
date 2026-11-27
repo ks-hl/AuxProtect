@@ -27,7 +27,7 @@ implementation 'com.github.Heliosares:AuxProtect:1.3.1'
 
 ## Contributors
 Thank you for considering helping out. :)
-Please base any PRs off of the `refactor-modules` branch, that is my working branch and has pretty significant structure changes.
+Please base any PRs off of the `develop` branch.
 ### Formatting
 - Ask, before you work on a PR, if the change is something I would implement. I don't want you to waste time if it's not something I want added.
 - Please only change code that is necessary to your PR.
