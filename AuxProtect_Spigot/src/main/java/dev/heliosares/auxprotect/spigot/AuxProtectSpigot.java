@@ -21,6 +21,7 @@ import dev.heliosares.auxprotect.spigot.commands.ClaimInvCommand;
 import dev.heliosares.auxprotect.spigot.listeners.AuctionHouseListener;
 import dev.heliosares.auxprotect.spigot.listeners.ChestShopListener;
 import dev.heliosares.auxprotect.spigot.listeners.CommandListener;
+import dev.heliosares.auxprotect.spigot.listeners.CoreProtectListener;
 import dev.heliosares.auxprotect.spigot.listeners.EconomyShopGUIListener;
 import dev.heliosares.auxprotect.spigot.listeners.EntityListener;
 import dev.heliosares.auxprotect.spigot.listeners.EssentialsListener;
@@ -60,6 +61,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -139,6 +141,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     @Override
     public void onEnable() {
         AuxProtectAPI.setInstance(instance = this);
+        getServer().getServicesManager().register(IAuxProtect.class, this, this, ServicePriority.Normal);
         this.saveDefaultConfig();
         super.reloadConfig();
         this.getConfig().options().copyDefaults(true);
@@ -248,6 +251,10 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         if (!hook(() -> new ExcellentCratesListener(this), "ExcellentCrates")) {
             EntryAction.CRATEOPEN.setEnabled(false);
             EntryAction.CRATEREWARD.setEnabled(false);
+        }
+        if (!hook(() -> new CoreProtectListener(this), "CoreProtect")) {
+            EntryAction.ROLLBACK.setEnabled(false);
+            EntryAction.RESTORE.setEnabled(false);
         }
 
         Objects.requireNonNull(this.getCommand("claiminv")).setExecutor(claiminvcommand = new ClaimInvCommand(this));
@@ -551,6 +558,8 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         }
         Pane.shutdown();
         info("Done disabling.");
+        getServer().getServicesManager().unregisterAll(this);
+        AuxProtectAPI.clearInstance(this);
     }
 
     @Override
@@ -716,6 +725,14 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     @Override
     public String getPluginVersion() {
         return this.getDescription().getVersion();
+    }
+
+    @Override
+    public List<String> getPluginList() {
+        return Arrays.stream(Bukkit.getPluginManager().getPlugins())
+                .map(plugin -> plugin.getName() + " " + plugin.getDescription().getVersion()
+                        + (plugin.isEnabled() ? " (enabled)" : " (disabled)"))
+                .collect(Collectors.toList());
     }
 
     @Override

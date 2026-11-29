@@ -455,11 +455,11 @@ public class TestLegacyMessageActors {
         return file;
     }
 
-    /** A Velocity-created v21 database holding the base rows plus one pre-cutover legacy MSG. */
+    /** A Velocity-created current-version database holding the base rows plus one pre-cutover legacy MSG. */
     static File velocityBaseWithSupplementalLegacyRows() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "velocity-legacy.db");
         try (TestPlugin ignored = openVelocity(file)) {
-            // First startup on Velocity creates the v21 schema.
+            // First startup on Velocity creates the current schema.
         }
         seed(file, connection -> {
             baseRows(connection);
@@ -738,7 +738,8 @@ public class TestLegacyMessageActors {
     @Test
     public void repeatedLookupsAndReopen_leaveSchemaVersionAndRowsUntouched() throws Exception {
         File file = velocityBaseWithSupplementalLegacyRows();
-        assertEquals("a Velocity database is created at v21", 21, TestMigration.readVersion(file));
+        assertEquals("a Velocity database is created at the current target",
+                MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
         Map<String, List<String>> before = fullSnapshot(file);
         assertEquals(List.of(), backupFiles(file));
         assertUnchangedSnapshot(file, before);
@@ -865,32 +866,34 @@ public class TestLegacyMessageActors {
 
     static void assertUnchangedSnapshot(File file, Map<String, List<String>> before)
             throws SQLException {
-        assertEquals(21, TestMigration.readVersion(file));
+        assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
         assertEquals(before, fullSnapshot(file));
         assertEquals(List.of(), backupFiles(file));
     }
 
     @Test
-    public void databaseAlreadyStampedTwentyTwo_isNotDowngradedOrMerged() throws Exception {
+    public void databaseStampedAheadOfTarget_isNotDowngradedOrMerged() throws Exception {
         File file = baseDatabase();
+        int stamped = MigrationManager.TARGET_DB_VERSION + 1;
         try (Connection connection = TestMigration.openConnection(file)) {
             connection.setAutoCommit(false);
             TestMigration.execute(connection,
                     "INSERT INTO auxprotect_version (time,version) VALUES (?,?)",
-                    System.currentTimeMillis() + 60000, 22);
+                    System.currentTimeMillis() + 60000, stamped);
             connection.commit();
         }
         Map<String, List<String>> before = snapshot(file);
         try (TestPlugin velocity = openVelocity(file)) {
-            assertEquals(22, velocity.getSqlManager().getVersion());
+            assertEquals(stamped, velocity.getSqlManager().getVersion());
             assertEquals(new LegacyMessageActors.ActorPair(LEGACY_ID, OWNER_ID),
                     resolve(velocity, "LegacyFox").orElse(null));
             assertEquals(3, lookup(velocity, userParameters(velocity, "legacyfox")).size());
             assertEquals(3, count(velocity, userParameters(velocity, "LegacyFox")));
         }
         assertEquals("no reverse migration is assumed", before, snapshot(file));
-        assertEquals(22, TestMigration.readVersion(file));
-        assertEquals(21, MigrationManager.TARGET_DB_VERSION);
+        assertEquals(stamped, TestMigration.readVersion(file));
+        assertTrue("the stamped version must be ahead of the target",
+                TestMigration.readVersion(file) > MigrationManager.TARGET_DB_VERSION);
         assertEquals(List.of(), backupFiles(file));
         try (Connection connection = TestMigration.openConnection(file)) {
             assertEquals(1, TestMigration.count(connection,

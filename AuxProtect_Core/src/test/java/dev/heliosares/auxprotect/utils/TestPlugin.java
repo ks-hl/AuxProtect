@@ -1,5 +1,7 @@
 package dev.heliosares.auxprotect.utils;
 
+import dev.heliosares.auxprotect.adapters.message.ClickEvent;
+import dev.heliosares.auxprotect.adapters.message.GenericComponent;
 import dev.heliosares.auxprotect.adapters.message.MessageBuilder;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.api.AuxProtectAPI;
@@ -15,8 +17,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -27,6 +32,8 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
     private final APConfig apConfig;
     private final DatabaseRunnable dbRunnable;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(10);
+    private String stackLog = "";
+    private final RecordingMessageBuilder messageBuilder = new RecordingMessageBuilder();
 
     public TestPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, BusyException, IOException {
         this(hostAndPort, database, prefix, sqliteFile, user, pass, "");
@@ -48,7 +55,10 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
             createdConfig.load(this, configFile, null);
 
             File databaseFile = sqliteFile == null ? new File(dataFolder, "database.db") : sqliteFile;
-            createdSql = new SQLManager(this, hostAndPort, database, prefix, databaseFile, user, pass);
+            // ConnectionManager opens SQLite whenever it is given a file, so the MySQL path must
+            // pass null; the file only exists for the SQLite branch.
+            createdSql = new SQLManager(this, hostAndPort, database, prefix,
+                    hostAndPort == null ? databaseFile : null, user, pass);
             sql = createdSql;
             createdSql.init();
 
@@ -67,6 +77,11 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
     /** Flushes the async entry queue so tests can assert without sleeping. */
     public void drain() {
         dbRunnable.run(false);
+    }
+
+    /** Stops the periodic queue drain so a test can inspect the queue without racing it. */
+    public void pauseQueue() {
+        executor.shutdownNow();
     }
 
     @Override
@@ -207,12 +222,22 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
 
     @Override
     public int queueSize() {
-        return 0;
+        return dbRunnable == null ? 0 : dbRunnable.queueSize();
     }
 
     @Override
     public String getStackLog() {
-        return null;
+        return stackLog;
+    }
+
+    /** Replaces the stack log the dump prints, so a test can control its length. */
+    public void setStackLog(String stackLog) {
+        this.stackLog = stackLog;
+    }
+
+    @Override
+    public List<String> getPluginList() {
+        return List.of("AuxProtect 1.4-pre1 (enabled)", "Vault 1.7.3 (enabled)");
     }
 
     @Override
@@ -227,7 +252,7 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
 
     @Override
     public void addRemoveEntryListener(Consumer<DbEntry> consumer, boolean add) {
-
+        dbRunnable.addRemoveEntryListener(consumer, add);
     }
 
     @Override
@@ -252,7 +277,36 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
 
     @Override
     public MessageBuilder getMessageBuilder() {
-        return null;
+        return messageBuilder;
+    }
+
+    /** Every component line sent through the message builder, in order. */
+    public List<SentMessage> getSentMessages() {
+        return messageBuilder.messages;
+    }
+
+    /** One sent component line with the click event its last clicked component carries. */
+    public record SentMessage(String text, ClickEvent.Action clickAction, String clickValue) {
+    }
+
+    private static final class RecordingMessageBuilder extends MessageBuilder {
+        private final List<SentMessage> messages = new ArrayList<>();
+
+        @Override
+        protected void send(SenderAdapter<?, ?> to, List<GenericComponent> line) {
+            StringBuilder text = new StringBuilder();
+            ClickEvent.Action clickAction = null;
+            String clickValue = null;
+            for (GenericComponent component : line) {
+                text.append(component.getText());
+                ClickEvent click = component.getClickEvent();
+                if (click != null) {
+                    clickAction = click.getAction();
+                    clickValue = click.getValue();
+                }
+            }
+            messages.add(new SentMessage(text.toString(), clickAction, clickValue));
+        }
     }
 
     @Override
@@ -283,5 +337,64 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         }
 
         return "$" + (Math.round(d * 100) / 100.0);
+    }
+
+    /**
+     * A plain sender for offline command tests. A permission ending in {@code *} matches every node
+     * below that prefix, the way a server permission plugin expands it.
+     */
+    public static final class TestSender extends SenderAdapter<Object, IAuxProtect> {
+        private final boolean console;
+        private final UUID uuid;
+        private final Set<String> permissions;
+        private final List<String> messages = new ArrayList<>();
+
+        public TestSender(boolean console, UUID uuid, Set<String> permissions) {
+            super(null, null);
+            this.console = console;
+            this.uuid = uuid;
+            this.permissions = permissions;
+        }
+
+        /** Every message this sender was sent, in order. */
+        public List<String> getMessages() {
+            return messages;
+        }
+
+        @Override
+        public String getName() {
+            return console ? "#console" : "Tester";
+        }
+
+        @Override
+        public UUID getUniqueId() {
+            return uuid;
+        }
+
+        @Override
+        public boolean hasPermission(String node) {
+            if (permissions.contains(node)) return true;
+            for (String permission : permissions) {
+                if (permission.endsWith("*")
+                        && node.startsWith(permission.substring(0, permission.length() - 1))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public void executeCommand(String command) {
+        }
+
+        @Override
+        public boolean isConsole() {
+            return console;
+        }
+
+        @Override
+        protected void sendMessageRaw_(String message) {
+            messages.add(message);
+        }
     }
 }

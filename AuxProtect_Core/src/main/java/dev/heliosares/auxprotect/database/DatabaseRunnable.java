@@ -3,8 +3,10 @@ package dev.heliosares.auxprotect.database;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import jakarta.annotation.Nonnull;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -31,8 +33,17 @@ public class DatabaseRunnable implements Runnable {
             return;
         }
         table.queue.add(entry);
+        List<Consumer<DbEntry>> snapshot;
         synchronized (listeners) {
-            listeners.forEach(c -> c.accept(entry));
+            snapshot = new ArrayList<>(listeners);
+        }
+        for (Consumer<DbEntry> listener : snapshot) {
+            try {
+                listener.accept(entry);
+            } catch (Throwable t) {
+                plugin.warning("Entry listener " + listener.getClass().getName() + " threw: " + t);
+                plugin.print(t);
+            }
         }
     }
 

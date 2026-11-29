@@ -277,6 +277,12 @@ public final class TableCopier {
             AuxProtectAPI.warning("Could not read net_write_timeout for " + base + ", streaming without raising it: " + e.getMessage());
             return null;
         }
+        if (previous == null) {
+            // Nothing to restore, so raising it here would leave the session changed for good.
+            AuxProtectAPI.warning("Could not read net_write_timeout for " + base
+                    + ", streaming without raising it: the server returned no usable value");
+            return null;
+        }
         try (Statement statement = src.createStatement()) {
             statement.execute("SET SESSION net_write_timeout = " + STREAMING_WRITE_TIMEOUT_SECONDS);
         } catch (SQLException e) {

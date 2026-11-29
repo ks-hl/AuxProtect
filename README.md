@@ -3,7 +3,8 @@ Wiki: https://github.com/ks-hl/AuxProtect/wiki
 Setup, commands, permissions and database guides (including /ap import and /ap export) are on the wiki.
 
 ## API
-[![](https://jitpack.io/v/Heliosares/AuxProtect.svg)](https://jitpack.io/#Heliosares/AuxProtect)
+[![](https://jitpack.io/v/ks-hl/AuxProtect.svg)](https://jitpack.io/#ks-hl/AuxProtect)
+`AuxProtect_Core` has the API (`AuxProtectAPI`, `DbEntry`); add `AuxProtect_Spigot` for `SpigotDbEntry` and `AuxProtectSpigot.getLabel`.
 ### Maven
 ```
   <repository>
@@ -12,9 +13,15 @@ Setup, commands, permissions and database guides (including /ap import and /ap e
   </repository>
   
   <dependency>
-      <groupId>com.github.Heliosares</groupId>
-      <artifactId>AuxProtect</artifactId>
-      <version>1.3.1</version>
+      <groupId>com.github.ks-hl.AuxProtect</groupId>
+      <artifactId>AuxProtect_Core</artifactId>
+      <version>1.4-pre1</version>
+      <scope>provided</scope>
+  </dependency>
+  <dependency>
+      <groupId>com.github.ks-hl.AuxProtect</groupId>
+      <artifactId>AuxProtect_Spigot</artifactId>
+      <version>1.4-pre1</version>
       <scope>provided</scope>
   </dependency>
 ```
@@ -22,7 +29,8 @@ Setup, commands, permissions and database guides (including /ap import and /ap e
 ```
 maven { url 'https://jitpack.io' }
 
-implementation 'com.github.Heliosares:AuxProtect:1.3.1'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Core:1.4-pre1'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Spigot:1.4-pre1'
 ```
 
 ## Contributors

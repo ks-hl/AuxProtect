@@ -62,6 +62,30 @@ public class TestDataNormalization {
         }
     }
 
+    @Test
+    public void spamRowsWithAHistoryActionAreLeftAlone() throws Exception {
+        File file = migratedV20();
+        insertSpam(file, FIRST_TIME, "IP: 7.7.7.7");
+
+        try (TestPlugin ignored = enabled(file)) {
+            try (Connection connection = TestMigration.openConnection(file)) {
+                assertEquals("the task no longer rewrites spam rows", 1, TestMigration.count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_spam WHERE action_id=5 AND data='IP: 7.7.7.7' "
+                                + "AND target_id IS NULL"));
+                assertEquals("the task must not build a spam data index", 0, TestMigration.count(connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_auxprotect_spam_data'"));
+            }
+        }
+    }
+
+    private static void insertSpam(File file, long time, String data) throws Exception {
+        try (Connection connection = TestMigration.openConnection(file)) {
+            TestMigration.execute(connection, "INSERT INTO auxprotect_spam "
+                            + "(time, uid, action_id, world_id, x, y, z, target_id, data) VALUES (?, 1, 5, 0, 0, 0, 0, NULL, ?)",
+                    time, data);
+        }
+    }
+
     private static File migratedV20() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         try (TestPlugin ignored = TestMigration.open(file)) {

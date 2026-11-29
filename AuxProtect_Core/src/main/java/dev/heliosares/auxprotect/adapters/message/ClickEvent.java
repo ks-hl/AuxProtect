@@ -12,4 +12,12 @@ public class ClickEvent {
         this.action = action;
         this.value = value;
     }
+
+    public Action getAction() {
+        return action;
+    }
+
+    public String getValue() {
+        return value;
+    }
 }

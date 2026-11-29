@@ -5,6 +5,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.Command;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
+import dev.heliosares.auxprotect.core.LookupLog;
 import dev.heliosares.auxprotect.core.Parameters;
 import dev.heliosares.auxprotect.core.Parameters.Flag;
 import dev.heliosares.auxprotect.core.PlatformType;
@@ -15,6 +16,7 @@ import dev.heliosares.auxprotect.database.Results;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Table;
 import dev.kshl.kshlib.exceptions.BusyException;
+import jakarta.annotation.Nullable;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.exceptions.ParseException;
@@ -23,6 +25,7 @@ import dev.heliosares.auxprotect.utils.PlayTimeSolver;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -275,7 +278,45 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
 
             sender.sendLang(Language.L.COMMAND__LOOKUP__LOOKING);
 
-            int count = plugin.getSqlManager().getLookupManager().count(params_);
+            runParsedLookup(sender, params_, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
+
+        } catch (LookupException | ParseException e) {
+            sender.sendMessageRaw(e.getMessage());
+        } catch (BusyException e) {
+            sender.sendLang(Language.L.DATABASE_BUSY);
+        } catch (Exception e) {
+            sender.sendLang(Language.L.ERROR);
+            plugin.warning("Error during lookup:");
+            plugin.print(e);
+        }
+    }
+
+    /**
+     * Runs an already parsed lookup: the count, then the rows or the reason there are none, and
+     * writes exactly one lookup log row for the request. Package-visible so a test can drive it
+     * without a server.
+     *
+     * @param typed the arguments after the subcommand word, exactly as the sender typed them
+     */
+    void runParsedLookup(SA sender, Parameters params_, String typed) throws SQLException, BusyException, LookupException {
+        long started = System.currentTimeMillis();
+        // The database time only: count() and, when it runs, lookup(). Result handling is not timed.
+        long dbMs = 0L;
+        Integer count = null;
+        String failure = null;
+        boolean lookupAttempted = false;
+        try {
+            try {
+                try {
+                    count = plugin.getSqlManager().getLookupManager().count(params_);
+                } catch (LookupException e) {
+                    // Only the database work marks the row failed; rendering does not.
+                    failure = e.getMessage();
+                    throw e;
+                }
+            } finally {
+                dbMs = System.currentTimeMillis() - started;
+            }
             if (params_.hasFlag(Flag.COUNT_ONLY)) {
                 sender.sendLang(Language.L.COMMAND__LOOKUP__COUNT, count);
                 return;
@@ -289,7 +330,18 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
                 return;
             }
 
-            List<DbEntry> rs = plugin.getSqlManager().getLookupManager().lookup(params_);
+            lookupAttempted = true;
+            List<DbEntry> rs;
+            try {
+                try {
+                    rs = plugin.getSqlManager().getLookupManager().lookup(params_);
+                } catch (LookupException e) {
+                    failure = e.getMessage();
+                    throw e;
+                }
+            } finally {
+                dbMs = System.currentTimeMillis() - started;
+            }
             if (plugin.getAPConfig().isDemoMode() && !sender.isConsole()) {
                 rs.removeIf(entry -> {
                     try {
@@ -305,14 +357,25 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
             }
 
             handleResults(params_, rs, sender);
+        } finally {
+            logLookup(sender, params_, typed, count, dbMs, failure, !lookupAttempted);
+        }
+    }
 
-        } catch (LookupException | ParseException e) {
-            sender.sendMessageRaw(e.getMessage());
-        } catch (BusyException e) {
-            sender.sendLang(Language.L.DATABASE_BUSY);
+    /**
+     * Writes the lookup log row and never disturbs the lookup: any failure here is printed and
+     * otherwise ignored.
+     */
+    private void logLookup(SA sender, Parameters params_, String typed, Integer count, long ms,
+                           @Nullable String failure, boolean countOnlyStatement) {
+        try {
+            String plan = null;
+            if (ms >= LookupLog.planThresholdMs) {
+                plan = plugin.getSqlManager().getLookupManager().explain(params_, countOnlyStatement);
+            }
+            plugin.add(new DbEntry(LookupLog.userLabel(sender), EntryAction.LOOKUP, false,
+                    params_.getTable().getName(), LookupLog.format(typed, count, ms, plan, failure)));
         } catch (Exception e) {
-            sender.sendLang(Language.L.ERROR);
-            plugin.warning("Error during lookup:");
             plugin.print(e);
         }
     }

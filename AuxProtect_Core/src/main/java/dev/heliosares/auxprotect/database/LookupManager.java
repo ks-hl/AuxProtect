@@ -36,23 +36,7 @@ public class LookupManager {
                 : param.toSQL(plugin, expansion[0], expansion[1], LegacyMessageActors.CUTOVER);
 
         ArrayList<String> writeparams = new ArrayList<>(Arrays.asList(sqlstmts).subList(1, sqlstmts.length));
-        String stmt = "SELECT * FROM " + param.getTable().toString();
-        if (!param.getActions().isEmpty() && plugin.getAPConfig().isIndexing()) {
-            Table.Index index = null;
-            if (!param.getUsers().isEmpty()) {
-                index = Table.Index.UID;
-            } else if (param.getTable().hasLocation(plugin.getPlatform()) && !param.getRadius().isEmpty() && param.getWorldID() >= 0) {
-                index = Table.Index.XZ;
-            }
-            if (index != null) {
-                stmt += " " + sql.indexedBy(index.getName(param.getTable()));
-            }
-        }
-        if (sqlstmts[0].length() > 1) {
-            stmt += " WHERE " + sqlstmts[0];
-        }
-        stmt += " ORDER BY time DESC LIMIT " + (SQLManager.MAX_LOOKUP_SIZE + 1) + ";";
-        List<DbEntry> out = lookup(param.getTable(), stmt, writeparams);
+        List<DbEntry> out = lookup(param.getTable(), lookupStatement(param, sqlstmts), writeparams);
 
         if (param.hasFlag(Parameters.Flag.PLAYBACK) || param.hasFlag(Parameters.Flag.INCREMENTAL_POS)) {
             try {
@@ -79,6 +63,76 @@ public class LookupManager {
         }
 
         return out;
+    }
+
+    /** The SELECT {@link #lookup(Parameters)} runs for a request, without the legacy expansion. */
+    private String lookupStatement(Parameters param, String[] sqlstmts) {
+        String stmt = "SELECT * FROM " + param.getTable().toString();
+        if (!param.getActions().isEmpty() && plugin.getAPConfig().isIndexing()) {
+            Table.Index index = null;
+            if (!param.getUsers().isEmpty()) {
+                index = Table.Index.UID;
+            } else if (param.getTable().hasLocation(plugin.getPlatform()) && !param.getRadius().isEmpty() && param.getWorldID() >= 0) {
+                index = Table.Index.XZ;
+            }
+            if (index != null) {
+                stmt += " " + sql.indexedBy(index.getName(param.getTable()));
+            }
+        }
+        if (sqlstmts[0].length() > 1) {
+            stmt += " WHERE " + sqlstmts[0];
+        }
+        stmt += " ORDER BY time DESC LIMIT " + (SQLManager.MAX_LOOKUP_SIZE + 1) + ";";
+        return stmt;
+    }
+
+    /** The COUNT {@link #count(Parameters...)} runs for one request, without the legacy expansion. */
+    private String countStatement(Parameters param, String[] sqlstmts) {
+        String stmt = sql.getCountStmt() + param.getTable().toString();
+        if (sqlstmts[0].length() > 1) {
+            stmt += " WHERE " + sqlstmts[0];
+        }
+        return stmt;
+    }
+
+    /**
+     * Explains the statement {@link #lookup(Parameters)} or {@link #count(Parameters...)} would run
+     * for this request, as {@code EXPLAIN QUERY PLAN} on SQLite and {@code EXPLAIN} on MySQL. The
+     * legacy MSG name expansion is not applied here, because it needs its own database read; the
+     * plan therefore shows the unexpanded lookup. Returns {@code unavailable (<message>)} when the
+     * plan cannot be read.
+     */
+    public String explain(Parameters params, boolean countOnlyStatement) {
+        try {
+            String[] sqlstmts = params.toSQL(plugin);
+            String statement = countOnlyStatement
+                    ? countStatement(params, sqlstmts)
+                    : lookupStatement(params, sqlstmts);
+            // MySQL's prepared statements reject the terminating semicolon the SELECT carries.
+            statement = statement.replaceAll(";\\s*$", "");
+            String explain = (sql.isMySQL() ? "EXPLAIN " : "EXPLAIN QUERY PLAN ") + statement;
+            return sql.execute((ConnectionFunction<String>) connection -> {
+                List<String> rows = new ArrayList<>();
+                try (PreparedStatement prepared = connection.prepareStatement(explain)) {
+                    for (int i = 1; i < sqlstmts.length; i++) {
+                        prepared.setString(i, sqlstmts[i]);
+                    }
+                    try (ResultSet rs = prepared.executeQuery()) {
+                        while (rs.next()) {
+                            if (sql.isMySQL()) {
+                                rows.add("table=" + rs.getString("table") + " type=" + rs.getString("type")
+                                        + " key=" + rs.getString("key") + " rows=" + rs.getLong("rows"));
+                            } else {
+                                rows.add(rs.getString("detail"));
+                            }
+                        }
+                    }
+                }
+                return String.join("; ", rows);
+            }, 3000L);
+        } catch (Exception e) {
+            return "unavailable (" + e.getMessage() + ")";
+        }
     }
 
     /**
@@ -147,10 +201,7 @@ public class LookupManager {
                             ? expansion(connection, legacyUsername(param)) : null;
                     String[] sqlstmts = expansion == null ? param.toSQL(plugin)
                             : param.toSQL(plugin, expansion[0], expansion[1], LegacyMessageActors.CUTOVER);
-                    String stmt = sql.getCountStmt() + param.getTable().toString();
-                    if (sqlstmts[0].length() > 1) {
-                        stmt += " WHERE " + sqlstmts[0];
-                    }
+                    String stmt = countStatement(param, sqlstmts);
                     plugin.debug(stmt);
                     try (PreparedStatement statement = connection.prepareStatement(stmt)) {
                         for (int i = 1; i < sqlstmts.length; i++) {

@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.database;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
+import dev.heliosares.auxprotect.database.migrations.Step22InvDiffKey;
 import dev.heliosares.auxprotect.exceptions.AlreadyExistsException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.utils.TimeUtil;
@@ -388,11 +389,9 @@ public class SQLManager extends ConnectionManager {
         }
         String stmt;
         if (plugin.getPlatform() == PlatformType.SPIGOT) {
-            stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_INVDIFF;
-            stmt += " (time BIGINT, uid INT, slot INT, qty INT, blobid BIGINT, damage INT);";
-            execute(connection, stmt);
+            execute(connection, Step22InvDiffKey.createStatement(Table.AUXPROTECT_INVDIFF.toString()));
             createIndexIfAbsent(connection, Table.AUXPROTECT_INVDIFF.toString(),
-                    "idx_" + Table.AUXPROTECT_INVDIFF + "_time_uid", false, "time, uid");
+                    Step22InvDiffKey.indexName(Table.AUXPROTECT_INVDIFF.toString()), false, "time, uid");
 
             stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_WORLDS;
             stmt += " (name varchar(255), wid SMALLINT);";
@@ -743,6 +742,9 @@ public class SQLManager extends ConnectionManager {
      */
     @SuppressWarnings("unused")
     public synchronized EntryAction createAction(@Nonnull String plugin, @Nonnull String key, @Nonnull String ntext, @Nullable String ptext) throws AlreadyExistsException, SQLException, BusyException {
+        if (plugin == null || key == null || ntext == null) {
+            throw new IllegalArgumentException("plugin, key and ntext must not be null");
+        }
         if (plugin.isEmpty()) throw new IllegalArgumentException("plugin cannot be empty.");
         if (key.isEmpty()) throw new IllegalArgumentException("key cannot be empty.");
         if (ntext.isEmpty()) throw new IllegalArgumentException("ntext cannot be empty.");
@@ -807,6 +809,41 @@ public class SQLManager extends ConnectionManager {
 
     public int count(Table table) throws SQLException, BusyException {
         return execute((ConnectionFunction<Integer>) connection -> count(connection, table.toString()), 5000L);
+    }
+
+    /** A dump row count; {@code estimated} marks MySQL's information_schema estimate. */
+    public record DumpCount(long value, boolean estimated) {
+    }
+
+    /**
+     * Counts a table for /ap dump without letting a stalled writer disable the dump: waits at most
+     * 3 s for the connection and 3 s for the statement.
+     */
+    public DumpCount countForDump(Table table) throws SQLException, BusyException {
+        return execute((ConnectionFunction<DumpCount>) connection -> {
+            if (isMySQL()) {
+                String stmt = "SELECT TABLE_ROWS FROM information_schema.TABLES"
+                        + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?";
+                try (PreparedStatement statement = connection.prepareStatement(stmt)) {
+                    statement.setQueryTimeout(3);
+                    statement.setString(1, table.toString());
+                    try (ResultSet rs = statement.executeQuery()) {
+                        return new DumpCount(rs.next() ? rs.getLong(1) : 0, true);
+                    }
+                }
+            }
+            try (Statement statement = connection.createStatement()) {
+                statement.setQueryTimeout(3);
+                try (ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
+                    return new DumpCount(rs.next() ? rs.getLong(1) : 0, false);
+                }
+            }
+        }, 3000L);
+    }
+
+    /** The SQLite file this manager owns, or null on MySQL. */
+    public File getSqliteFile() {
+        return sqliteFile;
     }
 
     public byte[] getBlob(DbEntry entry) throws SQLException, BusyException {

@@ -297,12 +297,36 @@ public class TestTableCopier {
         }
     }
 
+    @Test
+    public void copyAll_nullNetWriteTimeout_readsButNeverSets() throws Exception {
+        try (Connection source = open("null-timeout-source.db");
+             Connection destination = open("null-timeout-destination.db")) {
+            for (Connection connection : List.of(source, destination)) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
+                }
+            }
+            try (Statement statement = source.createStatement()) {
+                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
+            }
+
+            List<String> executed = new ArrayList<>();
+            assertEquals(Map.of("auxprotect_main", 1L),
+                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed, null), "", destination, "", 512, null));
+            assertTrue("the read must still run: " + executed,
+                    executed.contains("SELECT @@SESSION.net_write_timeout"));
+            assertEquals("a NULL read leaves nothing to restore, so nothing may be set",
+                    List.of("SELECT @@SESSION.net_write_timeout", "SELECT * FROM auxprotect_main"), executed);
+        }
+    }
+
     /**
      * Wraps a real connection so it reports {@code product}, recording every statement that runs on
-     * it and answering the net_write_timeout read with {@code netWriteTimeout}.
+     * it and answering the net_write_timeout read with {@code netWriteTimeout}; a null value makes
+     * the read return a NULL row.
      */
     private static Connection timeoutRecordingSource(Connection real, String product, List<String> executed,
-                                                     int netWriteTimeout) throws SQLException {
+                                                     Integer netWriteTimeout) throws SQLException {
         DatabaseMetaData realMeta = real.getMetaData();
         DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
@@ -324,7 +348,7 @@ public class TestTableCopier {
                 });
     }
 
-    private static Statement executingStatement(Statement real, List<String> executed, int netWriteTimeout) {
+    private static Statement executingStatement(Statement real, List<String> executed, Integer netWriteTimeout) {
         return (Statement) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
                 (proxy, method, args) -> {
@@ -335,7 +359,7 @@ public class TestTableCopier {
                             String sql = (String) args[0];
                             executed.add(sql);
                             if (sql.contains("@@SESSION.net_write_timeout")) {
-                                return singleIntResultSet(netWriteTimeout);
+                                return netWriteTimeout == null ? nullIntResultSet() : singleIntResultSet(netWriteTimeout);
                             }
                             return invoke(real, method, args);
                         }
@@ -345,6 +369,30 @@ public class TestTableCopier {
                         }
                         default:
                             return invoke(real, method, args);
+                    }
+                });
+    }
+
+    /** One row whose only column reads as NULL. */
+    private static ResultSet nullIntResultSet() {
+        boolean[] pending = {true};
+        return (ResultSet) Proxy.newProxyInstance(
+                TestTableCopier.class.getClassLoader(), new Class<?>[]{ResultSet.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "next": {
+                            boolean more = pending[0];
+                            pending[0] = false;
+                            return more;
+                        }
+                        case "getInt":
+                            return 0;
+                        case "wasNull":
+                            return true;
+                        case "close":
+                            return null;
+                        default:
+                            throw new UnsupportedOperationException(method.getName());
                     }
                 });
     }

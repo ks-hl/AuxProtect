@@ -9,6 +9,7 @@ import jakarta.annotation.Nullable;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -58,6 +59,9 @@ public interface IAuxProtect {
     String getPlatformVersion();
 
     String getPluginVersion();
+
+    /** Installed plugins as {@code name version (enabled|disabled)} lines. */
+    List<String> getPluginList();
 
     @Nullable
     APPlayer<?> getAPPlayer(SenderAdapter<?, ?> sender);

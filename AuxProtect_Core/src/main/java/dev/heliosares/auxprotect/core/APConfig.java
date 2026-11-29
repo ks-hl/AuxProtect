@@ -131,10 +131,11 @@ public class APConfig {
         if (config.getBoolean("AutoPurge.Enabled").orElse(false)) {
             autoPurgePeriodicity = TimeUtil.stringToMillis(config.getString("AutoPurge.periodicity").orElse(""));
         }
-        long autopurgeinterval = getAutoPurgeInterval("default", -1);
+        long autopurgeinterval = getAutoPurgeInterval("default", -1, "default");
         for (Table table : Table.values()) {
             if (table.exists(plugin) && table.canPurge()) {
-                long purge = getAutoPurgeInterval("Table." + table.getName(), autopurgeinterval);
+                long purge = getAutoPurgeInterval("Table." + table.getName(), autopurgeinterval,
+                        table == Table.AUXPROTECT_LOOKUPS ? "90d" : "default");
                 if (getAutoPurgePeriodicity() > 0) { // Checking here instead of at the beginning allows defaults to be set at first
                     // run
                     table.setAutoPurgeInterval(purge);
@@ -147,9 +148,13 @@ public class APConfig {
         config.save();
     }
 
-    private long getAutoPurgeInterval(String table, long autopurgeinterval) {
+    /**
+     * The purge interval for one config key, written back as {@code missingDefault} when the key is
+     * absent so the shipped value is visible in config.yml.
+     */
+    private long getAutoPurgeInterval(String table, long autopurgeinterval, String missingDefault) {
         String interval = config.getString("AutoPurge." + table).orElse(null);
-        if (interval == null) interval = "default";
+        if (interval == null) interval = missingDefault;
         config.set("AutoPurge." + table, interval);
         if (interval.equalsIgnoreCase("off") || interval.equals("-1") || interval.equals("0")) {
             return -1;

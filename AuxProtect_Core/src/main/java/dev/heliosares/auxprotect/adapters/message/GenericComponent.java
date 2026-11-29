@@ -23,6 +23,14 @@ public class GenericComponent {
         this.text = o.toString();
     }
 
+    public String getText() {
+        return text;
+    }
+
+    public ClickEvent getClickEvent() {
+        return clickEvent;
+    }
+
     public GenericComponent click(ClickEvent clickEvent) {
         this.clickEvent = clickEvent;
         return this;

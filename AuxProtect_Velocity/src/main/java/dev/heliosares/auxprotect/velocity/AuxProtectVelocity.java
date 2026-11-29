@@ -45,6 +45,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -210,6 +211,7 @@ public final class AuxProtectVelocity implements IAuxProtect {
             sqlManager = null;
         }
         info("Done disabling.");
+        AuxProtectAPI.clearInstance(this);
     }
 
     @Override
@@ -334,6 +336,14 @@ public final class AuxProtectVelocity implements IAuxProtect {
     @Override
     public String getPluginVersion() {
         return getPlugin().map(plugin -> plugin.getDescription().getVersion().orElse("!blank")).orElse("!plugin not found");
+    }
+
+    @Override
+    public List<String> getPluginList() {
+        return server.getPluginManager().getPlugins().stream()
+                .map(container -> container.getDescription().getName().orElse(container.getDescription().getId()) + " "
+                        + container.getDescription().getVersion().orElse("unknown") + " (enabled)")
+                .collect(Collectors.toList());
     }
 
     public Optional<PluginContainer> getPlugin() {

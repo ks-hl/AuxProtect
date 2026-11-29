@@ -236,6 +236,7 @@ actions:
     p: привязал
     n: отвязал
   lightning: получил удар молнией
+  lookup: выполнил поиск
   money: деньги
   mount:
     p: оседлал
@@ -262,6 +263,8 @@ actions:
   raidspawn: призвал рейдера
   recover: восстановил инвентарь
   respawn: возродился
+  restore: восстановил
+  rollback: откатил
   session:
     p: подключился
     n: отключился

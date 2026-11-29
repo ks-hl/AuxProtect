@@ -205,6 +205,7 @@ actions:
     p: 拴绳
     n: 解绳
   lightning: 打雷
+  lookup: 查询
   money: 金钱
   mount:
     p: 上坐骑
@@ -230,6 +231,8 @@ actions:
   raidspawn: 生成袭击者
   recover: 恢复
   respawn: 重生
+  restore: 还原
+  rollback: 回滚
   session:
     p: 登录
     n: 登出

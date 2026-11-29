@@ -265,14 +265,14 @@ public class TestMigration {
         File unrelated = touch(directory, "database.db.backup");
 
         assertEquals("only a matching name with a timestamp older than the retention may expire",
-                List.of(old.getName()), names(MigrationManager.expiredBackups(database, now, 30)));
+                List.of(old.getName()), names(MigrationBackups.expiredBackups(database, now, 30)));
         assertEquals("a retention of zero keeps everything", List.of(),
-                names(MigrationManager.expiredBackups(database, now, 0)));
+                names(MigrationBackups.expiredBackups(database, now, 0)));
         assertEquals("a negative retention keeps everything", List.of(),
-                names(MigrationManager.expiredBackups(database, now, -1)));
+                names(MigrationBackups.expiredBackups(database, now, -1)));
         assertEquals("every matching name expires at a huge retention",
                 List.of(fresh.getName(), justNow.getName(), old.getName()).stream().sorted().toList(),
-                names(MigrationManager.expiredBackups(database, now + 400L * day, 30)).stream().sorted().toList());
+                names(MigrationBackups.expiredBackups(database, now + 400L * day, 30)).stream().sorted().toList());
         assertTrue(nonMatching.isFile() && unrelated.isFile() && otherDatabase.isFile());
     }
 
@@ -359,8 +359,8 @@ public class TestMigration {
                 assertEquals(name + ": stored version", MigrationManager.TARGET_DB_VERSION, readVersion(file));
             }
             try (Connection connection = openConnection(file)) {
-                assertEquals(name + ": the planned steps are 20 and 21, each stamping once",
-                        List.of(20, 21), versionRowsFrom(connection, before));
+                assertEquals(name + ": the planned steps 20, 21 and 22 each stamp once",
+                        List.of(20, 21, 22), versionRowsFrom(connection, before));
             }
         }
     }
@@ -371,7 +371,7 @@ public class TestMigration {
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[100]);
         }
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, 10, 23));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, 10, 23));
         assertTrue("the refusal must name the version the migration goes to: " + thrown.getMessage(),
                 thrown.getMessage().contains("Refusing to migrate to v23"));
     }
@@ -455,7 +455,7 @@ public class TestMigration {
                     + "target_id, data) VALUES (1, 1, 128, 0, 0, 0, 0, -1, 'uncommitted')");
             int pages = count(connection, "PRAGMA page_count");
             SQLException thrown = assertThrows(SQLException.class,
-                    () -> MigrationManager.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION));
+                    () -> MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION));
             assertTrue("the message must name the busy copy: " + thrown.getMessage(),
                     thrown.getMessage().contains("SQLite refused to copy the database"));
             assertTrue("the message must carry the result code: " + thrown.getMessage(),
@@ -474,7 +474,7 @@ public class TestMigration {
         File target = new File(file.getParentFile(), "good.bak");
         try (Connection connection = openConnection(file)) {
             int pages = count(connection, "PRAGMA page_count");
-            MigrationManager.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
+            MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
         }
         assertTrue("the copy must exist", target.isFile());
         assertTrue("the copy must not be empty", target.length() > 0);
@@ -487,7 +487,7 @@ public class TestMigration {
         Connection connection = openConnection(file);
         int pages = count(connection, "PRAGMA page_count");
         connection.close();
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.writeBackup(
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
                 connection, target, pages, MigrationManager.TARGET_DB_VERSION));
         assertTrue("the failure must be the closed database: " + thrown.getMessage(),
                 thrown.getMessage().contains("closed"));
@@ -504,7 +504,7 @@ public class TestMigration {
         Connection connection = openConnection(file);
         int pages = count(connection, "PRAGMA page_count");
         connection.close();
-        assertThrows(SQLException.class, () -> MigrationManager.writeBackup(
+        assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
                 connection, target, pages, MigrationManager.TARGET_DB_VERSION));
         assertTrue("every exit that is not a verified success must delete the target", !target.exists());
     }
@@ -515,7 +515,7 @@ public class TestMigration {
         File target = new File(file.getParentFile(), "mismatch.bak");
         try (Connection connection = openConnection(file)) {
             int pages = count(connection, "PRAGMA page_count");
-            SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.writeBackup(
+            SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
                     connection, target, pages + 1, MigrationManager.TARGET_DB_VERSION));
             assertTrue("the message must refuse the migration: " + thrown.getMessage(),
                     thrown.getMessage().contains("does not match the database it was copied from"));
@@ -533,7 +533,7 @@ public class TestMigration {
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[100]);
         }
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, 10, MigrationManager.TARGET_DB_VERSION));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, 10, MigrationManager.TARGET_DB_VERSION));
         assertTrue("a file that cannot be read must be refused: " + thrown.getMessage(),
                 thrown.getMessage().contains("does not match the database it was copied from"));
         assertTrue("the unreadable backup must be deleted", !target.exists());
@@ -561,7 +561,7 @@ public class TestMigration {
         try (Connection connection = openConnection(file)) {
             pages = count(connection, "PRAGMA page_count");
             pageSize = count(connection, "PRAGMA page_size");
-            MigrationManager.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
+            MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
         }
         assertTrue("the fixture needs a data page besides page 1", pages > 1);
 
@@ -577,7 +577,7 @@ public class TestMigration {
                     pages, count(corrupted, "PRAGMA page_count"));
         }
 
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationManager.verifyBackup(target, pages, MigrationManager.TARGET_DB_VERSION));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, pages, MigrationManager.TARGET_DB_VERSION));
         assertTrue("the message must name quick_check: " + thrown.getMessage(),
                 thrown.getMessage().contains("quick_check"));
         assertTrue("the rejected backup must be deleted", !target.exists());

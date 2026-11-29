@@ -34,6 +34,7 @@ public enum Table {
     AUXPROTECT_TOWNY(AP_ENTRIES, DATA, LOCATION, ACTION_ID), //
     AUXPROTECT_TRANSACTIONS(AP_ENTRIES, DATA, LOCATION, ACTION_ID, BLOB_ID), //
     AUXPROTECT_API(AP_ENTRIES, DATA, LOCATION, ACTION_ID), //
+    AUXPROTECT_LOOKUPS(AP_ENTRIES, DATA, STRING_TARGET), //
 
     // Utility tables
     AUXPROTECT_INVDIFF(BLOB_ID), AUXPROTECT_UIDS, AUXPROTECT_WORLDS, AUXPROTECT_API_ACTIONS, AUXPROTECT_VERSION, AUXPROTECT_MIGRATION_TASKS, AUXPROTECT_INVBLOB, AUXPROTECT_LASTS, AUXPROTECT_INVDIFFBLOB, AUXPROTECT_USERDATA_PENDINV, AUXPROTECT_TRANSACTIONS_BLOB, AUXPROTECT_ENUM_IDS;
@@ -73,7 +74,8 @@ public enum Table {
         if (plugin.getPlatform().getLevel() == PlatformType.Level.PROXY) {
             return switch (this) {
                 case AUXPROTECT_MAIN, AUXPROTECT_COMMANDS, AUXPROTECT_CHAT, AUXPROTECT_LONGTERM, AUXPROTECT_API,
-                     AUXPROTECT_UIDS, AUXPROTECT_API_ACTIONS, AUXPROTECT_VERSION, AUXPROTECT_MIGRATION_TASKS, AUXPROTECT_ENUM_IDS -> true;
+                     AUXPROTECT_LOOKUPS, AUXPROTECT_UIDS, AUXPROTECT_API_ACTIONS, AUXPROTECT_VERSION,
+                     AUXPROTECT_MIGRATION_TASKS, AUXPROTECT_ENUM_IDS -> true;
                 default -> false;
             };
         }
@@ -82,6 +84,11 @@ public enum Table {
 
     public boolean hasAPEntries() {
         return characteristics.contains(AP_ENTRIES);
+    }
+
+    /** Number of entries waiting in this table's queue. */
+    public int getQueueSize() {
+        return queue.size();
     }
 
     public boolean hasData() {

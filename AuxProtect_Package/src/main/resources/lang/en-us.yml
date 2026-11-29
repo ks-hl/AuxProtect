@@ -260,6 +260,7 @@ actions:
     p: leashed
     n: unleashed
   lightning: struck lightning
+  lookup: looked up
   money: money
   mount:
     p: mounted
@@ -286,6 +287,8 @@ actions:
   raidspawn: spawned raider
   recover: recovered inv of
   respawn: respawned
+  restore: restored
+  rollback: rolled back
   session:
     p: logged in
     n: logged out

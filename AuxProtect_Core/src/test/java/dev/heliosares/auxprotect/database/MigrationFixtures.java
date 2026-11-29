@@ -189,6 +189,33 @@ public final class MigrationFixtures {
     }
 
     /**
+     * A v21 database: the v19 clean schema stamped 21, with one exact duplicate of the first invdiff
+     * row on (uid, time, slot) and one row each without a slot and without a uid, all three of which
+     * step 22 has to drop.
+     */
+    public File v21DuplicateInvdiff() throws SQLException, IOException {
+        File file = buildV19(newFile("v21-duplicate-invdiff.db"), 21);
+        try (Connection connection = open(file)) {
+            execute(connection, "INSERT INTO auxprotect_invdiff (time, uid, slot, qty, blobid, damage) "
+                    + "VALUES (?, 1, 0, 64, NULL, NULL)", INVDIFF_TIME);
+            execute(connection, "INSERT INTO auxprotect_invdiff (time, uid, slot, qty, blobid, damage) "
+                    + "VALUES (?, 1, NULL, 7, NULL, NULL)", INVDIFF_TIME + 1);
+            execute(connection, "INSERT INTO auxprotect_invdiff (time, uid, slot, qty, blobid, damage) "
+                    + "VALUES (?, NULL, 1, 8, NULL, NULL)", INVDIFF_TIME + 2);
+        }
+        return file;
+    }
+
+    /** A v21 database that never had an invdiff table, as a database only used on a proxy does. */
+    public File v21WithoutInvdiff() throws SQLException, IOException {
+        File file = buildV19(newFile("v21-without-invdiff.db"), 21);
+        try (Connection connection = open(file)) {
+            execute(connection, "DROP TABLE auxprotect_invdiff");
+        }
+        return file;
+    }
+
+    /**
      * A v19 database captured after the uids table was renamed but before its rows were copied:
      * auxprotect_uids_aptemp holds the only copy and auxprotect_uids does not exist.
      */

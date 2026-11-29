@@ -1,5 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
+import dev.heliosares.auxprotect.database.migrations.TimestampDedupe;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
@@ -20,7 +21,8 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Duplicate timestamps are resolved inside their own millisecond, never by multiplying again, and
- * invdiff (one row per changed slot) is left alone.
+ * invdiff is left alone because it is not an entry table and rows written before v20 may share a
+ * millisecond; step 22 keys it by (uid, time, slot).
  *
  * <p>The probe database is built directly so its tables have no primary key on time, which is the
  * situation the dedupe exists for.
@@ -68,7 +70,7 @@ public class TestTimestampDedupe {
             }, connection -> {
                 List<Long> times = times(connection, Table.AUXPROTECT_INVDIFF);
                 assertEquals(3, times.size());
-                assertEquals("invdiff rows legitimately share a timestamp",
+                assertEquals("invdiff rows written before v20 may share a millisecond",
                         Set.of(BASE + 7), new HashSet<>(times));
                 return null;
             });
@@ -77,7 +79,7 @@ public class TestTimestampDedupe {
 
     @Test
     public void mysqlPlanDividesByTheSnowflakeFactorWithDiv() {
-        String sql = MigrationManager.dedupePlanQuery("ap_migration_row", "auxprotect_main",
+        String sql = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_main",
                 Snowflake.COUNTER_FACTOR, true);
         assertTrue(sql, sql.contains("DIV"));
         assertFalse("MySQL must not divide the timestamp with decimal division: " + sql, sql.contains(" / "));
@@ -90,7 +92,7 @@ public class TestTimestampDedupe {
 
     @Test
     public void sqlitePlanDividesByTheSnowflakeFactorWithSlash() {
-        String sql = MigrationManager.dedupePlanQuery("rowid", "auxprotect_chat",
+        String sql = TimestampDedupe.dedupePlanQuery("rowid", "auxprotect_chat",
                 Snowflake.COUNTER_FACTOR, false);
         assertFalse("DIV is not an operator on SQLite: " + sql, sql.contains("DIV"));
         // Both partition clauses, the outer WHERE, and both places inside the subquery.
@@ -102,9 +104,9 @@ public class TestTimestampDedupe {
 
     @Test
     public void bothPlansNameTheSameTableAndIdColumn() {
-        String mysql = MigrationManager.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
+        String mysql = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
                 Snowflake.COUNTER_FACTOR, true);
-        String sqlite = MigrationManager.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
+        String sqlite = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
                 Snowflake.COUNTER_FACTOR, false);
         assertTrue(mysql.contains("auxprotect_longterm"));
         assertTrue(sqlite.contains("auxprotect_longterm"));

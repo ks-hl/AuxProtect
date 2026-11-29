@@ -103,8 +103,9 @@ public class TimeUtil {
                 case 'h':
                     modifier *= 60;
                 case 'm':
-                    if (i + 1 < timeStr.length() && timeStr.charAt(i + 1) == 's') {
+                    if (c == 'm' && i + 1 < timeStr.length() && timeStr.charAt(i + 1) == 's') {
                         // "ms" is milliseconds: consume both characters and keep the modifier at 1.
+                        // The c check keeps the w/d/h fallthrough from reading their next letter as s.
                         i++;
                         break;
                     }

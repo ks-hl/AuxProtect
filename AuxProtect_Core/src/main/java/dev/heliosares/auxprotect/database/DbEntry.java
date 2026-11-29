@@ -278,10 +278,11 @@ public class DbEntry {
     }
 
     /**
-     * Returns the redaction marker appended in place of a session entry's IP.
+     * Returns the redaction marker appended in place of a session entry's IP, without a leading
+     * space: callers that need one add it themselves.
      */
     private static String sessionIpRedaction() {
-        return " " + GenericTextColor.COLOR_CHAR + "8[" + GenericTextColor.COLOR_CHAR + "7"
+        return GenericTextColor.COLOR_CHAR + "8[" + GenericTextColor.COLOR_CHAR + "7"
                 + Language.L.RESULTS__REDACTED.translate() + GenericTextColor.COLOR_CHAR + "8]";
     }
 
@@ -313,7 +314,7 @@ public class DbEntry {
                 }
             }
             if (hidesSessionIp(getAction(), sender)) {
-                message.append(sessionIpRedaction());
+                message.append(" " + sessionIpRedaction());
             } else {
                 message.append(" [").color(GenericTextColor.GRAY);
                 message.append(data, false)

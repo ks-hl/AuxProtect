@@ -57,6 +57,8 @@ public class EntryAction {
     public static final EntryAction LIGHTNING = new EntryAction("lightning", 142, Table.AUXPROTECT_MAIN);
     public static final EntryAction EXPLODE = new EntryAction("explode", 143, Table.AUXPROTECT_MAIN);
     public static final EntryAction NAMETAG = new EntryAction("nametag", 144, Table.AUXPROTECT_MAIN);
+    public static final EntryAction ROLLBACK = new EntryAction("rollback", 145, Table.AUXPROTECT_MAIN);
+    public static final EntryAction RESTORE = new EntryAction("restore", 146, Table.AUXPROTECT_MAIN);
 
     // SPAM
     // SKIPPED 256
@@ -142,6 +144,9 @@ public class EntryAction {
     public static final EntryAction SHOP_ESG = new EntryAction("shop_esg", 1502, 1503, Table.AUXPROTECT_TRANSACTIONS);
     // SHOP_DS : 1504, 1505
     public static final EntryAction SHOP_CS = new EntryAction("shop_cs", 1506, 1507, Table.AUXPROTECT_TRANSACTIONS);
+
+    // LOOKUPS
+    public static final EntryAction LOOKUP = new EntryAction("lookup", 1600, Table.AUXPROTECT_LOOKUPS);
 
     public final boolean hasDual;
     public final int id;
@@ -315,10 +320,16 @@ public class EntryAction {
     }
 
     public String getNode() {
+        if (this == LOOKUP) {
+            return APPermission.ADMIN.node;
+        }
         return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase()).node;
     }
 
     public boolean hasPermission(SenderAdapter sender) {
+        if (this == LOOKUP) {
+            return APPermission.ADMIN.hasPermission(sender);
+        }
         return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase()).hasPermission(sender);
     }
 }

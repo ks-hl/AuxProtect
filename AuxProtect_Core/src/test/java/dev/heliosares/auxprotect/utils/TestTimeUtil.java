@@ -45,6 +45,26 @@ public class TestTimeUtil {
         assertEquals(0L, TimeUtil.stringToMillis("0ms"));
     }
 
+    @Test
+    public void stringToMillis_fiveMilliseconds_returnsFive() {
+        assertEquals(5L, TimeUtil.stringToMillis("5ms"));
+    }
+
+    @Test
+    public void stringToMillis_twoHours_returnsHours() {
+        assertEquals(7_200_000L, TimeUtil.stringToMillis("2h"));
+    }
+
+    @Test
+    public void stringToMillis_oneMinute_returnsOneMinute() {
+        assertEquals(60_000L, TimeUtil.stringToMillis("1m"));
+    }
+
+    @Test(expected = NumberFormatException.class)
+    public void stringToMillis_hourFollowedByStraySecond_throws() {
+        TimeUtil.stringToMillis("2hs");
+    }
+
     @Test(expected = NumberFormatException.class)
     public void stringToMillis_unknownUnit_throws() {
         TimeUtil.stringToMillis("5x");

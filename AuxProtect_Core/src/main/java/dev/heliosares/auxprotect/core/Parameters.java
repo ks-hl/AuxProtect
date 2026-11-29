@@ -69,6 +69,12 @@ public class Parameters implements Cloneable {
     // world
     @Getter
     boolean negateWorld;
+    // session rows are hidden from targeted lookups without the session.ip node
+    @Getter
+    boolean excludeSessionRows;
+    // actions a no-action lookup hides because the sender lacks their node
+    @Getter
+    private final Set<Integer> excludedActionIds = new HashSet<>();
     // time
     @Getter
     private long after;
@@ -115,11 +121,17 @@ public class Parameters implements Cloneable {
             throws ParseException, LookupException {
         IAuxProtect plugin = AuxProtectAPI.getInstance();
         Parameters parameters = new Parameters();
+        boolean sessionIpPermitted = sender == null
+                || APPermission.LOOKUP_ACTION.dot("session").dot("ip").hasPermission(sender);
         int count = 0;
         String datastr = null;
         String targetstr = null;
+        String userstr = null;
         for (int i = 1; i < args.length; i++) {
             String line = args[i];
+            if (!sessionIpPermitted && line.regionMatches(true, 0, "target:", 0, 7)) {
+                rejectIpTarget(line.substring(7));
+            }
             if (line.startsWith("#")) {
                 Flag flag = null;
                 try {
@@ -155,7 +167,10 @@ public class Parameters implements Cloneable {
                 String param = split[1];
                 count++;
                 switch (token) {
-                    case "user" -> parameters.user(param);
+                    case "user" -> {
+                        parameters.user(param);
+                        userstr = userstr == null ? param : userstr + "," + param;
+                    }
                     case "target" -> targetstr = param;
                     case "data" -> datastr = param;
                     case "action" -> parameters.action(sender, param);
@@ -226,26 +241,48 @@ public class Parameters implements Cloneable {
             throw new ParseException(Language.L.INVALID_NOTENOUGH);
         }
 
-        parameters.target(targetstr);
-        parameters.data(datastr);
+        if (!sessionIpPermitted && targetstr != null) {
+            rejectIpTarget(targetstr);
+        }
+        // The combine flag may come after user: in the arguments, so check it after the loop.
+        if (!sessionIpPermitted && parameters.flags.contains(Flag.COMBINE_USER_TARGET) && userstr != null) {
+            rejectIpTarget(userstr);
+        }
+        parameters.excludeSessionRows = !sessionIpPermitted
+                && ((targetstr != null && !targetstr.isEmpty())
+                || (parameters.flags.contains(Flag.COMBINE_USER_TARGET) && userstr != null && !userstr.isEmpty())
+                || (datastr != null && !datastr.isEmpty()));
 
         if (parameters.actions.isEmpty() || parameters.table == null) {
-            for (EntryAction action : EntryAction.values()) {
-                if (action.getTable() == Table.AUXPROTECT_MAIN
-                        && !APPermission.LOOKUP_ACTION.dot(action.toString().toLowerCase()).hasPermission(sender)) {
+            if (sender != null) {
+                boolean permittedAny = false;
+                for (EntryAction action : EntryAction.values()) {
+                    if (action.getTable() != Table.AUXPROTECT_MAIN) continue;
+                    if (APPermission.LOOKUP_ACTION.dot(action.toString().toLowerCase()).hasPermission(sender)) {
+                        permittedAny = true;
+                    } else {
+                        parameters.excludedActionIds.add(action.id);
+                        if (action.idPos != action.id) {
+                            parameters.excludedActionIds.add(action.idPos);
+                        }
+                    }
+                }
+                if (!permittedAny) {
                     throw new ParseException(Language.L.COMMAND__LOOKUP__ACTION_NONE);
                 }
             }
             parameters.table = Table.AUXPROTECT_MAIN;
         }
+        parameters.target(targetstr);
+        parameters.data(datastr);
+        if (parameters.flags.contains(Flag.COMBINE_USER_TARGET)) {
+            parameters.uids.addAll(parameters.targets);
+            parameters.targets.addAll(parameters.uids);
+        }
         if ((!parameters.datas.isEmpty() || !parameters.targets.isEmpty()) && (parameters.actions.contains(EntryAction.SESSION.id) || parameters.actions.contains(EntryAction.SESSION.idPos))) {
             if (!APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender)) {
                 throw new ParseException(Language.L.COMMAND__LOOKUP__ACTION_NONE);
             }
-        }
-        if (parameters.flags.contains(Flag.COMBINE_USER_TARGET)) {
-            parameters.uids.addAll(parameters.targets);
-            parameters.targets.addAll(parameters.uids);
         }
         if (parameters.flags.contains(Flag.ACTIVITY) || parameters.flags.contains(Flag.PLAYTIME)) {
             if (parameters.users.size() > 1) {
@@ -291,6 +328,44 @@ public class Parameters implements Cloneable {
 
         plugin.debug("After:" + parameters.after + " Before:" + parameters.before);
         return parameters;
+    }
+
+    /**
+     * Throws when any comma-separated part of a typed target looks like an IP address.
+     */
+    private static void rejectIpTarget(String target) throws ParseException {
+        for (String part : target.split(",")) {
+            if (looksLikeIp(part)) {
+                throw new ParseException(Language.L.COMMAND__LOOKUP__ACTION_PERM,
+                        APPermission.LOOKUP_ACTION.dot("session").dot("ip").node);
+            }
+        }
+    }
+
+    /**
+     * Returns true when a typed target looks like an IP address or address pattern.
+     */
+    static boolean looksLikeIp(String target) {
+        if (target == null) {
+            return false;
+        }
+        String rest = target.startsWith("!") ? target.substring(1) : target;
+        if (rest.equals("*")) {
+            return true;
+        }
+        if (rest.matches("^[0-9.*]+$") && rest.indexOf('.') >= 0) {
+            return true;
+        }
+        if (!rest.matches("^[0-9a-fA-F:*]+$")) {
+            return false;
+        }
+        int colons = 0;
+        for (int i = 0; i < rest.length(); i++) {
+            if (rest.charAt(i) == ':') {
+                colons++;
+            }
+        }
+        return colons >= 2;
     }
 
     private static String replaceAlias(String base, String alias, String fullName) {
@@ -850,6 +925,22 @@ public class Parameters implements Cloneable {
         if (!actions.isEmpty() && table.hasActionId()) {
             stmts.add("action_id IN " + toGroup(actions));
         }
+        if (excludeSessionRows && table == Table.AUXPROTECT_MAIN) {
+            stmts.add("action_id NOT IN (" + EntryAction.SESSION.id + "," + EntryAction.SESSION.idPos + ")");
+        }
+        if (!excludedActionIds.isEmpty() && table == Table.AUXPROTECT_MAIN) {
+            StringBuilder stmt = new StringBuilder("action_id NOT IN (");
+            boolean first = true;
+            for (int id : excludedActionIds.stream().sorted().toList()) {
+                if (first) {
+                    first = false;
+                } else {
+                    stmt.append(",");
+                }
+                stmt.append(id);
+            }
+            stmts.add(stmt + ")");
+        }
         if (!ratings.isEmpty() && table == Table.AUXPROTECT_XRAY) {
             stmts.add("rating IN " + toGroup(ratings));
         }
@@ -986,6 +1077,8 @@ public class Parameters implements Cloneable {
 
         clone.negateUser = negateUser;
         clone.negateTarget = negateTarget;
+        clone.excludeSessionRows = excludeSessionRows;
+        clone.excludedActionIds.addAll(excludedActionIds);
         clone.negateData = negateData;
         clone.negateWorld = negateWorld;
 

@@ -234,6 +234,7 @@ actions:
     p: laçou
     n: deslaçou
   lightning: raio caiu
+  lookup: consultou
   money: dinheiro
   mount:
     p: montou
@@ -260,6 +261,8 @@ actions:
   raidspawn: sumonou raider
   recover: recuperou inventário de
   respawn: renasceu
+  restore: restaurou
+  rollback: reverteu
   session:
     p: entrou
     n: saiu
