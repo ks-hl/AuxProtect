@@ -10,9 +10,9 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class SpigotSenderAdapter extends SenderAdapter<CommandSender, AuxProtectSpigot> implements PositionedSender, BungeeComponentSender {
 
@@ -46,7 +46,11 @@ public class SpigotSenderAdapter extends SenderAdapter<CommandSender, AuxProtect
 
     @Override
     public void executeCommand(String command) {
-        plugin.runSync(() -> plugin.getServer().dispatchCommand(sender, command));
+        if (sender instanceof Player player) {
+            plugin.getTaskScheduler().runFor(player, () -> plugin.getServer().dispatchCommand(sender, command));
+        } else {
+            plugin.getTaskScheduler().runGlobal(() -> plugin.getServer().dispatchCommand(sender, command));
+        }
     }
 
     @Override
@@ -60,21 +64,17 @@ public class SpigotSenderAdapter extends SenderAdapter<CommandSender, AuxProtect
         if (sender instanceof Player player) {
             World world = plugin.getServer().getWorld(worldname);
             final Location target = new Location(world, x, y, z, yaw, pitch);
-            player.teleport(target);
+            plugin.getTaskScheduler().teleport(player, target);
             if (player.getGameMode() == GameMode.SPECTATOR) {
-                new BukkitRunnable() {
-                    int tries;
-
-                    @Override
-                    public void run() {
-                        if (tries++ >= 5 || (player.getWorld().equals(target.getWorld())
-                                && player.getLocation().distance(target) < 2)) {
-                            this.cancel();
-                            return;
-                        }
-                        player.teleport(target);
+                AtomicInteger tries = new AtomicInteger();
+                plugin.getTaskScheduler().runForTimer(player, handle -> {
+                    if (tries.getAndIncrement() >= 5 || (player.getWorld().equals(target.getWorld())
+                            && player.getLocation().distance(target) < 2)) {
+                        handle.cancel();
+                        return;
                     }
-                }.runTaskTimer(plugin, 2, 1);
+                    plugin.getTaskScheduler().teleport(player, target);
+                }, 2, 1);
             }
         } else {
             throw new UnsupportedOperationException();

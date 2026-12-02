@@ -10,6 +10,8 @@ import dev.heliosares.auxprotect.database.PickupEntry;
 import dev.heliosares.auxprotect.database.SingleItemEntry;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import dev.heliosares.auxprotect.spigot.scheduler.ScheduledHandle;
+import dev.heliosares.auxprotect.spigot.scheduler.TaskScheduler;
 import dev.heliosares.auxprotect.utils.ChartRenderer;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import org.bukkit.Location;
@@ -45,7 +47,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapRenderer;
 import org.bukkit.projectiles.ProjectileSource;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
 
@@ -61,6 +62,14 @@ public class EntityListener implements Listener {
         blacklistedDamageCauses.add(DamageCause.PROJECTILE);
         blacklistedDamageCauses.add(DamageCause.ENTITY_EXPLOSION);
         blacklistedDamageCauses.add(DamageCause.ENTITY_SWEEP_ATTACK);
+    }
+
+    /**
+     * Schedules the dropped-item check on the region owning the item's location after one tick.
+     */
+    static ScheduledHandle scheduleItemBreakCheck(TaskScheduler scheduler, Item item, Runnable check) {
+        Location at = item.getLocation();
+        return scheduler.runAtLater(at, check, 1);
     }
 
     protected static void itemBreak(IAuxProtect plugin, String cause, ItemStack item, Location location) {
@@ -196,15 +205,13 @@ public class EntityListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void entityDamageEvent(EntityDamageEvent e) {
         if (e.getEntity() instanceof Item item) {
-            new BukkitRunnable() {
-
-                @Override
-                public void run() {
-                    if (e.getEntity().isDead() || !e.getEntity().isValid()) {
-                        itemBreak(plugin, "#" + e.getCause(), item.getItemStack(), item.getLocation());
-                    }
+            // The check runs on the region owning the item's location because the item's own
+            // scheduler drops tasks once the item is removed.
+            scheduleItemBreakCheck(plugin.getTaskScheduler(), item, () -> {
+                if (e.getEntity().isDead() || !e.getEntity().isValid()) {
+                    itemBreak(plugin, "#" + e.getCause(), item.getItemStack(), item.getLocation());
                 }
-            }.runTaskLater(plugin, 1);
+            });
         }
         if (e.getEntity().isDead()) {
             return;

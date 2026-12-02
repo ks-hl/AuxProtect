@@ -6,6 +6,7 @@ import dev.heliosares.auxprotect.database.SingleItemEntry;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.Raider;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -44,12 +45,16 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(RaidTriggerEvent e) {
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.RAIDTRIGGER, false, e.getPlayer().getLocation(), "", "")), 3);
+        // The body reads the triggering player, so it runs on the player's thread.
+        plugin.getTaskScheduler().runForLater(e.getPlayer(), () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.RAIDTRIGGER, false, e.getPlayer().getLocation(), "", "")), 3);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(RaidSpawnWaveEvent e) {
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> e.getRaiders().forEach(raider -> plugin.add(new SpigotDbEntry("#raid", EntryAction.RAIDSPAWN, false, raider.getLocation(), AuxProtectSpigot.getLabel(raider), ""))), 1);
+        // Each raider's position is read on that raider's own thread.
+        for (Raider raider : e.getRaiders()) {
+            plugin.getTaskScheduler().runForLater(raider, () -> plugin.add(new SpigotDbEntry("#raid", EntryAction.RAIDSPAWN, false, raider.getLocation(), AuxProtectSpigot.getLabel(raider), "")), 1);
+        }
     }
 
     @EventHandler

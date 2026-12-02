@@ -3,7 +3,7 @@ package dev.heliosares.auxprotect.spigot.listeners;
 import dev.heliosares.auxprotect.database.EntryAction;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -117,7 +117,7 @@ final class CoreProtectCommandParser {
             if (!hasPermission.test(permissionOf(pending.action()))) {
                 return Optional.empty();
             }
-            memory.clearPreview(senderKey);
+            memory.clearPreview(senderKey, pending);
             ParsedRollback parsed = new ParsedRollback(pending.action(), pending.users(),
                     withoutPreviewToken(pending.params()) + " (applied preview)");
             memory.last(senderKey, parsed);
@@ -197,8 +197,9 @@ final class CoreProtectCommandParser {
      * Per-sender parser state: a pending preview and the last logged entry.
      */
     static final class Memory {
-        private final Map<String, Pending> previews = new HashMap<>();
-        private final Map<String, ParsedRollback> lastLogged = new HashMap<>();
+        // Region threads handle different players at the same time, so the maps must be concurrent.
+        private final Map<String, Pending> previews = new ConcurrentHashMap<>();
+        private final Map<String, ParsedRollback> lastLogged = new ConcurrentHashMap<>();
 
         private void preview(String senderKey, Pending pending) {
             previews.put(senderKey, pending);
@@ -208,8 +209,11 @@ final class CoreProtectCommandParser {
             return previews.get(senderKey);
         }
 
-        private void clearPreview(String senderKey) {
-            previews.remove(senderKey);
+        /**
+         * Removes the preview only when it is still the one that was read.
+         */
+        private void clearPreview(String senderKey, Pending pending) {
+            previews.remove(senderKey, pending);
         }
 
         private void last(String senderKey, ParsedRollback parsed) {

@@ -109,7 +109,7 @@ public class MoneySolver extends ChartRenderer {
         if (!(plugin instanceof AuxProtectSpigot)) {
             return;
         }
-        plugin.runSync(() -> {
+        ((AuxProtectSpigot) plugin).getTaskScheduler().runFor(player, () -> {
             try {
                 MoneySolver solver = new MoneySolver((AuxProtectSpigot) plugin, player, results, time, users);
                 player.getInventory().addItem(solver.asItem(player));

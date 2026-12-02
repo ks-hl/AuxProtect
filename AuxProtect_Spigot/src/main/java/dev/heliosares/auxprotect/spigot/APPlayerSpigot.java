@@ -144,7 +144,7 @@ public class APPlayerSpigot extends APPlayer<Player> {
      * throttled swing leaves the timestamp where it was, so a burst does not delay the next
      * logged swing.
      */
-    public boolean shouldLogSwing(boolean offHand, long now) {
+    public synchronized boolean shouldLogSwing(boolean offHand, long now) {
         long last = offHand ? lastLoggedOffSwing : lastLoggedMainSwing;
         if (last > 0 && now - last < SWING_LOG_INTERVAL_MS) {
             return false;

@@ -133,7 +133,7 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
                         TimeUtil.millisToString(System.currentTimeMillis() - inv.basetime()),
                         inv.basetime() + "e", inv.numdiff()));
 
-        plugin.runSync(() -> player.openInventory(output));
+        ((AuxProtectSpigot) plugin).getTaskScheduler().runFor(player, () -> player.openInventory(output));
     }
 
     @Override

@@ -50,6 +50,7 @@ public class TestDumpCommand {
     public void dump_configWithSecrets_redactsEverySecretValue() throws Exception {
         String config = """
                 MySQL:
+                  use: true
                   host: mysql-host-value-abc
                   user: mysql-user-value-def
                   password: mysql-password-value-ghi
@@ -73,6 +74,7 @@ public class TestDumpCommand {
     public void dump_errorLogAndUpload_redactUserHostAndConnectionUrls() throws Exception {
         String config = """
                 MySQL:
+                  use: true
                   host: db.internal.test
                   user: apuser
                   password: s3cretpw
@@ -100,6 +102,81 @@ public class TestDumpCommand {
                 }
                 assertTrue(content.contains("REDACTED"));
             }
+        }
+    }
+
+    @Test
+    public void redactSecrets_secretOnlyAsWholeWord() {
+        assertEquals("table auxprotect_spigot locked; db REDACTED down",
+                DumpCommand.redactSecrets("table auxprotect_spigot locked; db auxprotect down", List.of("auxprotect")));
+    }
+
+    @Test
+    public void redactSecrets_objectHashCodeInStackTrace_isUnchanged() {
+        assertEquals("at java.lang.Object@1b6d3586 done",
+                DumpCommand.redactSecrets("at java.lang.Object@1b6d3586 done", List.of()));
+    }
+
+    @Test
+    public void redactSecrets_nestedClassHashCode_isUnchanged() {
+        assertEquals("dev.heliosares.Foo$Bar@7a81197d",
+                DumpCommand.redactSecrets("dev.heliosares.Foo$Bar@7a81197d", List.of()));
+    }
+
+    @Test
+    public void redactSecrets_unquotedUserAtIp_isRedacted() {
+        assertEquals("connecting as REDACTED@REDACTED",
+                DumpCommand.redactSecrets("connecting as root@10.0.0.5", List.of()));
+    }
+
+    @Test
+    public void redactSecrets_emailAddress_isRedacted() {
+        assertEquals("mail REDACTED@REDACTED now",
+                DumpCommand.redactSecrets("mail admin@example.com now", List.of()));
+    }
+
+    @Test
+    public void redactSecrets_userAtLocalhost_isRedacted() {
+        assertEquals("REDACTED@REDACTED",
+                DumpCommand.redactSecrets("user@localhost", List.of()));
+    }
+
+    @Test
+    public void redactSecrets_userAtDottedHost_isRedacted() {
+        assertEquals("connecting as REDACTED@REDACTED",
+                DumpCommand.redactSecrets("connecting as apuser@db.internal.test", List.of()));
+    }
+
+    @Test
+    public void dump_shippedPlaceholdersWithMysqlDisabled_leaveDatabaseWordsAlone() throws Exception {
+        String config = """
+                MySQL:
+                  use: false
+                  host: localhost
+                  database: database
+                  username: username
+                  password: password
+                """;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            plugin.setStackLog("[SQLITE_BUSY] The database file is locked (database is locked)");
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertTrue(report.contains("database is locked"));
+            assertFalse(report.contains("REDACTED is locked"));
+        }
+    }
+
+    @Test
+    public void dump_mysqlDisabled_doesNotScrubMysqlPasswordFromLogs() throws Exception {
+        String config = """
+                MySQL:
+                  use: false
+                  password: realpass123
+                """;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            plugin.setStackLog("auth realpass123");
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertTrue("a disabled MySQL section must not be treated as configured secrets",
+                    report.contains("auth realpass123"));
         }
     }
 

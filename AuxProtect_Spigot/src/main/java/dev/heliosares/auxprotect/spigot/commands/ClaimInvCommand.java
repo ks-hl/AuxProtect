@@ -5,6 +5,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Language.L;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import dev.heliosares.auxprotect.spigot.scheduler.ScheduledHandle;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.Pane.Type;
@@ -16,6 +17,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 
 import jakarta.annotation.Nonnull;
@@ -69,16 +71,21 @@ public class ClaimInvCommand implements CommandExecutor {
                 if (uid > 0) {
                     data = plugin.getSqlManager().getUserManager().getPendingInventory(uid);
                 }
-                out:
                 if (data == null) {
                     if (other) {
-                        if (target instanceof Player play
-                                && play.getOpenInventory().getTopInventory().getHolder() instanceof Pane pane) {
-                            pane.cancel();
-                            plugin.runSync(play::closeInventory);
-                            break out;
+                        if (target instanceof Player play) {
+                            // The open menu belongs to the target, so it is read and closed on its own thread.
+                            plugin.getTaskScheduler().runFor(play, () -> {
+                                if (play.getOpenInventory().getTopInventory().getHolder() instanceof Pane pane) {
+                                    pane.cancel();
+                                    play.closeInventory();
+                                } else {
+                                    sender.sendMessage(L.COMMAND__CLAIMINV__OTHERHASNONE.translate());
+                                }
+                            });
+                        } else {
+                            sender.sendMessage(L.COMMAND__CLAIMINV__OTHERHASNONE.translate());
                         }
-                        sender.sendMessage(L.COMMAND__CLAIMINV__OTHERHASNONE.translate());
                     } else {
                         sender.sendMessage(L.COMMAND__CLAIMINV__YOUHAVENONE.translate());
                     }
@@ -91,33 +98,52 @@ public class ClaimInvCommand implements CommandExecutor {
                     }
                     sender.sendMessage(L.COMMAND__CLAIMINV__CANCELLED_OTHER.translate(target.getName(), Language.getOptionalS(target.getName())));
                 } else if (target.getPlayer() != null) {
-                    Inventory inv;
-                    Pane pane = new Pane(Type.CLAIM, target.getPlayer());
-                    pane.onClose(p -> {
-                        ArrayList<ItemStack> leftover = new ArrayList<>();
-                        for (int i = 0; i < p.getInventory().getSize(); i++) {
-                            ItemStack item = p.getInventory().getItem(i);
-                            if (item == null || item.getType() == Material.AIR)
-                                continue;
-                            HashMap<Integer, ItemStack> left = p.getPlayer().getInventory().addItem(item);
-                            p.getInventory().setItem(i, new ItemStack(Material.AIR));
-                            leftover.addAll(left.values());
-                        }
-                        for (ItemStack i : leftover) {
-                            p.getPlayer().getWorld().dropItem(p.getPlayer().getLocation(), i);
-                        }
-                    });
-                    try {
-                        inv = InvSerialization.toInventory(data, pane, L.COMMAND__CLAIMINV__HEADER.translate());
-                    } catch (Exception e1) {
-                        plugin.warning("Error serializing inventory claim");
-                        throw e1;
+                    Player targetPlayer = target.getPlayer();
+                    byte[] claimData = plugin.getSqlManager().getUserManager().takePendingInventory(uid);
+                    if (claimData == null) {
+                        // Someone else claimed the same inventory in between.
+                        sender.sendMessage(L.COMMAND__CLAIMINV__YOUHAVENONE.translate());
+                        return;
                     }
-                    pane.setInventory(inv);
-                    plugin.getSqlManager().getUserManager().setPendingInventory(uid, null);
-                    InvCommand.openSync(plugin, target.getPlayer(), inv);
-                    // Executed after clearing the pending
-                    // inventory to prevent duplication
+                    // The inventory is claimed atomically and the menu is built first, so the items are restored whenever the menu provably never opened: build failure, player gone before or while scheduling, or the open was cancelled. After the menu opened they are never restored.
+                    Pane pane = null;
+                    Inventory inv;
+                    try {
+                        pane = new Pane(Type.CLAIM, targetPlayer);
+                        pane.onClose(p -> giveToPlayer(p));
+                        inv = InvSerialization.toInventory(claimData, pane, L.COMMAND__CLAIMINV__HEADER.translate());
+                        pane.setInventory(inv);
+                        final Pane closingPane = pane;
+                        pane.onShutdown(contents -> saveOnShutdown(uid, closingPane, contents));
+                    } catch (Exception e) {
+                        if (pane != null) {
+                            pane.cancel();
+                        }
+                        restorePendingInventory(uid, claimData);
+                        sender.sendMessage(Language.translate(Language.L.ERROR));
+                        plugin.print(e);
+                        return;
+                    }
+                    final Pane menuPane = pane;
+                    ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetPlayer, () -> {
+                        // Runs on the player's own thread, so the open and the check of its result are atomic for that player.
+                        InventoryView view = targetPlayer.openInventory(inv);
+                        if (view == null || targetPlayer.getOpenInventory().getTopInventory().getHolder() != menuPane) {
+                            // Another plugin cancelled InventoryOpenEvent: the menu never opened, so the items can go back.
+                            menuPane.cancel();
+                            plugin.runAsync(() -> restorePendingInventory(uid, claimData));
+                            targetPlayer.sendMessage(Language.translate(Language.L.ERROR));
+                        }
+                    }, () -> {
+                        // The player left before the task ran: nobody can have seen the items.
+                        menuPane.cancel();
+                        plugin.runAsync(() -> restorePendingInventory(uid, claimData));
+                    });
+                    if (handle == null) {
+                        // The player left before the menu was scheduled: nobody can have seen the items.
+                        menuPane.cancel();
+                        restorePendingInventory(uid, claimData);
+                    }
                 }
             } catch (Exception e) {
                 sender.sendMessage(Language.translate(Language.L.ERROR));
@@ -125,5 +151,53 @@ public class ClaimInvCommand implements CommandExecutor {
             }
         });
         return true;
+    }
+
+    private static void giveToPlayer(Pane p) {
+        ArrayList<ItemStack> leftover = new ArrayList<>();
+        for (int i = 0; i < p.getInventory().getSize(); i++) {
+            ItemStack item = p.getInventory().getItem(i);
+            if (item == null || item.getType() == Material.AIR)
+                continue;
+            HashMap<Integer, ItemStack> left = p.getPlayer().getInventory().addItem(item);
+            p.getInventory().setItem(i, new ItemStack(Material.AIR));
+            leftover.addAll(left.values());
+        }
+        for (ItemStack i : leftover) {
+            p.getPlayer().getWorld().dropItem(p.getPlayer().getLocation(), i);
+        }
+    }
+
+    private void saveOnShutdown(int uid, Pane pane, ItemStack[] contents) {
+        boolean empty = true;
+        for (ItemStack item : contents) {
+            if (item != null && item.getType() != Material.AIR) {
+                empty = false;
+                break;
+            }
+        }
+        if (empty) {
+            return;
+        }
+        String name = pane.getPlayer() == null ? "?" : pane.getPlayer().getName();
+        try {
+            if (plugin.getSqlManager() != null && plugin.getSqlManager().getUserManager().getPendingInventory(uid) == null) {
+                plugin.getSqlManager().getUserManager().setPendingInventory(uid, InvSerialization.toByteArray(contents));
+                plugin.info("Saved the open claim menu of " + name + " for /claiminv after restart");
+                return;
+            }
+        } catch (Exception e) {
+            plugin.print(e);
+        }
+        plugin.warning("Could not save the open claim menu of " + name + "; giving the items to the player");
+        giveToPlayer(pane);
+    }
+
+    private void restorePendingInventory(int uid, byte[] claimData) {
+        try {
+            plugin.getSqlManager().getUserManager().setPendingInventory(uid, claimData);
+        } catch (Exception e) {
+            plugin.print(e);
+        }
     }
 }

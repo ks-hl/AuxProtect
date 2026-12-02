@@ -22,6 +22,14 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <forceCreation>true</forceCreation>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.8.1</version>
                 <configuration>
@@ -117,6 +125,12 @@
         <dependency>
             <groupId>dev.heliosares</groupId>
             <artifactId>AuxProtect_Spigot</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>dev.heliosares</groupId>
+            <artifactId>AuxProtect_Folia</artifactId>
             <version>${revision}</version>
         </dependency>
 

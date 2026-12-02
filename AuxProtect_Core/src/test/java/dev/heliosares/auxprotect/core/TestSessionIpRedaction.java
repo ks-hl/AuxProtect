@@ -179,8 +179,9 @@ public class TestSessionIpRedaction {
     public void parse_combineSessionUserWithoutIpNode_throwsActionNone() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
-            assertThrows(ParseException.class, () -> Parameters.parse(sender(mainActionNodes()),
+            ParseException e = assertThrows(ParseException.class, () -> Parameters.parse(sender(mainActionNodes()),
                     new String[]{"ap", "a:session", "user:Heliosares", "#combine-user-target"}));
+            assertEquals(Language.L.COMMAND__LOOKUP__ACTION_NONE, e.getLang());
             Parameters withNode = Parameters.parse(sender(mainActionNodesWithIp()),
                     new String[]{"ap", "a:session", "user:Heliosares", "#combine-user-target"});
             assertFalse(withNode.isExcludeSessionRows());
@@ -313,6 +314,22 @@ public class TestSessionIpRedaction {
     }
 
     @Test
+    public void parse_playtimeFlagWithoutSessionNode_clearsActionExclusions() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            registerValue(plugin, "Heliosares");
+            Set<String> permissions = mainActionNodes();
+            permissions.remove("auxprotect.lookup.action." + EntryAction.SESSION.toString().toLowerCase());
+            permissions.add(APPermission.LOOKUP_PLAYTIME.node);
+            SenderAdapter<?, ?> sender = sender(permissions);
+            Parameters parameters = Parameters.parse(sender, new String[]{"ap", "user:Heliosares", "#playtime"});
+            String sql = parameters.toSQL(plugin)[0];
+            assertFalse("#playtime replaces the actions, so the exclusions must go: " + sql, sql.contains("NOT IN"));
+            String plain = Parameters.parse(sender, new String[]{"ap", "user:Heliosares"}).toSQL(plugin)[0];
+            assertTrue("without the flag the session exclusion still applies: " + plain, plain.contains("NOT IN"));
+        }
+    }
+
+    @Test
     public void parse_noActionWithEveryNode_filtersNothing() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
@@ -327,8 +344,9 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
             SenderAdapter<?, ?> sender = sender(Set.of("auxprotect.lookup"));
-            assertThrows(ParseException.class,
+            ParseException e = assertThrows(ParseException.class,
                     () -> Parameters.parse(sender, new String[]{"ap", "lookup", "user:Heliosares"}));
+            assertEquals(Language.L.COMMAND__LOOKUP__ACTION_NONE, e.getLang());
         }
     }
 

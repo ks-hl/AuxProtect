@@ -4,11 +4,11 @@ import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.spigot.Metrics;
 
-import java.util.HashMap;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Telemetry {
-    private static final HashMap<String, Boolean> hooks = new HashMap<>();
+    private static final ConcurrentHashMap<String, Boolean> hooks = new ConcurrentHashMap<>();
 
     public static void init(AuxProtectSpigot plugin, int pluginId) {
         Metrics metrics = new Metrics(plugin, pluginId);

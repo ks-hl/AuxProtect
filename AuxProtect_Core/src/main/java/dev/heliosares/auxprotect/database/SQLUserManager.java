@@ -5,6 +5,7 @@ import dev.heliosares.auxprotect.utils.BidiMapCache;
 import dev.kshl.kshlib.exceptions.BusyException;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class SQLUserManager {
     private final IAuxProtect plugin;
@@ -213,6 +215,33 @@ public class SQLUserManager {
                 }
             }
         }, 30000L);
+    }
+
+    /**
+     * Reads and deletes the player's pending inventory in one transaction, so only one caller can claim it; returns null when there is none.
+     */
+    public byte[] takePendingInventory(int uid) throws SQLException, BusyException {
+        if (uid <= 0) {
+            return null;
+        }
+        AtomicReference<byte[]> result = new AtomicReference<>();
+        sql.executeTransaction(connection -> {
+            byte[] blob;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT pending FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?")) {
+                statement.setInt(1, uid);
+                try (ResultSet rs = statement.executeQuery()) {
+                    if (!rs.next()) return;
+                    blob = sql.getBlob(rs, "pending");
+                }
+            }
+            int rows = sql.executeReturnRows(connection,
+                    "DELETE FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", uid);
+            if (rows == 1) {
+                result.set(blob);
+            }
+        }, 30000L);
+        return result.get();
     }
 
     protected void cleanup() {

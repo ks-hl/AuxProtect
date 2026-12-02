@@ -34,6 +34,8 @@ import dev.heliosares.auxprotect.spigot.listeners.PlayerListener;
 import dev.heliosares.auxprotect.spigot.listeners.ProjectileListener;
 import dev.heliosares.auxprotect.spigot.listeners.ShopGUIPlusListener;
 import dev.heliosares.auxprotect.spigot.listeners.WorldListener;
+import dev.heliosares.auxprotect.spigot.scheduler.TaskScheduler;
+import dev.heliosares.auxprotect.spigot.scheduler.TaskSchedulers;
 import dev.heliosares.auxprotect.towny.TownyListener;
 import dev.heliosares.auxprotect.towny.TownyManager;
 import dev.heliosares.auxprotect.utils.MinecraftVersion;
@@ -49,6 +51,7 @@ import lombok.Setter;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -63,7 +66,6 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -79,6 +81,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -94,7 +98,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     private final APConfig config = new APConfig();
     private final Set<String> hooks = new HashSet<>();
     private final HashMap<UUID, APPlayerSpigot> apPlayers = new HashMap<>();
-    final Set<Integer> stackHashHistory = new HashSet<>();
+    final Set<Integer> stackHashHistory = ConcurrentHashMap.newKeySet();
     public String update;
     private DatabaseRunnable dbRunnable;
     long lastCheckedForUpdate;
@@ -108,6 +112,8 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     @Setter
     @Getter
     private boolean defaultChatLogging = true;
+    @Getter
+    private TaskScheduler taskScheduler;
 
     public static String getLabel(Object o) {
         if (o == null) {
@@ -140,7 +146,11 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
     @Override
     public void onEnable() {
+        taskScheduler = TaskSchedulers.create(this);
         AuxProtectAPI.setInstance(instance = this);
+        if (taskScheduler.isFolia()) {
+            info("Using Folia schedulers");
+        }
         getServer().getServicesManager().register(IAuxProtect.class, this, this, ServicePriority.Normal);
         this.saveDefaultConfig();
         super.reloadConfig();
@@ -208,10 +218,10 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             throw new RuntimeException(e);
         }
 
-        getServer().getScheduler().runTaskAsynchronously(this, this::initDatabase);
+        taskScheduler.runAsync(this::initDatabase);
 
         dbRunnable = new SpigotDatabaseRunnable(this, sqlManager);
-        getServer().getScheduler().runTaskTimerAsynchronously(this, dbRunnable, 60, 5);
+        taskScheduler.runAsyncTimer(dbRunnable, 60, 5);
 
         getServer().getPluginManager().registerEvents(new ProjectileListener(this), this);
         getServer().getPluginManager().registerEvents(new EntityListener(this), this);
@@ -261,36 +271,11 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         Objects.requireNonNull(this.getCommand("auxprotect")).setExecutor((apcommand = createAPSCommand()));
         Objects.requireNonNull(this.getCommand("auxprotect")).setTabCompleter(apcommand);
 
-        new BukkitRunnable() {
-
-            @Override
-            public void run() {
-                checkcommand("auxprotect");
-                checkcommand(getCommandAlias());
-                checkcommand("claiminv");
-            }
-
-            private void checkcommand(String commandlbl) {
-                PluginCommand command = getCommand(commandlbl);
-                if (command == null || !command.getPlugin().equals(AuxProtectSpigot.this)) {
-                    String output = "Command '" + commandlbl + "' taken by ";
-                    if (command == null) {
-                        output += "an unknown plugin.";
-                    } else {
-                        output += command.getPlugin().getName() + ".";
-                    }
-                    warning(output);
-                    if (config.isOverrideCommands()) {
-                        warning("Attempting to re-register tab completer.");
-                        Objects.requireNonNull(getCommand("auxprotect")).setTabCompleter(apcommand);
-                        Objects.requireNonNull(getCommand(getCommandAlias())).setTabCompleter(apcommand);
-                    } else {
-                        warning("If this is causing issues, try enabling 'OverrideCommands' in the config.");
-                    }
-
-                }
-            }
-        }.runTaskLater(this, 60);
+        taskScheduler.runGlobalLater(() -> {
+            checkcommand("auxprotect");
+            checkcommand(getCommandAlias());
+            checkcommand("claiminv");
+        }, 60);
 
         if (!isPrivate()) {
             EntryAction.ALERT.setEnabled(false);
@@ -303,45 +288,36 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         // immediate periodic logs
         for (Player player : Bukkit.getOnlinePlayers()) {
             this.getAPPlayer(player).logHotbarSlot();
+            if (taskScheduler.isFolia()) {
+                startPlayerTasks(player);
+            }
         }
 
-        new BukkitRunnable() {
-
-            private final ReentrantLock lock = new ReentrantLock();
-
-            @Override
-            public void run() {
+        if (taskScheduler.isFolia()) {
+            // The per-player timers start on each player's own scheduler in startPlayerTasks.
+            taskScheduler.runAsyncTimer(this::logMigrationStatus, 40, 20);
+        } else {
+            ReentrantLock playerTickLock = new ReentrantLock();
+            taskScheduler.runAsyncTimer(() -> {
                 if (!isEnabled() || sqlManager == null || !sqlManager.isConnected()) {
                     return;
                 }
-                if (!lock.tryLock()) return;
+                if (!playerTickLock.tryLock()) return;
                 try {
                     for (Player player : getServer().getOnlinePlayers()) {
-                        try {
-                            periodicPlayerTick(getAPPlayer(player));
-                        } catch (Throwable t) {
-                            warning("An error occurred processing player tick for " + player.getName());
-                            print(t);
-                        }
+                        tickPlayer(player);
                     }
                 } finally {
-                    lock.unlock();
+                    playerTickLock.unlock();
                 }
-            }
-        }.runTaskTimerAsynchronously(this, 40, 4);
-        new BukkitRunnable() {
-
-            private boolean running;
-
-            @Override
-            public void run() {
+            }, 40, 4);
+            AtomicBoolean running = new AtomicBoolean();
+            taskScheduler.runAsyncTimer(() -> {
                 if (!isEnabled() || sqlManager == null) return;
+                logMigrationStatus();
 
-                String migrationStatus = sqlManager.getMigrationStatus();
-                if (migrationStatus != null) info(migrationStatus);
-
-                if (running || !sqlManager.isConnected()) return;
-                running = true;
+                if (running.get() || !sqlManager.isConnected()) return;
+                running.set(true);
                 try {
                     List<APPlayerSpigot> players;
                     // Make a new list to not tie up other calls to apPlayers
@@ -352,55 +328,117 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
                         if (!apPlayer.getPlayer().isOnline()) {
                             continue;
                         }
-                        if (config.getInventoryDiffInterval() > 0) {
-                            if (System.currentTimeMillis() - apPlayer.lastLoggedInventoryDiff >= config.getInventoryDiffInterval()) {
-                                apPlayer.tickDiffInventory();
-                            }
-                        }
+                        tickDiffInventory(apPlayer);
                     }
                 } finally {
-                    running = false;
+                    running.set(false);
                 }
-            }
-        }.runTaskTimerAsynchronously(this, 40, 20);
+            }, 40, 20);
+        }
 
-        new BukkitRunnable() {
+        // Towny balances are polled once for the server, not per player; on Paper this was already off the main thread.
+        taskScheduler.runAsyncTimer(() -> {
+            if (!isEnabled() || sqlManager == null || !sqlManager.isConnected()) return;
+            TownyManager towny = getTownyManager();
+            if (towny != null) towny.run();
+        }, 40, 4);
 
-            @Override
-            public void run() {
-                if (config.shouldCheckForUpdates() && System.currentTimeMillis() - lastCheckedForUpdate > 1000 * 60 * 60) {
-                    lastCheckedForUpdate = System.currentTimeMillis();
-                    debug("Checking for updates...", 1);
-                    String newVersion;
-                    try {
-                        newVersion = UpdateChecker.getVersion(99147);
-                    } catch (IOException e) {
-                        print(e);
-                        return;
-                    }
-                    debug("New Version: " + newVersion + " Current Version: " + AuxProtectSpigot.this.getDescription().getVersion(), 1);
-                    if (newVersion != null) {
-                        int compare = UpdateChecker.compareVersions(AuxProtectSpigot.this.getDescription().getVersion(), newVersion);
-                        if (compare <= 0) {
-                            update = null;
-                        } else {
-                            boolean newUpdate = update == null;
-                            update = newVersion;
-                            if (newUpdate) {
-                                for (Player player : Bukkit.getOnlinePlayers()) {
-                                    if (APPermission.ADMIN.hasPermission(new SpigotSenderAdapter(AuxProtectSpigot.this, player))) {
-                                        AuxProtectSpigot.this.tellAboutUpdate(player);
-                                    }
-                                }
-                                AuxProtectSpigot.this.tellAboutUpdate(Bukkit.getConsoleSender());
-                            }
-                        }
-                    }
-                }
-            }
-        }.runTaskTimerAsynchronously(this, 20, 10 * 20);
+        taskScheduler.runAsyncTimer(this::checkForUpdates, 20, 10 * 20);
 
         dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, true, "AuxProtect", ""));
+    }
+
+    /**
+     * Starts the periodic per-player timers on the player's own scheduler; Folia only.
+     */
+    public void startPlayerTasks(Player player) {
+        taskScheduler.runForTimer(player, () -> {
+            if (!isEnabled() || sqlManager == null || !sqlManager.isConnected()) return;
+            tickPlayer(player);
+        }, 40, 4);
+        taskScheduler.runForTimer(player, () -> {
+            if (!isEnabled() || sqlManager == null || !sqlManager.isConnected()) return;
+            APPlayerSpigot apPlayer = getAPPlayer(player);
+            if (!apPlayer.getPlayer().isOnline()) return;
+            tickDiffInventory(apPlayer);
+        }, 40, 20);
+    }
+
+    private void tickPlayer(Player player) {
+        if (!player.isOnline()) return;
+        try {
+            periodicPlayerTick(getAPPlayer(player));
+        } catch (Throwable t) {
+            warning("An error occurred processing player tick for " + player.getName());
+            print(t);
+        }
+    }
+
+    private void tickDiffInventory(APPlayerSpigot apPlayer) {
+        if (config.getInventoryDiffInterval() > 0) {
+            if (System.currentTimeMillis() - apPlayer.lastLoggedInventoryDiff >= config.getInventoryDiffInterval()) {
+                apPlayer.tickDiffInventory();
+            }
+        }
+    }
+
+    private void logMigrationStatus() {
+        if (sqlManager == null) return;
+        String migrationStatus = sqlManager.getMigrationStatus();
+        if (migrationStatus != null) info(migrationStatus);
+    }
+
+    private void checkForUpdates() {
+        if (config.shouldCheckForUpdates() && System.currentTimeMillis() - lastCheckedForUpdate > 1000 * 60 * 60) {
+            lastCheckedForUpdate = System.currentTimeMillis();
+            debug("Checking for updates...", 1);
+            String newVersion;
+            try {
+                newVersion = UpdateChecker.getVersion(99147);
+            } catch (IOException e) {
+                print(e);
+                return;
+            }
+            debug("New Version: " + newVersion + " Current Version: " + AuxProtectSpigot.this.getDescription().getVersion(), 1);
+            if (newVersion != null) {
+                int compare = UpdateChecker.compareVersions(AuxProtectSpigot.this.getDescription().getVersion(), newVersion);
+                if (compare <= 0) {
+                    update = null;
+                } else {
+                    boolean newUpdate = update == null;
+                    update = newVersion;
+                    if (newUpdate) {
+                        for (Player player : Bukkit.getOnlinePlayers()) {
+                            if (APPermission.ADMIN.hasPermission(new SpigotSenderAdapter(AuxProtectSpigot.this, player))) {
+                                AuxProtectSpigot.this.tellAboutUpdate(player);
+                            }
+                        }
+                        AuxProtectSpigot.this.tellAboutUpdate(Bukkit.getConsoleSender());
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkcommand(String commandlbl) {
+        PluginCommand command = getCommand(commandlbl);
+        if (command == null || !command.getPlugin().equals(AuxProtectSpigot.this)) {
+            String output = "Command '" + commandlbl + "' taken by ";
+            if (command == null) {
+                output += "an unknown plugin.";
+            } else {
+                output += command.getPlugin().getName() + ".";
+            }
+            warning(output);
+            if (config.isOverrideCommands()) {
+                warning("Attempting to re-register tab completer.");
+                Objects.requireNonNull(getCommand("auxprotect")).setTabCompleter(apcommand);
+                Objects.requireNonNull(getCommand(getCommandAlias())).setTabCompleter(apcommand);
+            } else {
+                warning("If this is causing issues, try enabling 'OverrideCommands' in the config.");
+            }
+
+        }
     }
 
     protected SpigotSQLManager newSQLManager(String hostAndPort, String database, String tablePrefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, IOException {
@@ -421,7 +459,15 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
         if (config.getMoneyInterval() > 0) {
             if (System.currentTimeMillis() - apPlayer.lastLoggedMoney >= config.getMoneyInterval()) {
-                PlayerListener.logMoney(AuxProtectSpigot.this, apPlayer.getPlayer(), "periodic");
+                if (taskScheduler.isFolia() && getEconomy() != null) {
+                    // On Folia this tick runs on the player's region thread and an economy plugin's balance lookup may block, so it runs async.
+                    apPlayer.lastLoggedMoney = System.currentTimeMillis();
+                    Player player = apPlayer.getPlayer();
+                    Location at = player.getLocation();
+                    taskScheduler.runAsync(() -> PlayerListener.logMoney(AuxProtectSpigot.this, player, "periodic", at));
+                } else {
+                    PlayerListener.logMoney(AuxProtectSpigot.this, apPlayer.getPlayer(), "periodic");
+                }
             }
         }
 
@@ -431,10 +477,6 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             } else if (config.doLogIncrementalPosition()) {
                 apPlayer.tickDiffPos();
             }
-        }
-
-        if (getTownyManager() != null) {
-            getTownyManager().run();
         }
 
         if (System.currentTimeMillis() - apPlayer.lastCheckedMovement >= 1000) {
@@ -467,7 +509,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             delay = (1000 * 60 * 60 - (System.currentTimeMillis() - lastloaded)) / 50;
         }
 
-        getServer().getScheduler().runTaskLater(AuxProtectSpigot.this, () -> Telemetry.init(AuxProtectSpigot.this, 14232), delay);
+        taskScheduler.runGlobalLater(() -> Telemetry.init(AuxProtectSpigot.this, 14232), delay);
 
     }
 
@@ -537,6 +579,9 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
     @Override
     public void onDisable() {
+        // The claim-menu save in Pane.shutdown() writes on this thread, which KshLib refuses until shutdown is marked.
+        if (sqlManager != null) sqlManager.markAsShuttingDown();
+        Pane.shutdown();
         isShuttingDown = true;
         if (dbRunnable != null) {
             dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, false, "AuxProtect", ""));
@@ -556,7 +601,9 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             sqlManager.close();
             sqlManager = null;
         }
-        Pane.shutdown();
+        if (taskScheduler != null) {
+            taskScheduler.cancelAll();
+        }
         info("Done disabling.");
         getServer().getServicesManager().unregisterAll(this);
         AuxProtectAPI.clearInstance(this);
@@ -682,12 +729,12 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
     @Override
     public void runAsync(Runnable run) {
-        getServer().getScheduler().runTaskAsynchronously(this, run);
+        taskScheduler.runAsync(run);
     }
 
     @Override
     public void runSync(Runnable run) {
-        getServer().getScheduler().runTask(this, run);
+        taskScheduler.runGlobal(run);
     }
 
     public int queueSize() {

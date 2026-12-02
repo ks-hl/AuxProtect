@@ -25,6 +25,7 @@ import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.PlatformException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import dev.heliosares.auxprotect.spigot.scheduler.ScheduledHandle;
 import dev.heliosares.auxprotect.utils.Experience;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.InvSerialization.PlayerInventoryRecord;
@@ -32,6 +33,7 @@ import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.Pane.Type;
 import dev.heliosares.auxprotect.utils.TimeUtil;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
@@ -55,7 +57,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
     }
 
     public static void openSync(IAuxProtect plugin, Player player, Inventory inventory) {
-        plugin.runSync(() -> player.openInventory(inventory));
+        ((AuxProtectSpigot) plugin).getTaskScheduler().runFor(player, () -> player.openInventory(inventory));
     }
 
     public static Inventory makeInventory(IAuxProtect plugin_, Player player, OfflinePlayer target,
@@ -86,7 +88,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                         }
                         if (closed.get()) return;
                         closed.set(true);
-                        plugin.runSync(player::closeInventory);
+                        plugin.getTaskScheduler().runFor(player, player::closeInventory);
                         player.sendMessage(L.COMMAND__LOOKUP__LOOKING.translate());
                         try {
                             update(plugin, player, when);
@@ -98,24 +100,29 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                             player.sendMessage(L.ERROR.translate());
                             return;
                         }
-                        plugin.runSync(() -> {
-                            PlayerInventoryRecord inv_;
-                            inv_ = InvDiffManager.listToPlayerInv(Arrays.asList(mainInv.getContents()), inv.exp());
-
-                            targetO.getInventory().setStorageContents(inv_.storage());
-                            targetO.getInventory().setArmorContents(inv_.armor());
-                            targetO.getInventory().setExtraContents(inv_.extra());
-                            try {
-                                Experience.setExp(targetO, inv_.exp());
-                            } catch (Exception e) {
-                                player.sendMessage(L.INV_RECOVER_MENU__XP_ERROR.translate());
-                            }
+                        plugin.getTaskScheduler().runFor(player, () -> {
+                            PlayerInventoryRecord inv_ = InvDiffManager.listToPlayerInv(Arrays.asList(mainInv.getContents()), inv.exp());
                             player.closeInventory();
-                            plugin.broadcast(L.COMMAND__INV__FORCE_RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
-                            player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
-                            targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
-                            targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
-                            plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false, player.getLocation(), AuxProtectSpigot.getLabel(target), "force"));
+                            Location staffLocation = player.getLocation();
+                            ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetO, () -> {
+                                targetO.getInventory().setStorageContents(inv_.storage());
+                                targetO.getInventory().setArmorContents(inv_.armor());
+                                targetO.getInventory().setExtraContents(inv_.extra());
+                                try {
+                                    Experience.setExp(targetO, inv_.exp());
+                                } catch (Exception e) {
+                                    player.sendMessage(L.INV_RECOVER_MENU__XP_ERROR.translate());
+                                }
+                                targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
+                                targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                                // Nothing announces success before the target's inventory was written.
+                                plugin.broadcast(L.COMMAND__INV__FORCE_RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
+                                player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
+                                plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false, staffLocation, AuxProtectSpigot.getLabel(target), "force"));
+                            });
+                            if (handle == null) {
+                                player.sendMessage(L.PLAYERNOTFOUND.translate());
+                            }
                         });
 
                     }), L.INV_RECOVER_MENU__BUTTON__FORCE__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__FORCE__HOVER.translateList());
@@ -126,7 +133,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                 pane.addButton(50, Material.GREEN_STAINED_GLASS_PANE, () -> plugin.runAsync(() -> {
                     if (closed.get()) return;
                     closed.set(true);
-                    plugin.runSync(player::closeInventory);
+                    plugin.getTaskScheduler().runFor(player, player::closeInventory);
                     ItemStack[] output = new ItemStack[45];
                     for (int i = 0; i < output.length; i++) {
                         output[i] = mainInv.getItem(i);
@@ -153,22 +160,24 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                     plugin.broadcast(L.COMMAND__INV__RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
                     player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
                     if (targetO != null) {
-                        targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
-                        targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM.translate());
-                        GenericBuilder message = new GenericBuilder(plugin);
-                        message.newLine();
-                        message.append("         ");
-                        message.append("[" + L.COMMAND__CLAIMINV__CLAIM_BUTTON__LABEL.translate() + "]")
-                                .color(GenericTextColor.GREEN)
-                                .event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
-                                .hover(L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
-                        message.newLine();
-                        message.send(new SpigotSenderAdapter(plugin, targetO));
-                        targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                        plugin.getTaskScheduler().runFor(targetO, () -> {
+                            targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
+                            targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM.translate());
+                            GenericBuilder message = new GenericBuilder(plugin);
+                            message.newLine();
+                            message.append("         ");
+                            message.append("[" + L.COMMAND__CLAIMINV__CLAIM_BUTTON__LABEL.translate() + "]")
+                                    .color(GenericTextColor.GREEN)
+                                    .event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
+                                    .hover(L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
+                            message.newLine();
+                            message.send(new SpigotSenderAdapter(plugin, targetO));
+                            targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                        });
                     }
 
-                    plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false,
-                            player.getLocation(), AuxProtectSpigot.getLabel(target), "regular"));
+                    plugin.getTaskScheduler().runFor(player, () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false,
+                            player.getLocation(), AuxProtectSpigot.getLabel(target), "regular")));
                 }), L.INV_RECOVER_MENU__BUTTON__RECOVER__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__RECOVER__HOVER.translateList());
             }
             int space = 53;
@@ -200,7 +209,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                 i1++;
             }
 
-            enderpane.onClose((p) -> plugin.getServer().getScheduler().runTaskLater(plugin, () -> player.openInventory(mainInv), 1));
+            enderpane.onClose((p) -> plugin.getTaskScheduler().runForLater(player, () -> player.openInventory(mainInv), 1));
             return mainInv;
         }
         return null;

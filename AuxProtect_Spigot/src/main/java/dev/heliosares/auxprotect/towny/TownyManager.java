@@ -22,12 +22,14 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class TownyManager implements Runnable {
     private final AuxProtectSpigot plugin;
     private final SQLManager sql;
     private final BidiMapCache<Integer, String> names = new BidiMapCache<>(300000L, 300000L, true);
     private final Map<UUID, Double> lastBalances = new HashMap<>();
+    private final AtomicBoolean polling = new AtomicBoolean();
     private long lastTownBankUpdate;
     private long lastNationBankUpdate;
 
@@ -125,7 +127,7 @@ public class TownyManager implements Runnable {
             names.put(uid, name);
         };
         if (async) {
-            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, run);
+            plugin.getTaskScheduler().runAsync(run);
         } else {
             run.run();
         }
@@ -137,60 +139,66 @@ public class TownyManager implements Runnable {
 
     @Override
     public void run() {
-        if (!TownyEconomyHandler.isActive()) return;
+        // A poll that is still running would only queue behind this one, so the next tick returns at once.
+        if (!polling.compareAndSet(false, true)) return;
+        try {
+            if (!TownyEconomyHandler.isActive()) return;
 
-        if (lastTownBankUpdate == 0) {
-            lastTownBankUpdate = 1;
-            try {
-                for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.TOWNBALANCE, 0))) {
-                    TownyEntry townyEntry = (TownyEntry) dbEntry;
-                    UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
-                    double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
-                    lastBalances.put(uuid, bal);
-                }
-            } catch (LookupException | ParseException | SQLException | BusyException e) {
-                plugin.print(e);
-            }
-        }
-
-        if (lastNationBankUpdate == 0) {
-            lastNationBankUpdate = 1;
-            try {
-                for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.NATIONBALANCE, 0))) {
-                    TownyEntry townyEntry = (TownyEntry) dbEntry;
-                    UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
-                    double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
-                    lastBalances.put(uuid, bal);
-                }
-            } catch (LookupException | ParseException | SQLException | BusyException e) {
-                plugin.print(e);
-            }
-        }
-
-        if (EntryAction.TOWNBANK.isEnabled() && plugin.getAPConfig().getTownBankInterval() > 0) {
-            if (System.currentTimeMillis() - lastTownBankUpdate >= plugin.getAPConfig().getTownBankInterval()) {
-                lastTownBankUpdate = System.currentTimeMillis();
-                for (Town town : TownyUniverse.getInstance().getTowns()) {
-                    Double lastBalance = lastBalances.get(town.getUUID());
-                    double balance = town.getAccount().getHoldingBalance();
-                    if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) continue;
-                    lastBalances.put(town.getUUID(), balance);
-                    plugin.add(new SpigotDbEntry(getLabel(town), EntryAction.TOWNBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
+            if (lastTownBankUpdate == 0) {
+                lastTownBankUpdate = 1;
+                try {
+                    for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.TOWNBALANCE, 0))) {
+                        TownyEntry townyEntry = (TownyEntry) dbEntry;
+                        UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
+                        double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
+                        lastBalances.put(uuid, bal);
+                    }
+                } catch (LookupException | ParseException | SQLException | BusyException e) {
+                    plugin.print(e);
                 }
             }
-        }
 
-        if (EntryAction.NATIONBANK.isEnabled() && plugin.getAPConfig().getNationBankInterval() > 0) {
-            if (System.currentTimeMillis() - lastNationBankUpdate >= plugin.getAPConfig().getNationBankInterval()) {
-                lastNationBankUpdate = System.currentTimeMillis();
-                for (Nation nation : TownyUniverse.getInstance().getNations()) {
-                    Double lastBalance = lastBalances.get(nation.getUUID());
-                    double balance = nation.getAccount().getHoldingBalance();
-                    if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) return;
-                    lastBalances.put(nation.getUUID(), balance);
-                    plugin.add(new SpigotDbEntry(getLabel(nation), EntryAction.NATIONBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
+            if (lastNationBankUpdate == 0) {
+                lastNationBankUpdate = 1;
+                try {
+                    for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.NATIONBALANCE, 0))) {
+                        TownyEntry townyEntry = (TownyEntry) dbEntry;
+                        UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
+                        double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
+                        lastBalances.put(uuid, bal);
+                    }
+                } catch (LookupException | ParseException | SQLException | BusyException e) {
+                    plugin.print(e);
                 }
             }
+
+            if (EntryAction.TOWNBANK.isEnabled() && plugin.getAPConfig().getTownBankInterval() > 0) {
+                if (System.currentTimeMillis() - lastTownBankUpdate >= plugin.getAPConfig().getTownBankInterval()) {
+                    lastTownBankUpdate = System.currentTimeMillis();
+                    for (Town town : TownyUniverse.getInstance().getTowns()) {
+                        Double lastBalance = lastBalances.get(town.getUUID());
+                        double balance = town.getAccount().getHoldingBalance();
+                        if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) continue;
+                        lastBalances.put(town.getUUID(), balance);
+                        plugin.add(new SpigotDbEntry(getLabel(town), EntryAction.TOWNBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
+                    }
+                }
+            }
+
+            if (EntryAction.NATIONBANK.isEnabled() && plugin.getAPConfig().getNationBankInterval() > 0) {
+                if (System.currentTimeMillis() - lastNationBankUpdate >= plugin.getAPConfig().getNationBankInterval()) {
+                    lastNationBankUpdate = System.currentTimeMillis();
+                    for (Nation nation : TownyUniverse.getInstance().getNations()) {
+                        Double lastBalance = lastBalances.get(nation.getUUID());
+                        double balance = nation.getAccount().getHoldingBalance();
+                        if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) continue;
+                        lastBalances.put(nation.getUUID(), balance);
+                        plugin.add(new SpigotDbEntry(getLabel(nation), EntryAction.NATIONBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
+                    }
+                }
+            }
+        } finally {
+            polling.set(false);
         }
     }
 }

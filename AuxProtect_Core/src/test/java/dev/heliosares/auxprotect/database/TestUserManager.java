@@ -11,9 +11,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -34,6 +36,23 @@ public class TestUserManager {
                 assertEquals(1, rows(connection, EntryAction.IP.id));
                 assertEquals(1, rows(connection, EntryAction.USERNAME.id));
             }
+        }
+    }
+
+    @Test
+    public void takePendingInventory_returnsTheBlobOnceThenNull() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "pending.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            UUID uuid = UUID.randomUUID();
+            users.updateUsernameAndIP(uuid, "Heliosares", IP);
+            plugin.drain();
+            int uid = users.getUID("$" + uuid, false);
+            users.setPendingInventory(uid, new byte[]{1, 2, 3});
+            assertArrayEquals(new byte[]{1, 2, 3}, users.takePendingInventory(uid));
+            assertNull("a second claim must find nothing", users.takePendingInventory(uid));
+            assertNull("the blob must be deleted, not just read", users.getPendingInventory(uid));
+            assertNull(users.takePendingInventory(0));
         }
     }
 

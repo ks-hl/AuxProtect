@@ -41,6 +41,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
     private static final String BUSY = "busy (no answer within 3 s)";
@@ -413,13 +414,13 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         String out = report;
         for (String value : secretValues) {
             if (isSecretValue(value)) {
-                out = out.replace(value, "REDACTED");
+                out = out.replaceAll("(?<![A-Za-z0-9_])" + Pattern.quote(value) + "(?![A-Za-z0-9_])", "REDACTED");
             }
         }
         out = out.replaceAll("jdbc:[^\\s'\"]+", "jdbc:REDACTED");
         out = out.replaceAll("(?i)\\b(mysql|mariadb)://[^\\s'\"]+", "$1://REDACTED");
         out = out.replaceAll("'[^'\\s]+'@'[^'\\s]+'", "'REDACTED'@'REDACTED'");
-        out = out.replaceAll("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\b", "REDACTED@REDACTED");
+        out = out.replaceAll("\\b[A-Za-z0-9._%+-]+@(?:localhost|[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)\\b", "REDACTED@REDACTED");
         return out;
     }
 
@@ -442,6 +443,9 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void collectSecretValues(IAuxProtect plugin, String parent, List<String> out) {
+        if (!mysqlInUse(plugin) && parent.split("\\.", 2)[0].equalsIgnoreCase("MySQL")) {
+            return;
+        }
         if (parent.isEmpty()) {
             for (String key : plugin.getAPConfig().getConfig().getData().keySet()) {
                 if (!key.isEmpty()) {
@@ -460,10 +464,19 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         }
         if (shouldRedact(parent)) {
             Object value = plugin.getAPConfig().getConfig().get(parent);
-            if (value != null) {
+            if (value != null && !isShippedPlaceholder(value.toString())) {
                 out.add(value.toString());
             }
         }
+    }
+
+    private static boolean mysqlInUse(IAuxProtect plugin) {
+        return String.valueOf(plugin.getAPConfig().getConfig().get("MySQL.use")).equalsIgnoreCase("true");
+    }
+
+    private static boolean isShippedPlaceholder(String value) {
+        return value.equalsIgnoreCase("localhost") || value.equalsIgnoreCase("database")
+                || value.equalsIgnoreCase("username") || value.equalsIgnoreCase("password");
     }
 
     private static String tailStackLog(String stackLog) {

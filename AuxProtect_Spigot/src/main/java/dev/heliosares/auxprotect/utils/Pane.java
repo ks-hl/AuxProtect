@@ -11,16 +11,19 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 public class Pane implements InventoryHolder {
-    private static final List<Pane> openPanes = new ArrayList<>();
+    private static final Set<Pane> openPanes = ConcurrentHashMap.newKeySet();
     public final Type type;
     private final Player player;
     private final List<Consumer<Pane>> onClose = new ArrayList<>();
     private Inventory inventory;
     private ArrayList<Button> buttons;
     private boolean cancelled;
+    private Consumer<ItemStack[]> onShutdown;
 
     public Pane(Type type, Player player) {
         this.type = type;
@@ -29,10 +32,29 @@ public class Pane implements InventoryHolder {
     }
 
     public static void shutdown() {
-        openPanes.forEach((p) -> {
+        List<Pane> panes = List.copyOf(openPanes);
+        // Hand the contents over before the pane is cancelled or closed, so the close event does not hand them out twice.
+        for (Pane p : panes) {
+            if (!p.cancelled && p.onShutdown != null && p.inventory != null) {
+                try {
+                    p.onShutdown.accept(p.inventory.getContents());
+                } catch (Throwable t) {
+                    // A failing handler must not stop the other panes; it logs its own errors.
+                }
+                p.inventory.clear();
+            }
+        }
+        for (Pane p : panes) {
             p.cancelled = true;
-            p.getPlayer().closeInventory();
-        });
+            if (p.getPlayer() != null) {
+                p.getPlayer().closeInventory();
+            }
+        }
+        openPanes.clear();
+    }
+
+    static int openPaneCount() {
+        return openPanes.size();
     }
 
     @Nonnull
@@ -84,6 +106,13 @@ public class Pane implements InventoryHolder {
 
     public void onClose(Consumer<Pane> run) {
         this.onClose.add(run);
+    }
+
+    /**
+     * Registers the handler that receives the inventory contents when the server shuts down with this pane open; a second call replaces the first.
+     */
+    public void onShutdown(Consumer<ItemStack[]> save) {
+        this.onShutdown = save;
     }
 
     public void close() {

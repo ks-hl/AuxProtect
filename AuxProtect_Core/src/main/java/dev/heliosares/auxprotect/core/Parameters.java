@@ -135,7 +135,8 @@ public class Parameters implements Cloneable {
             if (line.startsWith("#")) {
                 Flag flag = null;
                 try {
-                    flag = Flag.valueOf(line.toUpperCase().substring(1).replaceAll("-", "_"));
+                    String flagName = line.toUpperCase().substring(1).replaceAll("-", "_");
+                    flag = Flag.valueOf(flagName);
                 } catch (Exception ignored) {
                 }
                 if (flag != null) {
@@ -293,11 +294,13 @@ public class Parameters implements Cloneable {
         }
         if (parameters.flags.contains(Flag.PLAYTIME)) {
             parameters.actions.clear();
+            parameters.excludedActionIds.clear();
             parameters.actions.add(EntryAction.SESSION.id);
             parameters.actions.add(EntryAction.SESSION.idPos);
         }
         if (parameters.flags.contains(Flag.ACTIVITY)) {
             parameters.actions.clear();
+            parameters.excludedActionIds.clear();
             parameters.actions.add(EntryAction.ACTIVITY.id);
             parameters.actions.add(EntryAction.ACTIVITY.idPos);
         }
@@ -305,12 +308,14 @@ public class Parameters implements Cloneable {
             if (plugin.getPlatform().getLevel() != PlatformType.Level.SERVER || sender == null)
                 throw new ParseException(L.INVALID_PARAMETER, "#" + Flag.PLAYBACK.toString().toLowerCase());
             parameters.actions.clear();
+            parameters.excludedActionIds.clear();
             parameters.actions.add(EntryAction.TP.id);
             parameters.actions.add(EntryAction.TP.idPos);
             parameters.actions.add(EntryAction.POS.id);
         }
         if (parameters.flags.contains(Flag.MONEY)) {
             parameters.actions.clear();
+            parameters.excludedActionIds.clear();
             parameters.actions.add(EntryAction.MONEY.id);
             parameters.actions.add(EntryAction.MONEY.idPos);
         }
