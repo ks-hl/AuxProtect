@@ -1,5 +1,7 @@
 package dev.heliosares.auxprotect.spigot.listeners;
 
+import java.util.Collection;
+import dev.heliosares.auxprotect.utils.CommandRedaction;
 import dev.heliosares.auxprotect.adapters.message.ClickEvent;
 import dev.heliosares.auxprotect.adapters.message.GenericBuilder;
 import dev.heliosares.auxprotect.adapters.message.GenericTextColor;
@@ -7,6 +9,7 @@ import dev.heliosares.auxprotect.adapters.sender.SpigotSenderAdapter;
 import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.Activity;
 import dev.heliosares.auxprotect.core.Language;
+import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SingleItemEntry;
@@ -366,6 +369,7 @@ public class PlayerListener implements Listener {
         plugin.getAPPlayer(e.getPlayer()).logInventory("quit");
 
         plugin.removeOfflineAPPlayers(e.getPlayer());
+        LookupCommand.forgetResults(e.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -421,17 +425,17 @@ public class PlayerListener implements Listener {
                 e.getRespawnLocation(), "", ""));
     }
 
-    /** The COMMAND entry for a command a player is about to run, as the whole message typed. */
-    static DbEntry commandEntry(Player player, String message) {
+    /** The COMMAND entry for a command a player is about to run; arguments of hidden labels are replaced by ***. */
+    static DbEntry commandEntry(Player player, String message, Collection<String> hidden) {
         return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.COMMAND, false,
-                player.getLocation(), message, "");
+                player.getLocation(), CommandRedaction.redact(message, hidden), "");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
         plugin.getAPPlayer(e.getPlayer()).addActivity(Activity.COMMAND);
 
-        plugin.add(commandEntry(e.getPlayer(), e.getMessage()));
+        plugin.add(commandEntry(e.getPlayer(), e.getMessage(), plugin.getAPConfig().getHiddenCommandArguments()));
     }
 
     @EventHandler(ignoreCancelled = true)

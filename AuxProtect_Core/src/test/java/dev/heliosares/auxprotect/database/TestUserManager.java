@@ -40,6 +40,32 @@ public class TestUserManager {
     }
 
     @Test
+    public void updateUsernameAndIP_ipActionDisabled_storesNoIpButKeepsTheUsername() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-ip-disabled.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            boolean previous = EntryAction.IP.isEnabled();
+            EntryAction.IP.setEnabled(false);
+            try {
+                runDisabledIpCheck(plugin, file);
+            } finally {
+                EntryAction.IP.setEnabled(previous);
+            }
+        }
+    }
+
+    private static void runDisabledIpCheck(TestPlugin plugin, File file) throws Exception {
+        plugin.getSqlManager().getUserManager().updateUsernameAndIP(UUID.randomUUID(), "Heliosares", "203.0.113.7");
+        plugin.drain();
+        try (Connection connection = TestMigration.openConnection(file)) {
+            assertEquals("a disabled ip action must not store the address", 0,
+                    TestMigration.count(connection, "SELECT COUNT(*) FROM " + Table.AUXPROTECT_UIDS
+                            + " WHERE value='203.0.113.7'"));
+            assertEquals(0, rows(connection, EntryAction.IP.id));
+            assertEquals(1, rows(connection, EntryAction.USERNAME.id));
+        }
+    }
+
+    @Test
     public void takePendingInventory_returnsTheBlobOnceThenNull() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "pending.db");
         try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {

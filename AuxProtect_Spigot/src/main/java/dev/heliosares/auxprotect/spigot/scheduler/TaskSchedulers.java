@@ -6,9 +6,8 @@ import org.bukkit.plugin.Plugin;
  * Chooses the scheduler implementation for the running server.
  */
 public final class TaskSchedulers {
-    // Folia is detected by the regionised server class. The name is assembled from parts so this
-    // module never contains a compile-time or textual reference to Paper packages.
-    private static final String FOLIA_SERVER_CLASS = "io." + "papermc.paper.threadedregions.RegionizedServer";
+    // Folia is detected by the regionised server class.
+    private static final String FOLIA_SERVER_CLASS = "io.papermc.paper.threadedregions.RegionizedServer";
     private static final String FOLIA_SCHEDULER_CLASS = "dev.heliosares.auxprotect.folia.FoliaTaskScheduler";
 
     private TaskSchedulers() {

@@ -45,7 +45,6 @@ public final class Step22InvDiffKey implements MigrationStep {
         Connection connection = ctx.getConnection();
         String table = Table.AUXPROTECT_INVDIFF.toString();
         if (!sql.tableExists(connection, table)) return;
-        recoverFromTemp(ctx, table);
         // A crash between the RENAME swap and the drop leaves the replaced copy behind; once the
         // table is keyed the step short-circuits below, so it would otherwise stay forever.
         String old = table + "_apold";
@@ -77,28 +76,6 @@ public final class Step22InvDiffKey implements MigrationStep {
             message.append(", dropped ").append(withoutKey).append(" rows without uid, time or slot");
         }
         ctx.getPlugin().info(message.toString());
-    }
-
-    /**
-     * Restores the table from the copy a crash left behind. The rebuild drops the old table before
-     * it renames the copy into place, so an interrupted SQLite run can leave the copy as the only
-     * data; the copy keeps the rows only when the table it was copied from is empty.
-     */
-    private static void recoverFromTemp(MigrationContext ctx, String table) throws SQLException {
-        SQLManager sql = ctx.getSql();
-        Connection connection = ctx.getConnection();
-        String temp = table + "_aptemp";
-        if (!sql.tableExists(connection, temp)) return;
-        if (sql.count(connection, table) > 0) return;
-        sql.execute(connection, "DROP TABLE " + table);
-        if (sql.isMySQL()) {
-            sql.execute(connection, "RENAME TABLE " + temp + " TO " + table);
-        } else {
-            sql.execute(connection, "ALTER TABLE " + temp + " RENAME TO " + table);
-        }
-        sql.createIndexIfAbsent(connection, table, indexName(table), false, "time, uid");
-        ctx.getPlugin().info("Recovered " + table + " from " + temp
-                + " (" + sql.count(connection, table) + " rows)");
     }
 
     /** Whether the table already has a primary key, whatever its columns are. */

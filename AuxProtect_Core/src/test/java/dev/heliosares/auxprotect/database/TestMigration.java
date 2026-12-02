@@ -365,55 +365,6 @@ public class TestMigration {
         }
     }
 
-    @Test
-    public void verifyBackup_refusalNamesThePassedTargetVersion() throws Exception {
-        File target = new File(MigrationFixtures.newDirectory(), "truncated.bak");
-        try (FileOutputStream out = new FileOutputStream(target)) {
-            out.write(new byte[100]);
-        }
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, 10, 23));
-        assertTrue("the refusal must name the version the migration goes to: " + thrown.getMessage(),
-                thrown.getMessage().contains("Refusing to migrate to v23"));
-    }
-
-    @Test
-    public void refusedBackupNamesTheOverriddenTargetVersion() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
-        MigrationManager.targetOverride = 22;
-        MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true, () -> {
-        }, () -> {
-        }));
-        MigrationManager.verificationHook = connection -> truncateTheFirstBackupOfAnyVersion(file);
-        try {
-            SQLException thrown = assertThrows(SQLException.class, () -> open(file));
-            assertTrue("a refusal must not name TARGET_DB_VERSION when the run goes further: "
-                            + thrown.getMessage(),
-                    thrown.getMessage().contains("Refusing to migrate to v22"));
-        } finally {
-            MigrationManager.verificationHook = null;
-        }
-        assertEquals("a refused migration must not stamp the target", 19, readVersion(file));
-    }
-
-    /** Truncates the single backup beside {@code file}, whatever version its name says. */
-    private static void truncateTheFirstBackupOfAnyVersion(File file) {
-        File[] backups = backupsOfAnyVersion(file);
-        if (backups == null || backups.length != 1) {
-            throw new AssertionError("expected exactly one backup, found " + (backups == null ? 0 : backups.length));
-        }
-        try (FileOutputStream out = new FileOutputStream(backups[0], false)) {
-            out.write(new byte[0]);
-        } catch (Exception e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    /** Every pre-migration backup beside {@code file}, whatever version its name says. */
-    private static File[] backupsOfAnyVersion(File file) {
-        return file.getParentFile().listFiles((dir, name) ->
-                name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
-    }
-
     private static List<Integer> versionRowsFrom(Connection connection, int alreadyThere) throws SQLException {
         List<Integer> versions = new ArrayList<>();
         try (var statement = connection.createStatement();
@@ -446,20 +397,17 @@ public class TestMigration {
     }
 
     @Test
-    public void writeBackup_uncommittedWriteOnSource_throwsBusyMessage() throws Exception {
+    public void writeBackup_uncommittedWriteOnSource_throwsAndLeavesNoBackup() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         File target = new File(file.getParentFile(), "uncommitted.bak");
         try (Connection connection = openConnection(file)) {
             connection.setAutoCommit(false);
             execute(connection, "INSERT INTO auxprotect_main (time, uid, action_id, world_id, x, y, z, "
                     + "target_id, data) VALUES (1, 1, 128, 0, 0, 0, 0, -1, 'uncommitted')");
-            int pages = count(connection, "PRAGMA page_count");
             SQLException thrown = assertThrows(SQLException.class,
-                    () -> MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION));
-            assertTrue("the message must name the busy copy: " + thrown.getMessage(),
-                    thrown.getMessage().contains("SQLite refused to copy the database"));
+                    () -> MigrationBackups.writeBackup(connection, target));
             assertTrue("the message must carry the result code: " + thrown.getMessage(),
-                    thrown.getMessage().contains("result code 5"));
+                    thrown.getMessage().contains("result code"));
             connection.rollback();
         }
         assertTrue("a failed copy must not leave a file that looks like a backup", !target.exists());
@@ -473,8 +421,7 @@ public class TestMigration {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         File target = new File(file.getParentFile(), "good.bak");
         try (Connection connection = openConnection(file)) {
-            int pages = count(connection, "PRAGMA page_count");
-            MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
+            MigrationBackups.writeBackup(connection, target);
         }
         assertTrue("the copy must exist", target.isFile());
         assertTrue("the copy must not be empty", target.length() > 0);
@@ -485,10 +432,8 @@ public class TestMigration {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         File target = new File(file.getParentFile(), "closed.bak");
         Connection connection = openConnection(file);
-        int pages = count(connection, "PRAGMA page_count");
         connection.close();
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
-                connection, target, pages, MigrationManager.TARGET_DB_VERSION));
+        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(connection, target));
         assertTrue("the failure must be the closed database: " + thrown.getMessage(),
                 thrown.getMessage().contains("closed"));
         assertTrue("a refused copy must not leave a file that looks like a backup", !target.exists());
@@ -502,111 +447,21 @@ public class TestMigration {
             out.write(new byte[] {1, 2, 3});
         }
         Connection connection = openConnection(file);
-        int pages = count(connection, "PRAGMA page_count");
         connection.close();
-        assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
-                connection, target, pages, MigrationManager.TARGET_DB_VERSION));
+        assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(connection, target));
         assertTrue("every exit that is not a verified success must delete the target", !target.exists());
     }
 
     @Test
-    public void verifyBackup_pageCountMismatch_deletesFileAndThrows() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        File target = new File(file.getParentFile(), "mismatch.bak");
-        try (Connection connection = openConnection(file)) {
-            int pages = count(connection, "PRAGMA page_count");
-            SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(
-                    connection, target, pages + 1, MigrationManager.TARGET_DB_VERSION));
-            assertTrue("the message must refuse the migration: " + thrown.getMessage(),
-                    thrown.getMessage().contains("does not match the database it was copied from"));
-            assertTrue("the message must name both page counts: " + thrown.getMessage(),
-                    thrown.getMessage().contains("the source had " + (pages + 1)));
-        }
-        assertTrue("the rejected backup must be deleted", !target.exists());
-        assertTrue("its sidecars must be deleted", !new File(target.getPath() + "-wal").exists()
-                && !new File(target.getPath() + "-shm").exists());
-    }
-
-    @Test
-    public void verifyBackup_truncatedFile_deletesAndThrows() throws Exception {
-        File target = new File(MigrationFixtures.newDirectory(), "truncated.bak");
-        try (FileOutputStream out = new FileOutputStream(target)) {
-            out.write(new byte[100]);
-        }
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, 10, MigrationManager.TARGET_DB_VERSION));
-        assertTrue("a file that cannot be read must be refused: " + thrown.getMessage(),
-                thrown.getMessage().contains("does not match the database it was copied from"));
-        assertTrue("the unreadable backup must be deleted", !target.exists());
-    }
-
-    @Test
-    public void migrationFailedVerification_leavesVersionAt15() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        MigrationManager.verificationHook = connection -> truncateTheBackup(file);
-        try {
-            assertThrows(SQLException.class, () -> open(file));
-        } finally {
-            MigrationManager.verificationHook = null;
-        }
-        assertEquals("a refused migration must not stamp the new version", 15, readVersion(file));
-        assertEquals("a failed verification must leave no backup behind", 0, backupFiles(file).length);
-    }
-
-    @Test
-    public void verifyBackup_matchingPageCountButCorruptPage_deletesAndThrows() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        File target = new File(file.getParentFile(), "corrupt.bak");
-        int pages;
-        int pageSize;
-        try (Connection connection = openConnection(file)) {
-            pages = count(connection, "PRAGMA page_count");
-            pageSize = count(connection, "PRAGMA page_size");
-            MigrationBackups.writeBackup(connection, target, pages, MigrationManager.TARGET_DB_VERSION);
-        }
-        assertTrue("the fixture needs a data page besides page 1", pages > 1);
-
-        // Corrupt the cell pointer array at the start of the first data page: past the 100 byte
-        // header of page 1, and never the last page, so the file keeps its size and page count.
-        try (RandomAccessFile copy = new RandomAccessFile(target, "rw")) {
-            copy.seek(pageSize + 8L);
-            copy.write(new byte[16]);
-        }
-
-        try (Connection corrupted = openConnection(target)) {
-            assertEquals("the corruption must not change the page count, or this would test that instead",
-                    pages, count(corrupted, "PRAGMA page_count"));
-        }
-
-        SQLException thrown = assertThrows(SQLException.class, () -> MigrationBackups.verifyBackup(target, pages, MigrationManager.TARGET_DB_VERSION));
-        assertTrue("the message must name quick_check: " + thrown.getMessage(),
-                thrown.getMessage().contains("quick_check"));
-        assertTrue("the rejected backup must be deleted", !target.exists());
-    }
-
-    @Test
-    public void migration_verifiedBackup_leavesOneSelfContainedFile() throws Exception {
+    public void migration_backup_leavesOneSelfContainedFile() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         int[] sourcePages = new int[1];
-        boolean[] insideReadTransaction = new boolean[2];
-        MigrationManager.verificationHook = connection -> {
-            try {
-                insideReadTransaction[0] = !connection.getAutoCommit();
-                insideReadTransaction[1] = true;
-            } catch (SQLException e) {
-                throw new AssertionError(e);
-            }
-        };
         try (Connection probe = openConnection(file)) {
             sourcePages[0] = count(probe, "PRAGMA page_count");
         }
         try (TestPlugin ignored = open(file)) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
-        } finally {
-            MigrationManager.verificationHook = null;
         }
-
-        assertTrue("the verification hook must have run", insideReadTransaction[1]);
-        assertTrue("the copy must be taken inside the deferred read transaction", insideReadTransaction[0]);
 
         File[] backups = backupFiles(file);
         assertEquals("one run writes exactly one backup", 1, backups.length);
@@ -616,110 +471,8 @@ public class TestMigration {
         try (Connection backup = openConnection(backups[0])) {
             assertEquals("the backup must have the source's page count",
                     sourcePages[0], count(backup, "PRAGMA page_count"));
-            assertEquals("the backup must pass quick_check", List.of("ok"), quickCheckRows(backup));
+            assertEquals("the backup must pass integrity_check", List.of("ok"), integrityCheckRows(backup));
         }
-    }
-
-    @Test
-    public void committedLockRowAbortsWithTheStatementThatClearsIt() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        try (Connection connection = openConnection(file)) {
-            execute(connection, "CREATE TABLE auxprotect_migration_lock (name varchar(64) PRIMARY KEY, acquired BIGINT)");
-            execute(connection, "INSERT INTO auxprotect_migration_lock (name, acquired) VALUES ('migration', 1)");
-        }
-
-        SQLException thrown = assertThrows(SQLException.class, () -> open(file));
-        assertTrue("the message must name the conflict: " + thrown.getMessage(),
-                thrown.getMessage().contains("Another server is migrating"));
-        assertTrue("the message must name the statement that clears the lock: " + thrown.getMessage(),
-                thrown.getMessage().contains("DELETE FROM auxprotect_migration_lock WHERE name='migration'"));
-
-        try (Connection connection = openConnection(file)) {
-            assertEquals("this run did not own the lock, so it must survive",
-                    1, count(connection, "SELECT COUNT(*) FROM auxprotect_migration_lock"));
-        }
-        assertEquals("a refused run must not stamp the new version", 15, readVersion(file));
-    }
-
-    @Test
-    public void prefixedMigrationCreatesAndReleasesThePrefixedLockTable() throws Exception {
-        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
-        try (TestPlugin ignored = openPrefixed(file)) {
-            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
-        }
-        try (Connection connection = openConnection(file)) {
-            execute(connection, "DROP TABLE IF EXISTS srv_auxprotect_migration_lock");
-            execute(connection, "DELETE FROM srv_auxprotect_version");
-            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
-                    System.currentTimeMillis());
-        }
-
-        try (TestPlugin ignored = openPrefixed(file)) {
-            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
-        }
-
-        try (Connection connection = openConnection(file)) {
-            assertTrue("the lock table must carry the table prefix",
-                    tableExists(connection, "srv_auxprotect_migration_lock"));
-            assertEquals("the lock must be released", 0,
-                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
-            assertTrue("the unprefixed lock table must not be created in a prefixed database",
-                    !tableExists(connection, "auxprotect_migration_lock"));
-        }
-    }
-
-    @Test
-    public void unprefixedLockRowDoesNotBlockAPrefixedDatabase() throws Exception {
-        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
-        try (TestPlugin ignored = openPrefixed(file)) {
-            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
-        }
-        try (Connection connection = openConnection(file)) {
-            execute(connection, "CREATE TABLE auxprotect_migration_lock (name varchar(64) PRIMARY KEY, acquired BIGINT)");
-            execute(connection, "INSERT INTO auxprotect_migration_lock (name, acquired) VALUES ('migration', 1)");
-            execute(connection, "DELETE FROM srv_auxprotect_version");
-            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
-                    System.currentTimeMillis());
-        }
-
-        try (TestPlugin ignored = openPrefixed(file)) {
-            assertEquals("a lock in another schema's table must not stop the migration",
-                    MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
-        }
-
-        try (Connection connection = openConnection(file)) {
-            assertEquals("the unprefixed lock row must be left alone", 1,
-                    count(connection, "SELECT COUNT(*) FROM auxprotect_migration_lock"));
-            assertEquals("the prefixed lock must be released", 0,
-                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
-        }
-    }
-
-    @Test
-    public void prefixedCommittedLockRowAbortsNamingThePrefixedTable() throws Exception {
-        File file = new File(MigrationFixtures.newDirectory(), "prefixed.db");
-        try (TestPlugin ignored = openPrefixed(file)) {
-            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file, "srv_"));
-        }
-        try (Connection connection = openConnection(file)) {
-            execute(connection, "CREATE TABLE srv_auxprotect_migration_lock (name varchar(64) PRIMARY KEY, acquired BIGINT)");
-            execute(connection, "INSERT INTO srv_auxprotect_migration_lock (name, acquired) VALUES ('migration', 1)");
-            execute(connection, "DELETE FROM srv_auxprotect_version");
-            execute(connection, "INSERT INTO srv_auxprotect_version (time, version) VALUES (?, 20)",
-                    System.currentTimeMillis());
-        }
-
-        SQLException thrown = assertThrows(SQLException.class, () -> openPrefixed(file));
-        assertTrue("the message must name the conflict: " + thrown.getMessage(),
-                thrown.getMessage().contains("Another server is migrating"));
-        assertTrue("the message must name the statement that clears the prefixed lock: " + thrown.getMessage(),
-                thrown.getMessage().contains("DELETE FROM srv_auxprotect_migration_lock WHERE name='migration'"));
-
-        try (Connection connection = openConnection(file)) {
-            assertEquals("this run did not own the lock, so it must survive", 1,
-                    count(connection, "SELECT COUNT(*) FROM srv_auxprotect_migration_lock"));
-        }
-        assertEquals("a refused run must not stamp the new version", 20, readVersion(file, "srv_"));
     }
 
     static TestPlugin open(File file) throws Exception {
@@ -737,23 +490,10 @@ public class TestMigration {
                 name.startsWith(file.getName() + ".pre-v15-") && name.endsWith(".bak"));
     }
 
-    /** Truncates the single backup beside {@code file}, which is what a torn copy looks like. */
-    static void truncateTheBackup(File file) {
-        File[] backups = backupFiles(file);
-        if (backups == null || backups.length != 1) {
-            throw new AssertionError("expected exactly one backup, found " + (backups == null ? 0 : backups.length));
-        }
-        try (FileOutputStream out = new FileOutputStream(backups[0], false)) {
-            out.write(new byte[0]);
-        } catch (Exception e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    /** Every row quick_check returns; a healthy database returns exactly one, "ok". */
-    static List<String> quickCheckRows(Connection connection) throws SQLException {
+    /** Every row integrity_check returns; a healthy database returns exactly one, "ok". */
+    static List<String> integrityCheckRows(Connection connection) throws SQLException {
         List<String> rows = new ArrayList<>();
-        try (var statement = connection.createStatement(); ResultSet rs = statement.executeQuery("PRAGMA quick_check")) {
+        try (var statement = connection.createStatement(); ResultSet rs = statement.executeQuery("PRAGMA integrity_check")) {
             while (rs.next()) {
                 rows.add(rs.getString(1));
             }

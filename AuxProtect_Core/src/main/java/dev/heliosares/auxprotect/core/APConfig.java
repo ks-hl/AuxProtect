@@ -1,5 +1,6 @@
 package dev.heliosares.auxprotect.core;
 
+import java.util.List;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
@@ -43,6 +44,8 @@ public class APConfig {
     private boolean skipRowCount;
     @Getter
     private int migrationBackupRetentionDays;
+    @Getter
+    private List<String> hiddenCommandArguments;
     private KeyUtil key;
     @Getter
     private YamlConfig config;
@@ -110,6 +113,8 @@ public class APConfig {
         }
         sanitizeUnicode = config.getBoolean("SanitizeUnicode").orElse(false);
         sessionLogIP = config.getBoolean("Actions.session.LogIP").orElse(true);
+        hiddenCommandArguments = config.getStringList("Actions.command.Hide-Arguments")
+                .orElse(List.of("login", "l", "log", "register", "reg", "changepassword", "changepass", "cp", "unregister"));
         skipRowCount = config.getBoolean("SkipRowCount").orElse(false);
         migrationBackupRetentionDays = config.getInt("MigrationBackupRetentionDays").orElse(30);
         for (EntryAction action : EntryAction.values()) {

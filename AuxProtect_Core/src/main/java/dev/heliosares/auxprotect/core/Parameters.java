@@ -121,8 +121,7 @@ public class Parameters implements Cloneable {
             throws ParseException, LookupException {
         IAuxProtect plugin = AuxProtectAPI.getInstance();
         Parameters parameters = new Parameters();
-        boolean sessionIpPermitted = sender == null
-                || APPermission.LOOKUP_ACTION.dot("session").dot("ip").hasPermission(sender);
+        boolean sessionIpPermitted = APPermission.LOOKUP_ACTION.dot("session").dot("ip").hasPermission(sender);
         int count = 0;
         String datastr = null;
         String targetstr = null;
@@ -140,7 +139,7 @@ public class Parameters implements Cloneable {
                 } catch (Exception ignored) {
                 }
                 if (flag != null) {
-                    if (sender != null && !flag.hasPermission(sender)) {
+                    if (!flag.hasPermission(sender)) {
                         throw new ParseException(Language.L.NO_PERMISSION_FLAG);
                     }
                     if (!flag.isEnabled()) {
@@ -879,14 +878,12 @@ public class Parameters implements Cloneable {
                         + " OR (uid = " + legacyId + " AND action_id = " + EntryAction.MSG.id
                         + " AND time < " + legacyCutoff + "))");
             } else {
-                String stmt = (onlyUser2 ? "target_id2 " : "uid ") + (negateUser ? "NOT " : "") + "IN ";
-                stmt += uidGroup;
-
                 if (table == Table.AUXPROTECT_TRANSACTIONS && !onlyUser2) {
-                    stmt += " OR target_id2 IN " + uidGroup;
+                    // Either party matches; a negation excludes the row when either party is the user.
+                    stmts.add((negateUser ? "NOT " : "") + "(uid IN " + uidGroup + " OR target_id2 IN " + uidGroup + ")");
+                } else {
+                    stmts.add((onlyUser2 ? "target_id2 " : "uid ") + (negateUser ? "NOT " : "") + "IN " + uidGroup);
                 }
-
-                stmts.add(stmt);
             }
         }
         if (!targets.isEmpty()) {
@@ -902,7 +899,7 @@ public class Parameters implements Cloneable {
                         stmt.append(" OR ");
                     }
                     stmt.append("target LIKE ?");
-                    out.add(target.replaceAll("-", "[- ]").replaceAll("\\*", "%"));
+                    out.add(target.replace("-", "_").replaceAll("\\*", "%"));
                 }
             } else {
                 stmt.append("target_id IN ");
@@ -961,7 +958,7 @@ public class Parameters implements Cloneable {
                     stmt.append(" OR ");
                 }
                 stmt.append("data LIKE ?");
-                out.add(data.replaceAll("-", "[- ]").replaceAll("\\*", "%"));
+                out.add(data.replace("-", "_").replaceAll("\\*", "%"));
             }
             stmts.add((negateData ? "NOT " : "") + stmt + ")");
         }

@@ -40,8 +40,9 @@ public class APPermission {
         this.node = node;
     }
 
+    /** Whether the sender holds this permission. A null sender is an API caller and bypasses permission checks. */
     public boolean hasPermission(SenderAdapter player) {
-        if (this.equals(NONE)) {
+        if (this.equals(NONE) || player == null) {
             return true;
         }
         return player.hasPermission(node);

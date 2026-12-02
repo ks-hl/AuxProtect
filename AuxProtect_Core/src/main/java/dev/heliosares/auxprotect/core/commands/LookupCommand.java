@@ -30,24 +30,32 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
-    static final HashMap<UUID, Results> results = new HashMap<>();
+    static final Map<UUID, Results> results = new ConcurrentHashMap<>();
 
     public LookupCommand(P plugin) {
         super(plugin, "lookup", APPermission.LOOKUP, true, "l");
     }
 
     public static Results getResultsFor(UUID uuid) {
-        return results.get(uuid);
+        return uuid == null ? null : results.get(uuid);
     }
 
     public static void putResults(UUID uuid, Results rs) {
+        if (uuid == null || rs == null) return;
         results.put(uuid, rs);
+    }
+
+    /** Drops the stored lookup results of a player who left, so they are not kept in memory. */
+    public static void forgetResults(UUID uuid) {
+        if (uuid != null) results.remove(uuid);
     }
 
     public static List<String> onTabCompleteStatic(IAuxProtect plugin, SenderAdapter<?, ?> sender, String[] args) {
@@ -232,10 +240,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
                         }
                     }
                     if (isPageLookup || first || last || next || prev) {
-                        Results result = null;
-                        if (results.containsKey(sender.getUniqueId())) {
-                            result = results.get(sender.getUniqueId());
-                        }
+                        Results result = getResultsFor(sender.getUniqueId());
                         if (result == null) {
                             sender.sendLang(Language.L.COMMAND__LOOKUP__NO_RESULTS_SELECTED);
                             return;

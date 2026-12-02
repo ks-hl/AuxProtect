@@ -20,7 +20,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * Runs the database migration as ordered per-version steps, all inside the one transaction opened
@@ -29,9 +28,7 @@ import java.util.function.Consumer;
  * <p>Adding a migration step:
  * <ol>
  *   <li>Bump {@link #TARGET_DB_VERSION} to N.</li>
- *   <li>Add {@code migrationActions.put(N, new MigrationAction(necessary, preTables, postTables))}
- *       in the constructor; the three argument form takes a pre-migration backup, so pass
- *       {@code warrantsBackup} false when the step has nothing to lose on SQLite.</li>
+ *   <li>Add {@code migrationActions.put(N, action(new StepN()))} in the constructor.</li>
  *   <li>Steps run in ascending order inside the one transaction. Each step is stamped by
  *       {@code postTables} after its post action, so a step must NOT call {@code setVersion}.</li>
  *   <li>Steps below {@link #FIRST_STEP} (20) never run. Databases at 15-19 all start at step 20
@@ -86,13 +83,6 @@ public class MigrationManager {
     public static MigrateRunnable getFailureHook() {
         return failureHook;
     }
-    /**
-     * Test-only hook that runs between the copy and its verification, so a test can corrupt the
-     * target. It receives the source connection so the test can assert the copy was taken inside
-     * the read transaction. Production leaves it null.
-     */
-    @Nullable
-    static Consumer<Connection> verificationHook;
     /** Test-only override of the target version; production leaves it null. */
     @Nullable
     static Integer targetOverride;
@@ -141,8 +131,7 @@ public class MigrationManager {
     private MigrationAction action(MigrationStep step) {
         return new MigrationAction(step.necessary(),
                 step.hasPreTable() ? () -> step.preTable(context) : null,
-                step.hasPostTable() ? () -> step.postTable(context) : null,
-                step.warrantsBackup());
+                step.hasPostTable() ? () -> step.postTable(context) : null);
     }
 
     /**
@@ -183,10 +172,9 @@ public class MigrationManager {
      * Takes a backup of the SQLite file and claims the migration lock, before the migration
      * transaction is opened.
      *
-     * <p>MySQL gets a second connection with auto-commit, because a lock row written inside the
-     * migration transaction would be invisible to another server and would vanish on rollback.
-     * SQLite already allows a single writer, so there the lock row is written inside the migration
-     * transaction (see {@link #preTables()}) and disappears with it if the run fails.
+     * <p>Only MySQL takes a lock: it gets a second connection with auto-commit, because a lock row
+     * written inside the migration transaction would be invisible to another server and would
+     * vanish on rollback. SQLite already allows a single writer.
      */
     void prepare() throws SQLException {
         storedVersion = readStoredVersion(connection);
@@ -194,29 +182,13 @@ public class MigrationManager {
             backups.pruneBackups();
             return;
         }
-        if (plannedStepWarrantsBackup(storedVersion)) {
-            backups.backup(storedVersion);
-        }
+        backups.backup(storedVersion);
         if (sql.isMySQL()) {
             lockConnection = sql.openMigrationConnection();
             sql.execute(lockConnection, lockTableDdl());
             acquireLock(lockConnection);
         }
         backups.pruneBackups();
-    }
-
-    /**
-     * Whether any planned step is necessary and asks for a backup. A run that only does work with
-     * nothing to lose, such as widening a column on MySQL, leaves the SQLite file alone.
-     */
-    private boolean plannedStepWarrantsBackup(int storedVersion) {
-        for (int step : stepsToRun(storedVersion, target)) {
-            MigrationAction action = migrationActions.get(step);
-            if (action != null && action.necessary() && action.warrantsBackup()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private int readStoredVersion(Connection connection) throws SQLException {
@@ -239,16 +211,6 @@ public class MigrationManager {
             }
             throw e;
         }
-    }
-
-    /**
-     * Removes the lock row held by the migration transaction (SQLite). A failed run rolls the row
-     * back instead.
-     */
-    private void releaseTransactionLock() throws SQLException {
-        if (sql.isMySQL() || !lockHeld) return;
-        sql.execute(connection, clearLockStatement());
-        lockHeld = false;
     }
 
     void releaseLock() {
@@ -323,20 +285,8 @@ public class MigrationManager {
             plugin.info("This may take a while. Please do not interrupt.");
             isMigrating = true;
             stepsPending = true;
-            if (!sql.isMySQL()) {
-                // SQLite has a single writer; keeping the lock row in this transaction means a failed
-                // run releases it by rolling back.
-                sql.execute(connection, lockTableDdl());
-                acquireLock(connection);
-            }
             List<Integer> steps = stepsToRun(currentVersion, target);
             firstStep = steps.get(0);
-            for (int i : steps) {
-                if (migrationActions.get(i) == null) {
-                    plugin.warning("This database version is no longer supported. Please download an older AuxProtect version and run it first to upgrade your database, wait for migration to complete, then run this version again. https://www.spigotmc.org/resources/auxprotect.99147");
-                    throw new SQLException();
-                }
-            }
             for (int i : steps) {
                 MigrationAction action = migrationActions.get(i);
                 if (!action.necessary()) continue;
@@ -369,7 +319,6 @@ public class MigrationManager {
                 setVersion(i);
             }
             stepsPending = false;
-            releaseTransactionLock();
         }
 
         if (plugin.getAPConfig().isMigrateDataNormalization()) {
@@ -398,16 +347,7 @@ public class MigrationManager {
         void run() throws SQLException;
     }
 
-    /**
-     * One step. {@code warrantsBackup} is false for a step that changes nothing a backup could
-     * restore on SQLite, so a run of only such steps leaves no copy beside the database.
-     */
     record MigrationAction(boolean necessary, @Nullable MigrateRunnable preTableAction,
-                           @Nullable MigrateRunnable postTableAction, boolean warrantsBackup) {
-        MigrationAction(boolean necessary, @Nullable MigrateRunnable preTableAction,
-                        @Nullable MigrateRunnable postTableAction) {
-            this(necessary, preTableAction, postTableAction, true);
-        }
+                           @Nullable MigrateRunnable postTableAction) {
     }
-
 }

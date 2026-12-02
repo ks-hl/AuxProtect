@@ -151,7 +151,7 @@ class TestPlayerAppearanceActions {
 
     @Test
     void commandEntry_player_reportsUuidLabelLocationAndFullMessage() throws Exception {
-        DbEntry entry = PlayerListener.commandEntry(player(), "/ap lookup u:Alice");
+        DbEntry entry = PlayerListener.commandEntry(player(), "/ap lookup u:Alice", java.util.List.of());
 
         assertEquals(EntryAction.COMMAND, entry.getAction());
         assertEquals("$" + PLAYER_UUID, entry.getUserUUID());

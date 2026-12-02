@@ -176,7 +176,7 @@ public final class TableCopier {
                                   String base, int batchSize, ProgressListener listener) throws SQLException {
         boolean destinationAutoCommit = dst.getAutoCommit();
         dst.setAutoCommit(false);
-        Integer previousWriteTimeout = streamsRows(src) ? raiseNetWriteTimeout(src, base) : null;
+        boolean raised = streamsRows(src) && setNetWriteTimeout(src, String.valueOf(STREAMING_WRITE_TIMEOUT_SECONDS), base);
         try {
             Set<String> destinationColumns = destinationColumns(dst, target);
             List<String> columnNames = new ArrayList<>();
@@ -253,50 +253,19 @@ public final class TableCopier {
             }
             throw e;
         } finally {
-            if (previousWriteTimeout != null) {
-                restoreNetWriteTimeout(src, previousWriteTimeout, base);
-            }
+            if (raised) setNetWriteTimeout(src, "DEFAULT", base);
             dst.setAutoCommit(destinationAutoCommit);
         }
     }
 
-    /**
-     * Raises the session write timeout for a streaming copy and returns the previous value, or null when it cannot be restored.
-     */
-    private static Integer raiseNetWriteTimeout(Connection src, String base) {
-        Integer previous = null;
-        try (Statement statement = src.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT @@SESSION.net_write_timeout")) {
-            if (rs.next()) {
-                int value = rs.getInt(1);
-                if (!rs.wasNull()) {
-                    previous = value;
-                }
-            }
-        } catch (SQLException e) {
-            AuxProtectAPI.warning("Could not read net_write_timeout for " + base + ", streaming without raising it: " + e.getMessage());
-            return null;
-        }
-        if (previous == null) {
-            // Nothing to restore, so raising it here would leave the session changed for good.
-            AuxProtectAPI.warning("Could not read net_write_timeout for " + base
-                    + ", streaming without raising it: the server returned no usable value");
-            return null;
-        }
+    /** Sets the session write timeout on a streaming source; returns false when the server refuses. */
+    private static boolean setNetWriteTimeout(Connection src, String value, String base) {
         try (Statement statement = src.createStatement()) {
-            statement.execute("SET SESSION net_write_timeout = " + STREAMING_WRITE_TIMEOUT_SECONDS);
+            statement.execute("SET SESSION net_write_timeout = " + value);
+            return true;
         } catch (SQLException e) {
-            AuxProtectAPI.warning("Could not raise net_write_timeout for " + base + ": " + e.getMessage());
-            return null;
-        }
-        return previous;
-    }
-
-    private static void restoreNetWriteTimeout(Connection src, int previous, String base) {
-        try (Statement statement = src.createStatement()) {
-            statement.execute("SET SESSION net_write_timeout = " + previous);
-        } catch (SQLException e) {
-            AuxProtectAPI.warning("Could not restore net_write_timeout for " + base + ": " + e.getMessage());
+            AuxProtectAPI.warning("Could not set net_write_timeout for " + base + ": " + e.getMessage());
+            return false;
         }
     }
 

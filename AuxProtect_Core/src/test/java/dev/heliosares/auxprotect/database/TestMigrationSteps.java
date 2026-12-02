@@ -121,47 +121,7 @@ public class TestMigrationSteps {
     }
 
     @Test
-    public void v20DatabaseOpenedAtV21_writesNoBackup() throws Exception {
-        File file = new File(MigrationFixtures.newDirectory(), "fresh.db");
-        MigrationManager.targetOverride = 20;
-        try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(20, TestMigration.readVersion(file));
-        }
-        MigrationManager.targetOverride = null;
-        assertEquals("a fresh v20 database must start with no pre-migration backup beside it",
-                0, preMigrationBackups(file).length);
-
-        MigrationManager.targetOverride = 21;
-        try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(21, TestMigration.readVersion(file));
-        }
-
-        assertEquals("step 21 changes nothing on SQLite, so it must not warrant a backup",
-                0, preMigrationBackups(file).length);
-    }
-
-    @Test
-    public void extraStepWithoutBackupFlag_writesNoBackup() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
-        }
-
-        List<String> events = new ArrayList<>();
-        MigrationManager.targetOverride = 23;
-        MigrationManager.extraActions.put(23, new MigrationManager.MigrationAction(true,
-                () -> events.add("pre23"), () -> events.add("post23"), false));
-        try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(23, TestMigration.readVersion(file));
-            assertEquals(List.of("pre23", "post23"), events);
-        }
-
-        assertEquals("a step that declines the backup must leave no copy of v22",
-                0, backupsOf(file, 22).length);
-    }
-
-    @Test
-    public void extraStepWithBackupFlag_writesOneBackup() throws Exception {
+    public void extraStep_writesOneBackup() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
@@ -171,7 +131,7 @@ public class TestMigrationSteps {
         MigrationManager.extraActions.put(23, new MigrationManager.MigrationAction(true,
                 () -> {
                 }, () -> {
-                }, true));
+                }));
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(23, TestMigration.readVersion(file));
         }
@@ -302,37 +262,6 @@ public class TestMigrationSteps {
                 assertEquals("the fresh schema must provide the table", 1, TestMigration.count(connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='auxprotect_invdiff'"));
                 assertEquals(List.of("uid", "time", "slot"), primaryKeyColumns(connection));
-            }
-        }
-    }
-
-    @Test
-    public void v21WithOnlyTheCopyLeft_recoversTheCopiedRows() throws Exception {
-        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v21DuplicateInvdiff();
-        int copied = 3;
-        try (Connection connection = TestMigration.openConnection(file)) {
-            // The shape a crash between DROP and RENAME leaves: an empty keyed table and the copy.
-            TestMigration.execute(connection, "DROP TABLE auxprotect_invdiff");
-            TestMigration.execute(connection, Step22InvDiffKey.createStatement("auxprotect_invdiff"));
-            TestMigration.execute(connection, Step22InvDiffKey.createStatement("auxprotect_invdiff_aptemp"));
-            for (int slot = 0; slot < copied; slot++) {
-                TestMigration.execute(connection, "INSERT INTO auxprotect_invdiff_aptemp"
-                                + " (time, uid, slot, qty, blobid, damage) VALUES (?, 1, ?, 64, NULL, NULL)",
-                        MigrationFixtures.INVDIFF_TIME + slot, slot);
-            }
-        }
-        try (TestPlugin ignored = TestMigration.open(file)) {
-            assertEquals(22, TestMigration.readVersion(file));
-            try (Connection connection = TestMigration.openConnection(file)) {
-                assertEquals("the copy holds the only data and must be recovered", copied,
-                        TestMigration.count(connection, "SELECT COUNT(*) FROM auxprotect_invdiff"));
-                assertEquals(List.of(0, 1, 2), slots(connection));
-                assertEquals(List.of("uid", "time", "slot"), primaryKeyColumns(connection));
-                assertFalse("the recovered copy must not stay behind",
-                        TestMigration.tableExists(connection, "auxprotect_invdiff_aptemp"));
-                assertEquals("the recovered table needs the purge index", 1, TestMigration.count(connection,
-                        "SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
-                                + " AND name='idx_auxprotect_invdiff_time_uid'"));
             }
         }
     }

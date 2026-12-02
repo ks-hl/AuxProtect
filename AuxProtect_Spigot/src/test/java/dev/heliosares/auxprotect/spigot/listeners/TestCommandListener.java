@@ -126,7 +126,7 @@ class TestCommandListener {
 
         private boolean handle(String message) {
             Player player = player();
-            return CommandListener.handleOverride(player, message, entries::add, () -> activity++,
+            return CommandListener.handleOverride(player, message, java.util.List.of(), entries::add, () -> activity++,
                     (p, label, args) -> apCalls.add(new Call(label, args)),
                     (p, label, args) -> claiminvCalls.add(new Call(label, args)));
         }

@@ -78,6 +78,26 @@ class TestPane {
     }
 
     @Test
+    void reopen_afterClose_isLiveAndRegistered() {
+        CountingPlayer player = new CountingPlayer();
+        FakeInventory inventory = new FakeInventory();
+        Pane pane = new Pane(Pane.Type.SHOW, player.proxy());
+        pane.setInventory(inventory.proxy());
+        try {
+            pane.close();
+            assertTrue(pane.isCancelled());
+            assertEquals(0, Pane.openPaneCount());
+
+            pane.reopen();
+            assertFalse(pane.isCancelled());
+            assertEquals(1, Pane.openPaneCount());
+        } finally {
+            pane.cancel();
+        }
+        assertEquals(0, Pane.openPaneCount());
+    }
+
+    @Test
     void shutdown_paneWithoutHandler_onlyCloses() {
         CountingPlayer player = new CountingPlayer();
         FakeInventory inventory = new FakeInventory();

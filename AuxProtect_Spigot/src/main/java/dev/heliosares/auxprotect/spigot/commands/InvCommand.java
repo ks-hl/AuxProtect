@@ -61,7 +61,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
     }
 
     public static Inventory makeInventory(IAuxProtect plugin_, Player player, OfflinePlayer target,
-                                          PlayerInventoryRecord inv, long when) {
+                                          PlayerInventoryRecord inv, long when, long snowflake) {
         if (plugin_ instanceof AuxProtectSpigot plugin) {
             final Player targetO = target.getPlayer();
             final String targetName = target.getName() == null ? "unknown" : target.getName();
@@ -70,6 +70,8 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
             Inventory enderinv = Bukkit.getServer().createInventory(enderpane, 27,
                     L.INV_RECOVER_MENU__ENDER_HEADER.translate(targetName, Language.getOptionalS(targetName), TimeUtil.millisToString(System.currentTimeMillis() - when)));
             enderinv.setContents(inv.ender());
+            enderpane.setInventory(enderinv);
+            AtomicBoolean toEnder = new AtomicBoolean();
 
             Pane pane = new Pane(Type.SHOW, player);
             String ago = TimeUtil.millisToString(System.currentTimeMillis() - when);
@@ -91,7 +93,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                         plugin.getTaskScheduler().runFor(player, player::closeInventory);
                         player.sendMessage(L.COMMAND__LOOKUP__LOOKING.translate());
                         try {
-                            update(plugin, player, when);
+                            update(plugin, player, snowflake);
                         } catch (BusyException e) {
                             player.sendMessage(L.DATABASE_BUSY.translate());
                             return;
@@ -130,27 +132,31 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                     pane.addButton(49, Material.GRAY_STAINED_GLASS_PANE, null,
                             L.INV_RECOVER_MENU__BUTTON__FORCE_UNAVAILABLE__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__FORCE_UNAVAILABLE__HOVER.translateList());
                 }
-                pane.addButton(50, Material.GREEN_STAINED_GLASS_PANE, () -> plugin.runAsync(() -> {
+                pane.addButton(50, Material.GREEN_STAINED_GLASS_PANE, () -> {
                     if (closed.get()) return;
                     closed.set(true);
-                    plugin.getTaskScheduler().runFor(player, player::closeInventory);
+                    // Read the menu on the click thread; the async task below only sees the copy.
                     ItemStack[] output = new ItemStack[45];
                     for (int i = 0; i < output.length; i++) {
-                        output[i] = mainInv.getItem(i);
+                        ItemStack item = mainInv.getItem(i);
+                        output[i] = item == null ? null : item.clone();
                     }
-                    byte[] recover = null;
+                    plugin.getTaskScheduler().runFor(player, player::closeInventory);
+                    plugin.runAsync(() -> {
+                    byte[] recover;
                     try {
                         recover = InvSerialization.toByteArray(output);
                     } catch (Exception e1) {
                         plugin.warning("Error serializing inventory recovery");
                         plugin.print(e1);
                         player.sendMessage(Language.translate(L.ERROR));
+                        return;
                     }
                     try {
                         plugin.getSqlManager().getUserManager().setPendingInventory(plugin.getSqlManager()
                                         .getUserManager().getUID("$" + target.getUniqueId(), true),
                                 recover);
-                        update(plugin, player, when);
+                        update(plugin, player, snowflake);
                     } catch (Exception e) {
                         plugin.print(e);
                         player.sendMessage(L.ERROR.translate());
@@ -178,11 +184,16 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
 
                     plugin.getTaskScheduler().runFor(player, () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false,
                             player.getLocation(), AuxProtectSpigot.getLabel(target), "regular")));
-                }), L.INV_RECOVER_MENU__BUTTON__RECOVER__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__RECOVER__HOVER.translateList());
+                    });
+                }, L.INV_RECOVER_MENU__BUTTON__RECOVER__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__RECOVER__HOVER.translateList());
             }
             int space = 53;
             pane.addButton(space--, Material.RED_STAINED_GLASS_PANE, player::closeInventory, L.INV_RECOVER_MENU__BUTTON__CLOSE.translate());
-            pane.addButton(space--, Material.BLACK_STAINED_GLASS_PANE, () -> player.openInventory(enderinv), L.INV_RECOVER_MENU__BUTTON__ENDER_CHEST.translate());
+            pane.addButton(space--, Material.BLACK_STAINED_GLASS_PANE, () -> {
+                toEnder.set(true);
+                enderpane.reopen();
+                player.openInventory(enderinv);
+            }, L.INV_RECOVER_MENU__BUTTON__ENDER_CHEST.translate());
             // TODO zz backpack goes here
             pane.addButton(space, Material.GREEN_STAINED_GLASS_PANE, null,
                     inv.exp() >= 0 ? (L.INV_RECOVER_MENU__BUTTON__XP__HAD.translate(inv.exp())) : L.INV_RECOVER_MENU__BUTTON__XP__ERROR.translate());
@@ -209,7 +220,14 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                 i1++;
             }
 
-            enderpane.onClose((p) -> plugin.getTaskScheduler().runForLater(player, () -> player.openInventory(mainInv), 1));
+            pane.onClose(p -> {
+                // Closing the main menu for good also retires the ender chest pane.
+                if (!toEnder.getAndSet(false)) enderpane.cancel();
+            });
+            enderpane.onClose(p -> plugin.getTaskScheduler().runForLater(player, () -> {
+                pane.reopen();
+                player.openInventory(mainInv);
+            }, 1));
             return mainInv;
         }
         return null;
@@ -217,11 +235,16 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
 
     public static final DateTimeFormatter ratedByDateFormatter = DateTimeFormatter.ofPattern("ddMMMyy HHmm");
 
-    private static void update(IAuxProtect plugin, Player staff, long time) throws SQLException, BusyException {
-        plugin.getSqlManager().execute(
+    /** Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row. */
+    private static void update(IAuxProtect plugin, Player staff, long snowflake) throws SQLException, BusyException {
+        if (snowflake <= 0) return;
+        int rows = plugin.getSqlManager().executeReturnRows(
                 "UPDATE " + Table.AUXPROTECT_INVENTORY + " SET data=" + plugin.getSqlManager().concat("ifnull(data,'')", "?") + " WHERE time=? AND action_id=?",
                 30000L, LocalDateTime.now().format(ratedByDateFormatter) + ": Recovered by " + staff.getName() + "; ",
-                time, EntryAction.INVENTORY.id);
+                snowflake, EntryAction.INVENTORY.id);
+        if (rows == 0) {
+            plugin.warning("Could not mark the inventory entry " + snowflake + " as recovered");
+        }
     }
 
     @Override
@@ -278,7 +301,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                 sender.sendLang(L.ERROR);
                 return;
             }
-            openSync(plugin, player, makeInventory(plugin, player, target, inv, entry.getTime()));
+            openSync(plugin, player, makeInventory(plugin, player, target, inv, entry.getTime(), entry.getSnowflake()));
         } else if (entry.hasBlob() && entry.getAction().getTable() == Table.AUXPROTECT_INVENTORY) {
             Pane pane = new Pane(Type.SHOW, player);
             try {

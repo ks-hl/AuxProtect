@@ -17,11 +17,6 @@ public final class Step21WidenBlobs implements MigrationStep {
     }
 
     @Override
-    public boolean warrantsBackup() {
-        return false;
-    }
-
-    @Override
     public boolean hasPostTable() {
         return true;
     }

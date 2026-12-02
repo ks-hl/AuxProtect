@@ -124,7 +124,7 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
             return;
         }
 
-        Inventory output = InvCommand.makeInventory(plugin, player, targetP, inv.inventory(), time);
+        Inventory output = InvCommand.makeInventory(plugin, player, targetP, inv.inventory(), time, 0L);
 
         sender.sendMessageRaw(String.format("&fDisplaying inventory of &9%s&f from &9%s ago &7(%s)",
                 targetP.getName(), TimeUtil.millisToString(System.currentTimeMillis() - time), time + "e"));

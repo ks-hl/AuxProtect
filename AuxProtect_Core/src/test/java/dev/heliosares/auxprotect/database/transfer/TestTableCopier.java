@@ -268,7 +268,7 @@ public class TestTableCopier {
     }
 
     @Test
-    public void copyAll_mysqlSource_raisesAndRestoresNetWriteTimeout() throws Exception {
+    public void copyAll_mysqlSource_raisesNetWriteTimeoutThenResetsToDefault() throws Exception {
         try (Connection source = open("timeout-source.db");
              Connection destination = open("timeout-destination.db")) {
             for (Connection connection : List.of(source, destination)) {
@@ -282,51 +282,25 @@ public class TestTableCopier {
 
             List<String> executed = new ArrayList<>();
             assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed, 60), "", destination, "", 512, null));
+                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed), "", destination, "", 512, null));
             assertEquals(List.of(
-                    "SELECT @@SESSION.net_write_timeout",
                     "SET SESSION net_write_timeout = 3600",
                     "SELECT * FROM auxprotect_main",
-                    "SET SESSION net_write_timeout = 60"), executed);
+                    "SET SESSION net_write_timeout = DEFAULT"), executed);
 
             executed.clear();
             assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(timeoutRecordingSource(source, "SQLite", executed, 60), "", destination, "", 512, null));
-            assertFalse("an SQLite source must run neither the read nor the SET: " + executed,
+                    TableCopier.copyAll(timeoutRecordingSource(source, "SQLite", executed), "", destination, "", 512, null));
+            assertFalse("an SQLite source must issue no SET: " + executed,
                     executed.stream().anyMatch(sql -> sql.contains("net_write_timeout")));
-        }
-    }
-
-    @Test
-    public void copyAll_nullNetWriteTimeout_readsButNeverSets() throws Exception {
-        try (Connection source = open("null-timeout-source.db");
-             Connection destination = open("null-timeout-destination.db")) {
-            for (Connection connection : List.of(source, destination)) {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
-                }
-            }
-            try (Statement statement = source.createStatement()) {
-                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
-            }
-
-            List<String> executed = new ArrayList<>();
-            assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed, null), "", destination, "", 512, null));
-            assertTrue("the read must still run: " + executed,
-                    executed.contains("SELECT @@SESSION.net_write_timeout"));
-            assertEquals("a NULL read leaves nothing to restore, so nothing may be set",
-                    List.of("SELECT @@SESSION.net_write_timeout", "SELECT * FROM auxprotect_main"), executed);
         }
     }
 
     /**
      * Wraps a real connection so it reports {@code product}, recording every statement that runs on
-     * it and answering the net_write_timeout read with {@code netWriteTimeout}; a null value makes
-     * the read return a NULL row.
+     * it and swallowing the net_write_timeout SET statements.
      */
-    private static Connection timeoutRecordingSource(Connection real, String product, List<String> executed,
-                                                     Integer netWriteTimeout) throws SQLException {
+    private static Connection timeoutRecordingSource(Connection real, String product, List<String> executed) throws SQLException {
         DatabaseMetaData realMeta = real.getMetaData();
         DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
@@ -342,13 +316,13 @@ public class TestTableCopier {
                         Statement statement = args != null && args.length == 2
                                 ? real.createStatement((Integer) args[0], (Integer) args[1])
                                 : real.createStatement();
-                        return executingStatement(statement, executed, netWriteTimeout);
+                        return executingStatement(statement, executed);
                     }
                     return invoke(real, method, args);
                 });
     }
 
-    private static Statement executingStatement(Statement real, List<String> executed, Integer netWriteTimeout) {
+    private static Statement executingStatement(Statement real, List<String> executed) {
         return (Statement) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
                 (proxy, method, args) -> {
@@ -358,9 +332,6 @@ public class TestTableCopier {
                         case "executeQuery": {
                             String sql = (String) args[0];
                             executed.add(sql);
-                            if (sql.contains("@@SESSION.net_write_timeout")) {
-                                return netWriteTimeout == null ? nullIntResultSet() : singleIntResultSet(netWriteTimeout);
-                            }
                             return invoke(real, method, args);
                         }
                         case "execute": {
@@ -369,53 +340,6 @@ public class TestTableCopier {
                         }
                         default:
                             return invoke(real, method, args);
-                    }
-                });
-    }
-
-    /** One row whose only column reads as NULL. */
-    private static ResultSet nullIntResultSet() {
-        boolean[] pending = {true};
-        return (ResultSet) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{ResultSet.class},
-                (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "next": {
-                            boolean more = pending[0];
-                            pending[0] = false;
-                            return more;
-                        }
-                        case "getInt":
-                            return 0;
-                        case "wasNull":
-                            return true;
-                        case "close":
-                            return null;
-                        default:
-                            throw new UnsupportedOperationException(method.getName());
-                    }
-                });
-    }
-
-    private static ResultSet singleIntResultSet(int value) {
-        boolean[] pending = {true};
-        return (ResultSet) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{ResultSet.class},
-                (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "next": {
-                            boolean more = pending[0];
-                            pending[0] = false;
-                            return more;
-                        }
-                        case "getInt":
-                            return value;
-                        case "wasNull":
-                            return false;
-                        case "close":
-                            return null;
-                        default:
-                            throw new UnsupportedOperationException(method.getName());
                     }
                 });
     }

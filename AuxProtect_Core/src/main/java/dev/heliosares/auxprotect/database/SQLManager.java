@@ -22,7 +22,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.sql.Blob;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -349,8 +348,12 @@ public class SQLManager extends ConnectionManager {
         return plugin.getAPConfig().getDebug() >= 5;
     }
 
+    /**
+     * Writes a consistent copy of the SQLite database, including commits still in the WAL.
+     * Returns the file path, or null on MySQL or when the copy failed.
+     */
     @Nullable
-    public String backup() {
+    public String backup(Connection connection) {
         if (isMySQL()) return null;
 
         File backup = new File(sqliteFile.getParentFile(), "backups/backup-v" + migrationmanager.getVersion() + "-" + System.currentTimeMillis() + ".db");
@@ -360,9 +363,11 @@ public class SQLManager extends ConnectionManager {
         }
 
         try {
-            Files.copy(sqliteFile.toPath(), backup.toPath());
-        } catch (IOException e) {
-            plugin.warning("Failed to create backup.");
+            MigrationBackups.writeBackup(connection, backup);
+        } catch (SQLException e) {
+            plugin.warning("Failed to create backup: " + e.getMessage());
+            plugin.print(e);
+            return null;
         }
         return backup.getAbsolutePath();
     }

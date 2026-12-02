@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.database;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import dev.kshl.kshlib.function.ConnectionFunction;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -55,6 +57,27 @@ public class TestSQLManager {
             var field = SQLManager.class.getDeclaredField("instance");
             field.setAccessible(true);
             field.set(null, null);
+        }
+    }
+
+    @Test
+    public void backup_rowWrittenJustBefore_isInTheBackupFileWithoutACheckpoint() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "backup-source.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLManager sql = plugin.getSqlManager();
+            String lasts = Table.AUXPROTECT_LASTS.toString();
+            sql.execute((ConnectionFunction<Boolean>) c -> {
+                sql.execute(c, "INSERT INTO " + lasts + " (name, value) VALUES (?, ?)", 31, 424242L);
+                return true;
+            }, 3000L);
+
+            String path = sql.execute((ConnectionFunction<String>) c -> sql.backup(c), 3000L);
+            assertNotNull("a successful backup returns its path", path);
+            assertTrue(new File(path).isFile());
+            try (Connection c = TestMigration.openConnection(new File(path))) {
+                assertEquals("the row must be in the backup", 1,
+                        TestMigration.count(c, "SELECT COUNT(*) FROM " + lasts + " WHERE name = 31 AND value = 424242"));
+            }
         }
     }
 

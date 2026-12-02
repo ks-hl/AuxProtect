@@ -1,5 +1,7 @@
 package dev.heliosares.auxprotect.velocity;
 
+import dev.heliosares.auxprotect.utils.CommandRedaction;
+import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
@@ -29,9 +31,11 @@ public class APVListener {
         }
     }
 
-    @Subscribe
+    @Subscribe(order = PostOrder.LAST)
     public void on(CommandExecuteEvent e) {
-        String command = "/" + e.getCommand().trim();
+        // A command forwarded to the backend reports isAllowed() false but still runs; only a denied one is skipped.
+        if (!e.getResult().isAllowed() && !e.getResult().isForwardToServer()) return;
+        String command = CommandRedaction.redact("/" + e.getCommand().trim(), plugin.getAPConfig().getHiddenCommandArguments());
         plugin.getProxy().getEventManager().fire(new APCommandLoggedEvent(e.getCommandSource(), command)).thenAccept(result -> {
             if (!result.getResult().isAllowed()) return;
 
@@ -84,6 +88,7 @@ public class APVListener {
     public void onPlayerDisconnectEvent(DisconnectEvent e) {
         plugin.add(new DbEntry(AuxProtectVelocity.getLabel(e.getPlayer()), EntryAction.SESSION, false, "", ""));
         plugin.removeOfflineAPPlayers(e.getPlayer().getUniqueId());
+        LookupCommand.forgetResults(e.getPlayer().getUniqueId());
     }
 
 }

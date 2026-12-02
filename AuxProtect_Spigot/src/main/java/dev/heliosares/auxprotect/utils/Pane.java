@@ -126,6 +126,12 @@ public class Pane implements InventoryHolder {
         openPanes.remove(this);
     }
 
+    /** Makes a closed or cancelled pane live again, for a menu reopened after a sub-menu. */
+    public void reopen() {
+        cancelled = false;
+        openPanes.add(this);
+    }
+
     public void cancel() {
         openPanes.remove(this);
         cancelled = true;

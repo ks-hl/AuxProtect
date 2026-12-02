@@ -193,14 +193,17 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                     return;
                 }
                 plugin.runAsync(() -> {
-                    String backup;
+                    String backup = null;
                     try {
-                        backup = plugin.getSqlManager().execute((ConnectionFunction<String>) connection -> plugin.getSqlManager().backup(), 30000L);
+                        backup = plugin.getSqlManager().execute((ConnectionFunction<String>) connection -> plugin.getSqlManager().backup(connection), 30000L);
                     } catch (Exception e) {
                         plugin.print(e);
+                    }
+                    if (backup == null) {
+                        sender.sendMessageRaw("&cBackup failed; see the console for the reason.");
                         return;
                     }
-                    if (backup != null) sender.sendLang(Language.L.COMMAND__AP__BACKUP_CREATED, backup);
+                    sender.sendLang(Language.L.COMMAND__AP__BACKUP_CREATED, backup);
                 });
                 return;
             } else if (args[0].equalsIgnoreCase("export") || args[0].equalsIgnoreCase("import")) {

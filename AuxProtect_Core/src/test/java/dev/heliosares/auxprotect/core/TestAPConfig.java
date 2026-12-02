@@ -4,6 +4,7 @@ import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Covers the Towny balance interval keys: the shipped townbalance/nationbalance names and the old ones.
@@ -52,6 +53,22 @@ public class TestAPConfig {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "")) {
             assertEquals(5000L, plugin.getAPConfig().getTownBankInterval());
             assertEquals(5000L, plugin.getAPConfig().getNationBankInterval());
+        }
+    }
+
+    @Test
+    public void hiddenCommandArguments_missingKey_defaultsToTheAuthCommands() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "Actions:\n  pos:\n    Interval: 1\n")) {
+            assertTrue(plugin.getAPConfig().getHiddenCommandArguments().contains("login"));
+            assertTrue(plugin.getAPConfig().getHiddenCommandArguments().contains("register"));
+        }
+    }
+
+    @Test
+    public void hiddenCommandArguments_configuredList_isUsedExactly() throws Exception {
+        String config = "Actions:\n  command:\n    Hide-Arguments: [foo]\n";
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            assertEquals(java.util.List.of("foo"), plugin.getAPConfig().getHiddenCommandArguments());
         }
     }
 }

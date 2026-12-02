@@ -187,36 +187,6 @@ public class TestStep22MariaDb {
     }
 
     @Test
-    public void copyLeftByACrashedRebuild_isRecovered() throws Exception {
-        long time = System.currentTimeMillis() - 1000;
-        try (Connection connection = openSchemaConnection()) {
-            // The shape a crash between DROP and RENAME leaves: an empty keyed table and the copy.
-            execute(connection, "DROP TABLE " + INVDIFF);
-            execute(connection, Step22InvDiffKey.createStatement(INVDIFF));
-            execute(connection, Step22InvDiffKey.createStatement(INVDIFF + "_aptemp"));
-            for (int slot = 0; slot < 3; slot++) {
-                insertInvdiff(connection, INVDIFF + "_aptemp", time, 1, slot, 64 + slot);
-            }
-        }
-
-        try (TestPlugin plugin = open()) {
-            assertEquals(22, plugin.getSqlManager().getVersion());
-        }
-
-        try (Connection connection = openSchemaConnection()) {
-            assertEquals("the copy holds the only data and must be recovered", 3,
-                    count(connection, "SELECT COUNT(*) FROM " + INVDIFF));
-            assertEquals(List.of("uid", "time", "slot"), primaryKeyColumns(connection));
-            assertEquals("the recovered table needs the purge index", List.of("time", "uid"),
-                    indexColumns(connection, "idx_auxprotect_invdiff_time_uid"));
-            assertEquals("every copied qty must arrive", List.of(64, 65, 66), quantities(connection));
-        }
-        assertEquals(0, tempTables());
-        assertTrue("the recovery must be logged: " + LOG,
-                loggedLine("Recovered " + INVDIFF + " from " + INVDIFF + "_aptemp (3 rows)") != null);
-    }
-
-    @Test
     public void explain_onMigratedDatabase_returnsAPlan() throws Exception {
         long time = System.currentTimeMillis() - 1000;
         try (Connection connection = openSchemaConnection()) {

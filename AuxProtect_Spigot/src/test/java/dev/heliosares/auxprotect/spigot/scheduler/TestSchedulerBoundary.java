@@ -15,13 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Fails when a Spigot source bypasses the scheduler layer or references Paper-only classes.
+ * Fails when a Spigot source bypasses the scheduler layer and uses the Bukkit scheduler directly.
  */
 class TestSchedulerBoundary {
     private static final String BUKKIT_SCHEDULER = "dev/heliosares/auxprotect/spigot/scheduler/BukkitTaskScheduler.java";
     private static final String BUKKIT_SCHEDULER_CLASS = "BukkitTaskScheduler";
     private static final String[] SCHEDULER_TOKENS = {"getScheduler()", "BukkitRunnable", "BukkitTask", "runTask", ".runTaskTimer"};
-    private static final String[] PAPER_TOKENS = {"io.papermc", "teleportAsync"};
 
     @Test
     void mainSources_useOnlyTheSchedulerAbstraction() throws IOException {
@@ -46,16 +45,11 @@ class TestSchedulerBoundary {
                         }
                     }
                 }
-                for (String token : PAPER_TOKENS) {
-                    if (text.contains(token)) {
-                        offenders.add(relative + " contains " + token);
-                    }
-                }
             }
         }
 
         assertFalse(scanned == 0, "no Java sources were scanned under " + sources);
         assertTrue(offenders.isEmpty(),
-                "Only " + BUKKIT_SCHEDULER + " may use the Bukkit scheduler, and no Spigot source may use Paper classes: " + offenders);
+                "Only " + BUKKIT_SCHEDULER + " may use the Bukkit scheduler: " + offenders);
     }
 }

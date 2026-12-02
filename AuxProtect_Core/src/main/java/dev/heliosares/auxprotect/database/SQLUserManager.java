@@ -39,12 +39,14 @@ public class SQLUserManager {
         }
         usernames.put(uid, name);
         sql.executeTransaction(connection -> {
-            int ipID = getUID(connection, ip, true);
-            // Record the address only when this player has none for it yet. The query is scoped to
-            // the player: another player's row must not suppress this one's.
-            if (!sql.query(connection, "SELECT 1 FROM " + Table.AUXPROTECT_LONGTERM
-                    + " WHERE target_id=? AND uid=? AND action_id=?", ResultSet::next, ipID, uid, EntryAction.IP.id)) {
-                plugin.add(new DbEntry("$" + uuid, EntryAction.IP, false, ip, ""));
+            if (EntryAction.IP.isEnabled()) {
+                int ipID = getUID(connection, ip, true);
+                // Record the address only when this player has none for it yet. The query is scoped to
+                // the player: another player's row must not suppress this one's.
+                if (!sql.query(connection, "SELECT 1 FROM " + Table.AUXPROTECT_LONGTERM
+                        + " WHERE target_id=? AND uid=? AND action_id=?", ResultSet::next, ipID, uid, EntryAction.IP.id)) {
+                    plugin.add(new DbEntry("$" + uuid, EntryAction.IP, false, ip, ""));
+                }
             }
             String stmt = String.format("""
                     SELECT value

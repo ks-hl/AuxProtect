@@ -19,14 +19,6 @@ public interface MigrationStep {
         return true;
     }
 
-    /**
-     * Whether a run of this step is worth a pre-migration backup. A step that changes nothing a
-     * backup could restore on SQLite, such as widening a column on MySQL, answers false.
-     */
-    default boolean warrantsBackup() {
-        return true;
-    }
-
     /** Whether {@link #preTable(MigrationContext)} has work to do. */
     default boolean hasPreTable() {
         return false;
