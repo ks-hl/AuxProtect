@@ -176,6 +176,10 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             print(e1);
         }
 
+        if (UpdateChecker.isDevelopmentBuild(getDescription().getVersion())) {
+            warning("AuxProtect " + getDescription().getVersion() + " is a development build. The update checker is disabled.");
+        }
+
         debug("Compatibility version: " + MinecraftVersion.current(), 1);
 
         String user = null;
@@ -389,6 +393,8 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     }
 
     private void checkForUpdates() {
+        // A development build never asks for updates, whatever the config says.
+        if (UpdateChecker.isDevelopmentBuild(getDescription().getVersion())) return;
         if (config.shouldCheckForUpdates() && System.currentTimeMillis() - lastCheckedForUpdate > 1000 * 60 * 60) {
             lastCheckedForUpdate = System.currentTimeMillis();
             debug("Checking for updates...", 1);

@@ -361,7 +361,7 @@ public class LookupManager {
                             entry.setBlobID(blobid);
                         }
                         output.add(entry);
-                        if (++count >= SQLManager.MAX_LOOKUP_SIZE) {
+                        if (++count > SQLManager.MAX_LOOKUP_SIZE) {
                             throw new LookupException(Language.L.COMMAND__LOOKUP__TOOMANY, count);
                         }
                     }

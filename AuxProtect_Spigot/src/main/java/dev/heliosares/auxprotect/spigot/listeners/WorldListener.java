@@ -57,7 +57,7 @@ public class WorldListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(ignoreCancelled = true)
     public void on(BlockDispenseLootEvent e) {
         for (ItemStack loot : e.getDispensedLoot()) {
             SingleItemEntry sie = new SingleItemEntry(

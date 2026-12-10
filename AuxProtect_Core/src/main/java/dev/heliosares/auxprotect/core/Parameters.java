@@ -20,6 +20,7 @@ import lombok.Getter;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -37,7 +38,7 @@ public class Parameters implements Cloneable {
     private final IAuxProtect plugin;
     @Getter
     private final Set<Long> exactTime = new HashSet<>();
-    private final Set<String> uids = new HashSet<>();
+    private final Set<Integer> uids = new HashSet<>();
     @Getter
     private final Set<String> targets = new HashSet<>();
     @Getter
@@ -276,8 +277,7 @@ public class Parameters implements Cloneable {
         parameters.target(targetstr);
         parameters.data(datastr);
         if (parameters.flags.contains(Flag.COMBINE_USER_TARGET)) {
-            parameters.uids.addAll(parameters.targets);
-            parameters.targets.addAll(parameters.uids);
+            parameters.combineUserTarget();
         }
         if ((!parameters.datas.isEmpty() || !parameters.targets.isEmpty()) && (parameters.actions.contains(EntryAction.SESSION.id) || parameters.actions.contains(EntryAction.SESSION.idPos))) {
             if (!APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender)) {
@@ -577,13 +577,37 @@ public class Parameters implements Cloneable {
         if (table.hasStringTarget()) {
             targets.addAll(split(param));
         } else {
-            targets.addAll(userTargetParamToList(param));
+            for (int id : userTargetParamToList(param)) targets.add(Integer.toString(id));
         }
         return this;
     }
 
-    private List<String> userTargetParamToList(String param) throws LookupException {
-        List<String> out = new ArrayList<>();
+    /**
+     * Searches the users as targets and the targets as users.
+     * On a table whose target is typed text (commands, lookup log) the flag does nothing.
+     */
+    private void combineUserTarget() {
+        if (table != null && table.hasStringTarget()) return;
+        Set<Integer> fromTargets = new HashSet<>(numericTargets());
+        List<String> fromUsers = uids.stream().map(String::valueOf).toList();
+        uids.addAll(fromTargets);
+        targets.addAll(fromUsers);
+    }
+
+    /** The targets that are numbers, for tables that store the target as an id. */
+    private List<Integer> numericTargets() {
+        List<Integer> out = new ArrayList<>();
+        for (String target : targets) {
+            try {
+                out.add(Integer.parseInt(target));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private List<Integer> userTargetParamToList(String param) throws LookupException {
+        List<Integer> out = new ArrayList<>();
         for (String user : param.split(",")) {
             int uid;
             int resolvedID;
@@ -597,11 +621,11 @@ public class Parameters implements Cloneable {
             }
             boolean good = false;
             if (uid > 0) {
-                out.add(Integer.toString(uid));
+                out.add(uid);
                 good = true;
             }
             if (resolvedID > 0) {
-                out.add(Integer.toString(resolvedID));
+                out.add(resolvedID);
                 good = true;
             }
             if (!good) throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, user);
@@ -704,7 +728,7 @@ public class Parameters implements Cloneable {
         }
 
         if (uid > 0) {
-            uids.add(Integer.toString(uid));
+            uids.add(uid);
         } else {
             throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, uuid);
         }
@@ -815,7 +839,7 @@ public class Parameters implements Cloneable {
     // ------------------- GETTERS -------------------
     // -----------------------------------------------
 
-    public Set<String> getUIDs() {
+    public Set<Integer> getUIDs() {
         return uids;
     }
 
@@ -903,7 +927,7 @@ public class Parameters implements Cloneable {
                 }
             } else {
                 stmt.append("target_id IN ");
-                stmt.append(toGroup(targets));
+                stmt.append(toGroup(numericTargets()));
             }
 
             stmts.add((negateTarget ? "NOT " : "") + stmt + ")");
@@ -1047,10 +1071,10 @@ public class Parameters implements Cloneable {
                 && legacyId > 0 && ownerId > 0 && ownerId != legacyId && legacyCutoff > 0;
     }
 
-    private String toGroup(Set<?> set) {
+    private String toGroup(Collection<? extends Number> numbers) {
         StringBuilder stmt = new StringBuilder("(");
         boolean first = true;
-        for (Object id : set) {
+        for (Number id : numbers) {
             if (first) {
                 first = false;
             } else {

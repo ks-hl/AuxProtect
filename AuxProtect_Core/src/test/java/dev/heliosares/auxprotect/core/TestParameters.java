@@ -9,6 +9,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
@@ -70,6 +71,55 @@ public class TestParameters {
             assertTrue("both parties must sit inside one negated parenthesis: " + sql,
                     sql.contains("NOT (uid IN (") && sql.contains(") OR target_id2 IN ("));
             assertTrue(sql.indexOf("NOT (uid IN (") < sql.indexOf("OR target_id2 IN ("));
+        }
+    }
+
+    @Test
+    public void parse_combineOnCommandTable_leavesTypedTargetsAndAddsNoUser() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            plugin.getSqlManager().getUserManager().getUID("Tester", true);
+            Parameters parameters = Parameters.parse(null,
+                    new String[]{"lookup", "a:command", "#combine_user_target", "target:Tester,zzzunknown"});
+            assertTrue(parameters.getUIDs().isEmpty());
+            assertEquals(Set.of("Tester", "zzzunknown"), parameters.getTargets());
+        }
+    }
+
+    @Test
+    public void parse_combineWithUserOnCommandTable_addsNoTarget() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String user = "$" + UUID.randomUUID();
+            int uid = plugin.getSqlManager().getUserManager().getUID(user, true);
+            Parameters parameters = Parameters.parse(null,
+                    new String[]{"lookup", "a:command", "u:" + user, "#combine_user_target"});
+            assertEquals(Set.of(uid), parameters.getUIDs());
+            assertTrue(parameters.getTargets().isEmpty());
+        }
+    }
+
+    @Test
+    public void parse_combineOnLookupTable_addsNothing() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String user = "$" + UUID.randomUUID();
+            int uid = plugin.getSqlManager().getUserManager().getUID(user, true);
+            Parameters parameters = Parameters.parse(null,
+                    new String[]{"lookup", "a:lookup", "u:" + user, "#combine_user_target"});
+            assertEquals(Set.of(uid), parameters.getUIDs());
+            assertTrue(parameters.getTargets().isEmpty());
+        }
+    }
+
+    @Test
+    public void parse_combineOnIdTargetTable_putsBothIdsOnBothSides() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String user = "$" + UUID.randomUUID();
+            String target = "$" + UUID.randomUUID();
+            int userId = plugin.getSqlManager().getUserManager().getUID(user, true);
+            int targetId = plugin.getSqlManager().getUserManager().getUID(target, true);
+            Parameters parameters = Parameters.parse(null,
+                    new String[]{"lookup", "a:session", "u:" + user, "target:" + target, "#combine_user_target"});
+            assertEquals(Set.of(userId, targetId), parameters.getUIDs());
+            assertEquals(Set.of(Integer.toString(userId), Integer.toString(targetId)), parameters.getTargets());
         }
     }
 }

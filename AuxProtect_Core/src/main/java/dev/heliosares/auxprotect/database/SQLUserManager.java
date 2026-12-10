@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class SQLUserManager {
@@ -217,6 +218,26 @@ public class SQLUserManager {
                 }
             }
         }, 30000L);
+    }
+
+    /**
+     * Stores a pending inventory only when the player has none; returns false, storing nothing, when one is unclaimed.
+     */
+    public boolean addPendingInventory(int uid, byte[] blob) throws SQLException, BusyException {
+        if (uid <= 0 || blob == null) {
+            throw new IllegalArgumentException();
+        }
+        long time = System.currentTimeMillis();
+        AtomicBoolean added = new AtomicBoolean();
+        sql.executeTransaction(connection -> {
+            try {
+                sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?)", time, uid, blob);
+                added.set(true);
+            } catch (SQLException e) {
+                if (!sql.isConstraintViolation(e)) throw e;
+            }
+        }, 30000L);
+        return added.get();
     }
 
     /**

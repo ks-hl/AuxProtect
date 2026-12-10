@@ -128,6 +128,7 @@ public class Language {
         COMMAND__INV__NOTIFY_PLAYER_CLAIM_ALT,
         COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM,
         COMMAND__INV__NOTIFY_PLAYER_WAITING,
+        COMMAND__INV__PENDING_EXISTS("target"),
         COMMAND__INV__RECOVERED("admin", "target", "optional_s", "time"),
         COMMAND__INV__SUCCESS("target", "optional_s"),
         COMMAND__LOOKUP__ACTION_NEGATE,

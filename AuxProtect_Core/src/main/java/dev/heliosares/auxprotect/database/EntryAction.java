@@ -278,7 +278,8 @@ public class EntryAction {
                     equals(SESSION) ||
                     equals(CONNECT) ||
                     equals(PLUGINLOAD) ||
-                    equals(KICK);
+                    equals(KICK) ||
+                    equals(LOOKUP);
         } else if (plugin.getPlatform().getLevel() == PlatformType.Level.SERVER) {
             return !equals(MSG) && !equals(CONNECT);
         }

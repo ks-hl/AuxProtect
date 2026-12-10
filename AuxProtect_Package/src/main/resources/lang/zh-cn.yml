@@ -34,6 +34,7 @@ command:
     notify-player: '&p管理员 &s恢复了您在时间 &p<time> &s的背包。'
     notify-player-ensure-room: '&t请确保在领取之前您的背包有足够的空间！'
     item-viewer: '物品查看器'
+    pending-exists: '&c玩家 <target> 有一个尚未领取的可领取背包。请先让其领取，或使用 /claiminv <target> 取消。'
   claiminv:
     cancelled-other: '&a您取消了玩家 &p<target> &s的可领取背包。'
     cancelled: '&c您的可领取背包已取消。'

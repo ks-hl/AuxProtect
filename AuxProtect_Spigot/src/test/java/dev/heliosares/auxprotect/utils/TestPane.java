@@ -78,6 +78,32 @@ class TestPane {
     }
 
     @Test
+    void shutdown_handlerThrows_doesNotClearAndStillClosesOthers() {
+        CountingPlayer failingPlayer = new CountingPlayer();
+        CountingPlayer otherPlayer = new CountingPlayer();
+        FakeInventory failingInventory = new FakeInventory();
+        FakeInventory otherInventory = new FakeInventory();
+        AtomicReference<ItemStack[]> saved = new AtomicReference<>();
+        Pane failing = new Pane(Pane.Type.CLAIM, failingPlayer.proxy());
+        failing.setInventory(failingInventory.proxy());
+        failing.onShutdown(contents -> {
+            throw new RuntimeException("expected by this test");
+        });
+        Pane other = new Pane(Pane.Type.CLAIM, otherPlayer.proxy());
+        other.setInventory(otherInventory.proxy());
+        other.onShutdown(saved::set);
+
+        Pane.shutdown();
+
+        assertFalse(failingInventory.cleared.get(), "items that were not saved must not be cleared");
+        assertSame(otherInventory.contents, saved.get(), "the other pane must still be saved");
+        assertTrue(otherInventory.cleared.get(), "the saved inventory must be cleared");
+        assertEquals(1, failingPlayer.closed.get());
+        assertEquals(1, otherPlayer.closed.get());
+        assertEquals(0, Pane.openPaneCount());
+    }
+
+    @Test
     void reopen_afterClose_isLiveAndRegistered() {
         CountingPlayer player = new CountingPlayer();
         FakeInventory inventory = new FakeInventory();
@@ -127,6 +153,38 @@ class TestPane {
         assertEquals(0, handlerCalls.get(), "a cancelled pane's handler must not run");
         assertEquals(0, player.closed.get(), "a cancelled pane is not in the registry, so it is not closed");
         assertEquals(0, Pane.openPaneCount());
+    }
+
+    @Test
+    void isOpen_claimPane_true() {
+        Pane pane = new Pane(Pane.Type.CLAIM, new CountingPlayer().proxy());
+        try {
+            assertTrue(Pane.isOpen(pane, Pane.Type.CLAIM));
+        } finally {
+            pane.cancel();
+        }
+    }
+
+    @Test
+    void isOpen_showPaneAskedForClaim_false() {
+        Pane pane = new Pane(Pane.Type.SHOW, new CountingPlayer().proxy());
+        try {
+            assertFalse(Pane.isOpen(pane, Pane.Type.CLAIM));
+        } finally {
+            pane.cancel();
+        }
+    }
+
+    @Test
+    void isOpen_cancelledClaimPane_false() {
+        Pane pane = new Pane(Pane.Type.CLAIM, new CountingPlayer().proxy());
+        pane.cancel();
+        assertFalse(Pane.isOpen(pane, Pane.Type.CLAIM));
+    }
+
+    @Test
+    void isOpen_nullHolder_false() {
+        assertFalse(Pane.isOpen(null, Pane.Type.CLAIM));
     }
 
     /**

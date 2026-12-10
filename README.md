@@ -15,13 +15,13 @@ Setup, commands, permissions and database guides (including /ap import and /ap e
   <dependency>
       <groupId>com.github.ks-hl.AuxProtect</groupId>
       <artifactId>AuxProtect_Core</artifactId>
-      <version>1.4-pre1</version>
+      <version>1.4-pre.1</version>
       <scope>provided</scope>
   </dependency>
   <dependency>
       <groupId>com.github.ks-hl.AuxProtect</groupId>
       <artifactId>AuxProtect_Spigot</artifactId>
-      <version>1.4-pre1</version>
+      <version>1.4-pre.1</version>
       <scope>provided</scope>
   </dependency>
 ```
@@ -29,8 +29,8 @@ Setup, commands, permissions and database guides (including /ap import and /ap e
 ```
 maven { url 'https://jitpack.io' }
 
-compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Core:1.4-pre1'
-compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Spigot:1.4-pre1'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Core:1.4-pre.1'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Spigot:1.4-pre.1'
 ```
 
 ## Contributors

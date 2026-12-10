@@ -17,6 +17,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 
@@ -76,9 +77,13 @@ public class ClaimInvCommand implements CommandExecutor {
                         if (target instanceof Player play) {
                             // The open menu belongs to the target, so it is read and closed on its own thread.
                             plugin.getTaskScheduler().runFor(play, () -> {
-                                if (play.getOpenInventory().getTopInventory().getHolder() instanceof Pane pane) {
-                                    pane.cancel();
+                                InventoryHolder holder = play.getOpenInventory().getTopInventory().getHolder();
+                                if (Pane.isOpen(holder, Type.CLAIM)) {
+                                    // Cancelled first, so closing it does not hand the items out.
+                                    ((Pane) holder).cancel();
                                     play.closeInventory();
+                                    play.sendMessage(L.COMMAND__CLAIMINV__CANCELLED.translate());
+                                    sender.sendMessage(L.COMMAND__CLAIMINV__CANCELLED_OTHER.translate(play.getName(), Language.getOptionalS(play.getName())));
                                 } else {
                                     sender.sendMessage(L.COMMAND__CLAIMINV__OTHERHASNONE.translate());
                                 }
@@ -99,6 +104,7 @@ public class ClaimInvCommand implements CommandExecutor {
                     sender.sendMessage(L.COMMAND__CLAIMINV__CANCELLED_OTHER.translate(target.getName(), Language.getOptionalS(target.getName())));
                 } else if (target.getPlayer() != null) {
                     Player targetPlayer = target.getPlayer();
+                    final String targetName = targetPlayer.getName();
                     byte[] claimData = plugin.getSqlManager().getUserManager().takePendingInventory(uid);
                     if (claimData == null) {
                         // Someone else claimed the same inventory in between.
@@ -119,7 +125,7 @@ public class ClaimInvCommand implements CommandExecutor {
                         if (pane != null) {
                             pane.cancel();
                         }
-                        restorePendingInventory(uid, claimData);
+                        restorePendingInventory(uid, targetName, claimData);
                         sender.sendMessage(Language.translate(Language.L.ERROR));
                         plugin.print(e);
                         return;
@@ -131,18 +137,18 @@ public class ClaimInvCommand implements CommandExecutor {
                         if (view == null || targetPlayer.getOpenInventory().getTopInventory().getHolder() != menuPane) {
                             // Another plugin cancelled InventoryOpenEvent: the menu never opened, so the items can go back.
                             menuPane.cancel();
-                            plugin.runAsync(() -> restorePendingInventory(uid, claimData));
+                            plugin.runAsync(() -> restorePendingInventory(uid, targetName, claimData));
                             targetPlayer.sendMessage(Language.translate(Language.L.ERROR));
                         }
                     }, () -> {
                         // The player left before the task ran: nobody can have seen the items.
                         menuPane.cancel();
-                        plugin.runAsync(() -> restorePendingInventory(uid, claimData));
+                        plugin.runAsync(() -> restorePendingInventory(uid, targetName, claimData));
                     });
                     if (handle == null) {
                         // The player left before the menu was scheduled: nobody can have seen the items.
                         menuPane.cancel();
-                        restorePendingInventory(uid, claimData);
+                        restorePendingInventory(uid, targetName, claimData);
                     }
                 }
             } catch (Exception e) {
@@ -190,12 +196,19 @@ public class ClaimInvCommand implements CommandExecutor {
             plugin.print(e);
         }
         plugin.warning("Could not save the open claim menu of " + name + "; giving the items to the player");
-        giveToPlayer(pane);
+        try {
+            giveToPlayer(pane);
+        } catch (Throwable t) {
+            plugin.warning("Could not give the open claim menu's items to " + name + "; they are lost");
+            plugin.print(t);
+        }
     }
 
-    private void restorePendingInventory(int uid, byte[] claimData) {
+    private void restorePendingInventory(int uid, String name, byte[] claimData) {
         try {
-            plugin.getSqlManager().getUserManager().setPendingInventory(uid, claimData);
+            if (!plugin.getSqlManager().getUserManager().addPendingInventory(uid, claimData)) {
+                plugin.warning("Dropped the earlier unclaimed inventory of " + name + ": a newer recovery is waiting.");
+            }
         } catch (Exception e) {
             plugin.print(e);
         }

@@ -83,56 +83,65 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
             if (APPermission.INV_RECOVER.hasPermission(new SpigotSenderAdapter(plugin, player))) {
                 if (targetO != null) {
                     AtomicLong lastClick = new AtomicLong();
-                    pane.addButton(49, Material.GREEN_STAINED_GLASS_PANE, () -> plugin.runAsync(() -> {
-                        if (System.currentTimeMillis() - lastClick.get() > 500) {
-                            lastClick.set(System.currentTimeMillis());
+                    pane.addButton(49, Material.GREEN_STAINED_GLASS_PANE, () -> {
+                        if (!APPermission.INV_RECOVER.hasPermission(new SpigotSenderAdapter(plugin, player))) {
+                            player.sendMessage(L.NO_PERMISSION.translate());
                             return;
                         }
-                        if (closed.get()) return;
-                        closed.set(true);
-                        plugin.getTaskScheduler().runFor(player, player::closeInventory);
-                        player.sendMessage(L.COMMAND__LOOKUP__LOOKING.translate());
-                        try {
-                            update(plugin, player, snowflake);
-                        } catch (BusyException e) {
-                            player.sendMessage(L.DATABASE_BUSY.translate());
-                            return;
-                        } catch (Exception e) {
-                            plugin.print(e);
-                            player.sendMessage(L.ERROR.translate());
-                            return;
-                        }
-                        plugin.getTaskScheduler().runFor(player, () -> {
-                            PlayerInventoryRecord inv_ = InvDiffManager.listToPlayerInv(Arrays.asList(mainInv.getContents()), inv.exp());
-                            player.closeInventory();
-                            Location staffLocation = player.getLocation();
-                            ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetO, () -> {
-                                targetO.getInventory().setStorageContents(inv_.storage());
-                                targetO.getInventory().setArmorContents(inv_.armor());
-                                targetO.getInventory().setExtraContents(inv_.extra());
-                                try {
-                                    Experience.setExp(targetO, inv_.exp());
-                                } catch (Exception e) {
-                                    player.sendMessage(L.INV_RECOVER_MENU__XP_ERROR.translate());
-                                }
-                                targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
-                                targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
-                                // Nothing announces success before the target's inventory was written.
-                                plugin.broadcast(L.COMMAND__INV__FORCE_RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
-                                player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
-                                plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false, staffLocation, AuxProtectSpigot.getLabel(target), "force"));
-                            });
-                            if (handle == null) {
-                                player.sendMessage(L.PLAYERNOTFOUND.translate());
+                        plugin.runAsync(() -> {
+                            if (System.currentTimeMillis() - lastClick.get() > 500) {
+                                lastClick.set(System.currentTimeMillis());
+                                return;
                             }
+                            if (closed.get()) return;
+                            closed.set(true);
+                            plugin.getTaskScheduler().runFor(player, player::closeInventory);
+                            player.sendMessage(L.COMMAND__LOOKUP__LOOKING.translate());
+                            try {
+                                update(plugin, player, snowflake);
+                            } catch (BusyException e) {
+                                player.sendMessage(L.DATABASE_BUSY.translate());
+                                return;
+                            } catch (Exception e) {
+                                plugin.print(e);
+                                player.sendMessage(L.ERROR.translate());
+                                return;
+                            }
+                            plugin.getTaskScheduler().runFor(player, () -> {
+                                PlayerInventoryRecord inv_ = InvDiffManager.listToPlayerInv(Arrays.asList(mainInv.getContents()), inv.exp());
+                                player.closeInventory();
+                                Location staffLocation = player.getLocation();
+                                ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetO, () -> {
+                                    targetO.getInventory().setStorageContents(inv_.storage());
+                                    targetO.getInventory().setArmorContents(inv_.armor());
+                                    targetO.getInventory().setExtraContents(inv_.extra());
+                                    try {
+                                        Experience.setExp(targetO, inv_.exp());
+                                    } catch (Exception e) {
+                                        player.sendMessage(L.INV_RECOVER_MENU__XP_ERROR.translate());
+                                    }
+                                    targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
+                                    targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                                    // Nothing announces success before the target's inventory was written.
+                                    plugin.broadcast(L.COMMAND__INV__FORCE_RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
+                                    player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
+                                    plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false, staffLocation, AuxProtectSpigot.getLabel(target), "force"));
+                                }, () -> player.sendMessage(L.PLAYERNOTFOUND.translate()));
+                                if (handle == null) {
+                                    player.sendMessage(L.PLAYERNOTFOUND.translate());
+                                }
+                            });
                         });
-
-                    }), L.INV_RECOVER_MENU__BUTTON__FORCE__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__FORCE__HOVER.translateList());
+                    }, L.INV_RECOVER_MENU__BUTTON__FORCE__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__FORCE__HOVER.translateList());
                 } else {
                     pane.addButton(49, Material.GRAY_STAINED_GLASS_PANE, null,
                             L.INV_RECOVER_MENU__BUTTON__FORCE_UNAVAILABLE__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__FORCE_UNAVAILABLE__HOVER.translateList());
                 }
                 pane.addButton(50, Material.GREEN_STAINED_GLASS_PANE, () -> {
+                    if (!APPermission.INV_RECOVER.hasPermission(new SpigotSenderAdapter(plugin, player))) {
+                        player.sendMessage(L.NO_PERMISSION.translate());
+                        return;
+                    }
                     if (closed.get()) return;
                     closed.set(true);
                     // Read the menu on the click thread; the async task below only sees the copy.
@@ -153,9 +162,11 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                         return;
                     }
                     try {
-                        plugin.getSqlManager().getUserManager().setPendingInventory(plugin.getSqlManager()
-                                        .getUserManager().getUID("$" + target.getUniqueId(), true),
-                                recover);
+                        int targetUid = plugin.getSqlManager().getUserManager().getUID("$" + target.getUniqueId(), true);
+                        if (!plugin.getSqlManager().getUserManager().addPendingInventory(targetUid, recover)) {
+                            player.sendMessage(L.COMMAND__INV__PENDING_EXISTS.translate(targetName));
+                            return;
+                        }
                         update(plugin, player, snowflake);
                     } catch (Exception e) {
                         plugin.print(e);
@@ -225,6 +236,10 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                 if (!toEnder.getAndSet(false)) enderpane.cancel();
             });
             enderpane.onClose(p -> plugin.getTaskScheduler().runForLater(player, () -> {
+                if (!player.isOnline()) {
+                    pane.cancel();
+                    return;
+                }
                 pane.reopen();
                 player.openInventory(mainInv);
             }, 1));

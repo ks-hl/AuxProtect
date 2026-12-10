@@ -57,6 +57,7 @@ command:
     notify-player-claim-alt: '&fRun &b/claiminv&f to claim.'
     notify-player-ensure-room: '&tEnsure you have room in your inventory before claiming!'
     notify-player-waiting: '&aYou have a restored inventory waiting to be claimed!'
+    pending-exists: '&c<target> has an unclaimed recovered inventory. They must claim it, or you can cancel it with /claiminv <target>, first.'
     item-viewer: 'Item Viewer'
   claiminv:
     cancelled-other: '&aYou cancelled <target>''<optional_s> claimable inventory.'

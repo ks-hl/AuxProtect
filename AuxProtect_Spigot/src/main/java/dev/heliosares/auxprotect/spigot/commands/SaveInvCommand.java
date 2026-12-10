@@ -28,7 +28,8 @@ public class SaveInvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S
             throw new SyntaxException();
         }
         final List<Player> targets = new ArrayList<>();
-        if (args[1].equals("*") && APPermission.INV_SAVE_ALL.hasPermission(sender)) {
+        boolean all = args[1].equals("*") && APPermission.INV_SAVE_ALL.hasPermission(sender);
+        if (all) {
             // TODO generify
             targets.addAll(Bukkit.getOnlinePlayers());
         } else {
@@ -41,10 +42,12 @@ public class SaveInvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S
                 apTarget = (APPlayerSpigot) plugin.getAPPlayer(plugin.getSenderAdapter(target.getName()));
             }
             if (apTarget == null) {
+                if (all) continue;
                 sender.sendLang(Language.L.LOOKUP_PLAYERNOTFOUND, args[1]);
                 return;
             }
             if (!APPermission.ADMIN.hasPermission(sender) && System.currentTimeMillis() - apTarget.lastLoggedInventory < 10000L) {
+                if (all) continue;
                 sender.sendLang(Language.L.COMMAND__SAVEINV__TOOSOON);
                 return;
             }

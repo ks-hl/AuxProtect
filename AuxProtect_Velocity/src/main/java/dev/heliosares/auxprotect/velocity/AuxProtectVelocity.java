@@ -26,6 +26,7 @@ import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.utils.StackUtil;
+import dev.heliosares.auxprotect.utils.UpdateChecker;
 import dev.heliosares.auxprotect.utils.YamlConfig;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionConsumer;
@@ -120,6 +121,10 @@ public final class AuxProtectVelocity implements IAuxProtect {
         } catch (Exception e1) {
             warning("Failed to load lang");
             print(e1);
+        }
+
+        if (UpdateChecker.isDevelopmentBuild(getPluginVersion())) {
+            warning("AuxProtect " + getPluginVersion() + " is a development build. The update checker is disabled.");
         }
 
         server.getCommandManager().register(getCommandPrefix(), new APVCommand(this, this.getCommandPrefix()), getCommandAlias(), "apb");

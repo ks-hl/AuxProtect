@@ -24,8 +24,9 @@ public class APVListener {
         this.plugin = plugin;
     }
 
-    @Subscribe
+    @Subscribe(order = PostOrder.LAST)
     public void onChatEvent(PlayerChatEvent e) {
+        if (!e.getResult().isAllowed()) return;
         if (plugin.isDefaultChatLogging()) {
             plugin.add(new DbEntry(AuxProtectVelocity.getLabel(e.getPlayer()), EntryAction.CHAT, false, "", e.getMessage().trim()));
         }

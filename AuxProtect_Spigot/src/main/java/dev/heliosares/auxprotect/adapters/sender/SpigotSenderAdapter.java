@@ -9,6 +9,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import java.util.UUID;
@@ -55,7 +57,7 @@ public class SpigotSenderAdapter extends SenderAdapter<CommandSender, AuxProtect
 
     @Override
     public boolean isConsole() {
-        return sender.equals(plugin.getServer().getConsoleSender());
+        return sender instanceof ConsoleCommandSender || sender instanceof RemoteConsoleCommandSender;
     }
 
     @Override

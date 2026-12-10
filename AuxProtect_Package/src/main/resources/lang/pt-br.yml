@@ -41,6 +41,7 @@ command:
     notify-player: '&p<admin> &srecuperou o seu inventário &sde &p<time> &satrás.'
     notify-player-ensure-room: '&tGaranta que tenha espaço em seu inventário antes de receber itens!'
     item-viewer: 'Item Viewer'
+    pending-exists: '&c<target> tem um inventário recuperável que ainda não foi recebido. O jogador precisa recebê-lo primeiro, ou você pode cancelá-lo com /claiminv <target>.'
   claiminv:
     cancelled-other: '&aVocê cancelou o inventário recuperável de <target>.'
     cancelled: '&cSeu inventário recuperável foi cancelado.'

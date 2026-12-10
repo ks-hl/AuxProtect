@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class Pane implements InventoryHolder {
     private static final Set<Pane> openPanes = ConcurrentHashMap.newKeySet();
@@ -38,10 +40,12 @@ public class Pane implements InventoryHolder {
             if (!p.cancelled && p.onShutdown != null && p.inventory != null) {
                 try {
                     p.onShutdown.accept(p.inventory.getContents());
+                    p.inventory.clear();
                 } catch (Throwable t) {
-                    // A failing handler must not stop the other panes; it logs its own errors.
+                    // A failing handler must not stop the other panes; nothing can hold its items once the pane closes.
+                    Logger.getLogger("AuxProtect").log(Level.SEVERE,
+                            "Could not save an open menu on shutdown; its items are lost", t);
                 }
-                p.inventory.clear();
             }
         }
         for (Pane p : panes) {
@@ -51,6 +55,11 @@ public class Pane implements InventoryHolder {
             }
         }
         openPanes.clear();
+    }
+
+    /** Whether the holder is a pane of this type that has not been closed or cancelled. */
+    public static boolean isOpen(InventoryHolder holder, Type type) {
+        return holder instanceof Pane pane && pane.type == type && !pane.isCancelled();
     }
 
     static int openPaneCount() {
