@@ -5,9 +5,16 @@ import dev.heliosares.auxprotect.database.migrations.BlobColumns;
 import dev.heliosares.auxprotect.database.migrations.DataNormalization;
 import dev.heliosares.auxprotect.database.migrations.MigrationContext;
 import dev.heliosares.auxprotect.database.migrations.MigrationStep;
+import dev.heliosares.auxprotect.database.migrations.Step10LastsColumn;
+import dev.heliosares.auxprotect.database.migrations.Step11PositionIncrement;
+import dev.heliosares.auxprotect.database.migrations.Step12BucketRows;
+import dev.heliosares.auxprotect.database.migrations.Step14Utf8mb4;
 import dev.heliosares.auxprotect.database.migrations.Step20;
 import dev.heliosares.auxprotect.database.migrations.Step21WidenBlobs;
 import dev.heliosares.auxprotect.database.migrations.Step22InvDiffKey;
+import dev.heliosares.auxprotect.database.migrations.Step7InvDiffBlobHash;
+import dev.heliosares.auxprotect.database.migrations.Step8LegacyBlobLayout;
+import dev.heliosares.auxprotect.database.migrations.SupersededStep;
 import dev.kshl.kshlib.sql.SQLSet;
 import jakarta.annotation.Nullable;
 import lombok.Getter;
@@ -31,18 +38,21 @@ import java.util.Map;
  *   <li>Add {@code migrationActions.put(N, action(new StepN()))} in the constructor.</li>
  *   <li>Steps run in ascending order inside the one transaction. Each step is stamped by
  *       {@code postTables} after its post action, so a step must NOT call {@code setVersion}.</li>
- *   <li>Steps below {@link #FIRST_STEP} (20) never run. Databases at 15-19 all start at step 20
- *       because versions 16-19 never shipped.</li>
- *   <li>Write idempotent phases, as step 20 does, and add a fixture for the previous version.</li>
+ *   <li>The oldest stored schema that upgrades is {@link #OLDEST_SUPPORTED} (6); steps 7-15 replay the
+ *       old releases' upgrades, and versions 16-19 never shipped, so a database at 15-19 starts at step 20.</li>
+    <li>Write idempotent phases, as step 20 does, and add a fixture for the previous version.</li>
  * </ol>
  */
 public class MigrationManager {
     public static final int TARGET_DB_VERSION = 22;
     /**
-     * Versions 16-19 never shipped; every database at 15-19 starts at step 20, which folds them. A
-     * future step N is added as another map entry and TARGET_DB_VERSION is raised to N.
+     * The first step that can run. Steps 7-15 replay the upgrades of the 1.2.x and 1.3 releases for a
+     * database that skipped them; versions 16-19 never shipped and have no step, so a database at 15-19
+     * starts at step 20. A future step N is added as another map entry and TARGET_DB_VERSION is raised to N.
      */
-    static final int FIRST_STEP = 20;
+    static final int FIRST_STEP = 7;
+    /** The oldest stored schema that can be upgraded; anything below is refused. */
+    static final int OLDEST_SUPPORTED = 6;
 
     static final String LOCK_TABLE = "auxprotect_migration_lock";
     /** The lock row's name; one row per database, whatever the table prefix is. */
@@ -72,7 +82,7 @@ public class MigrationManager {
     private final SQLSet.Int migrationTaskSet;
     private final int target;
     private boolean isMigrating;
-    private int firstStep;
+    private List<Integer> plannedSteps = List.of();
     private boolean stepsPending;
     /** Test-only hook that runs after the uid merge; production leaves it null. */
     @Nullable
@@ -113,6 +123,15 @@ public class MigrationManager {
         HashMap<Integer, MigrationAction> migrationActions = new HashMap<>();
         // Step 20 folds the phases of the never-shipped versions 16-19 and is idempotent, so a start
         // that dies half way through simply runs the same phases again.
+        migrationActions.put(7, action(new Step7InvDiffBlobHash()));
+        migrationActions.put(8, action(new Step8LegacyBlobLayout()));
+        migrationActions.put(9, action(new SupersededStep(9, "BlobColumns adds position.ablob in step 20")));
+        migrationActions.put(10, action(new Step10LastsColumn()));
+        migrationActions.put(11, action(new Step11PositionIncrement()));
+        migrationActions.put(12, action(new Step12BucketRows()));
+        migrationActions.put(13, action(new SupersededStep(13, "UidMerge rebuilds the uids table and LongtermRewrite replaces longterm.target_hash in step 20")));
+        migrationActions.put(14, action(new Step14Utf8mb4()));
+        migrationActions.put(15, action(new SupersededStep(15, "ShopRowConversion runs in step 20, after the uids and longterm tables are rebuilt")));
         migrationActions.put(20, action(new Step20()));
         // Step 21 only widens an existing column on MySQL, so it has no pre-table phase.
         migrationActions.put(21, action(new Step21WidenBlobs()));
@@ -135,12 +154,14 @@ public class MigrationManager {
     }
 
     /**
-     * The versions a database at {@code stored} runs, in ascending order: everything from the first
-     * real step up to {@code target}. Empty when the database is already at or past the target.
+     * The versions a database at {@code stored} runs, in ascending order: everything above it from the
+     * first step up to {@code target}, without the never-shipped 16-19. Empty when the database is already
+     * at or past the target.
      */
     static List<Integer> stepsToRun(int stored, int target) {
         List<Integer> steps = new ArrayList<>();
         for (int i = Math.max(stored + 1, FIRST_STEP); i <= target; i++) {
+            if (i >= 16 && i <= 19) continue;
             steps.add(i);
         }
         return steps;
@@ -319,23 +340,19 @@ public class MigrationManager {
             originalVersion = target;
         }
 
-        if (currentVersion < 6) {
+        if (currentVersion < OLDEST_SUPPORTED) {
             plugin.warning("This database version is no longer supported. Please download AuxProtect 1.2.7 and run it first to upgrade your database, wait for migration to complete, then run this version again. https://www.spigotmc.org/resources/auxprotect.99147/download?version=509785");
-            throw new SQLException();
-        }
-
-        if (currentVersion < 15) {
-            plugin.warning("This database version is no longer supported. Please download AuxProtect 1.3.3 and run it first to upgrade your database, wait for migration to complete, then run this version again. https://www.spigotmc.org/resources/auxprotect.99147/download?version=575276");
             throw new SQLException();
         }
 
         if (currentVersion < target) {
             plugin.info("Outdated DB Version: " + currentVersion + ". Migrating to version: " + target + "...");
             plugin.info("This may take a while. Please do not interrupt.");
+            context.setStartVersion(currentVersion);
             isMigrating = true;
             stepsPending = true;
             List<Integer> steps = stepsToRun(currentVersion, target);
-            firstStep = steps.get(0);
+            plannedSteps = steps;
             for (int i : steps) {
                 MigrationAction action = migrationActions.get(i);
                 if (!action.necessary()) continue;
@@ -355,7 +372,7 @@ public class MigrationManager {
         if (stepsPending) {
             // The stored version changes as each step stamps, so the planned range is fixed here
             // instead of being recomputed from getVersion().
-            for (int i = firstStep; i <= target; i++) {
+            for (int i : plannedSteps) {
                 MigrationAction action = migrationActions.get(i);
                 if (action.necessary() && action.postTableAction() != null) {
                     migratingToVersion = i;

@@ -57,6 +57,16 @@ public class TestMigrationSteps {
     }
 
     @Test
+    public void stepsToRun_fromOldSchemas() {
+        assertEquals(List.of(15, 20, 21, 22), MigrationManager.stepsToRun(14, 22));
+        assertEquals(List.of(7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22), MigrationManager.stepsToRun(6, 22));
+        assertEquals(List.of(13, 14, 15, 20, 21, 22), MigrationManager.stepsToRun(12, 22));
+        assertEquals(MigrationManager.stepsToRun(6, 22), MigrationManager.stepsToRun(5, 22));
+        assertEquals(List.of(21, 22), MigrationManager.stepsToRun(20, 22));
+        assertEquals(List.of(), MigrationManager.stepsToRun(22, 22));
+    }
+
+    @Test
     public void v15RunsEveryStepUpToStep22() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         List<String> events = new ArrayList<>();

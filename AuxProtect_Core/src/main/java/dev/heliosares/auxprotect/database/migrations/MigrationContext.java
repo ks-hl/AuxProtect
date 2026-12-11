@@ -19,11 +19,22 @@ public final class MigrationContext {
     private final IAuxProtect plugin;
     private int complete;
     private int total;
+    private int startVersion;
 
     public MigrationContext(SQLManager sql, Connection connection, IAuxProtect plugin) {
         this.sql = sql;
         this.connection = connection;
         this.plugin = plugin;
+    }
+
+    /** Sets the schema version the database had when this upgrade began. */
+    public void setStartVersion(int v) {
+        this.startVersion = v;
+    }
+
+    /** The schema version the database had when this upgrade began; 0 when no upgrade is running. */
+    public int getStartVersion() {
+        return startVersion;
     }
 
     public SQLManager getSql() {

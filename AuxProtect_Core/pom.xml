@@ -27,6 +27,9 @@
             <testResource>
                 <directory>../AuxProtect_Package/src/main/resources</directory>
             </testResource>
+            <testResource>
+                <directory>src/test/resources</directory>
+            </testResource>
         </testResources>
     </build>
 

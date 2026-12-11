@@ -500,7 +500,7 @@ public class TestMigration {
     /** Every pre-migration backup the run left beside {@code file}, sidecars excluded. */
     static File[] backupFiles(File file) {
         return file.getParentFile().listFiles((dir, name) ->
-                name.startsWith(file.getName() + ".pre-v15-") && name.endsWith(".bak"));
+                name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
     }
 
     /** Every row integrity_check returns; a healthy database returns exactly one, "ok". */
