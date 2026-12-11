@@ -107,8 +107,8 @@ public class SpigotSQLManager extends SQLManager {
     }
 
     @Override
-    protected void tickPuts(Connection connection) {
-        super.tickPuts(connection);
+    protected void tickPuts(Connection connection, boolean force) {
+        super.tickPuts(connection, force);
         if (invDiffManager != null) {
             invDiffManager.put(connection);
         }

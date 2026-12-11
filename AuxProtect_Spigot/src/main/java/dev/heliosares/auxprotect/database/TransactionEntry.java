@@ -118,35 +118,39 @@ public class TransactionEntry extends SpigotDbEntry {
     }
 
     @Override
-    public void appendTarget(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) throws SQLException, BusyException {
-        HoverEvent hoverEvent = null;
-        if (getQuantity() > 0) {
-            message.append(GenericTextColor.BLUE + "" + getQuantity() + " ");
-        }
-        if (getBlob() != null && getBlob().length > 0) {
-            try {
-                ItemStack item = InvSerialization.toItemStack(getBlob());
-                if (item.hasItemMeta()) {
-                    hoverEvent = HoverEvent.showItem(item.getType().getKey().getKey(), getQuantity(), Objects.requireNonNull(item.getItemMeta()).getAsString());
-                }
-            } catch (ClassNotFoundException | IOException e) {
-                AuxProtectAPI.warning("Error while deserializing item " + this);
+    public void appendTarget(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) throws SQLException, dev.heliosares.auxprotect.exceptions.BusyException {
+        try {
+            HoverEvent hoverEvent = null;
+            if (getQuantity() > 0) {
+                message.append(GenericTextColor.BLUE + "" + getQuantity() + " ");
             }
-        }
-        message.append((hoverEvent == null ? GenericTextColor.BLUE : (GenericTextColor.AQUA + "[")) + getTarget() + (hoverEvent == null ? "" : "]"));
-        message.hover(hoverEvent == null ? Results.clickToCopyHoverEvent : hoverEvent);
-        message.click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getTarget() /* Still using the base target here for TransactionEntry because I think it's the most useful. */));
+            if (getBlob() != null && getBlob().length > 0) {
+                try {
+                    ItemStack item = InvSerialization.toItemStack(getBlob());
+                    if (item.hasItemMeta()) {
+                        hoverEvent = HoverEvent.showItem(item.getType().getKey().getKey(), getQuantity(), Objects.requireNonNull(item.getItemMeta()).getAsString());
+                    }
+                } catch (ClassNotFoundException | IOException e) {
+                    AuxProtectAPI.warning("Error while deserializing item " + this);
+                }
+            }
+            message.append((hoverEvent == null ? GenericTextColor.BLUE : (GenericTextColor.AQUA + "[")) + getTarget() + (hoverEvent == null ? "" : "]"));
+            message.hover(hoverEvent == null ? Results.clickToCopyHoverEvent : hoverEvent);
+            message.click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getTarget() /* Still using the base target here for TransactionEntry because I think it's the most useful. */));
 
 
-        String target2 = getTarget2();
-        if (target2 != null && !target2.isEmpty()) {
-            String fromTo = getState() ? "from" : "to";
-            message.append(GenericTextColor.WHITE + " " + fromTo + " ");
-            message.append(GenericTextColor.BLUE + target2).hover(Results.clickToCopyHoverEvent).click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, target2));
+            String target2 = getTarget2();
+            if (target2 != null && !target2.isEmpty()) {
+                String fromTo = getState() ? "from" : "to";
+                message.append(GenericTextColor.WHITE + " " + fromTo + " ");
+                message.append(GenericTextColor.BLUE + target2).hover(Results.clickToCopyHoverEvent).click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, target2));
+            }
+            message.append(GenericTextColor.COLOR_CHAR + "f for ");
+            String cost = plugin.formatMoney(getCost());
+            message.append(GenericTextColor.BLUE + cost).hover(Results.clickToCopyHoverEvent).click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, cost));
+        } catch (BusyException e) {
+            throw dev.heliosares.auxprotect.exceptions.BusyException.wrap(e);
         }
-        message.append(GenericTextColor.COLOR_CHAR + "f for ");
-        String cost = plugin.formatMoney(getCost());
-        message.append(GenericTextColor.BLUE + cost).hover(Results.clickToCopyHoverEvent).click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, cost));
     }
 
     @Override

@@ -79,6 +79,11 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         dbRunnable.run(false);
     }
 
+    /** Runs the shutdown flush (forced) once. */
+    public void drainForShutdown() {
+        dbRunnable.run(true);
+    }
+
     /** Stops the periodic queue drain so a test can inspect the queue without racing it. */
     public void pauseQueue() {
         executor.shutdownNow();

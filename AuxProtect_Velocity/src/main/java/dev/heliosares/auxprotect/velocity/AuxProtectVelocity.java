@@ -179,7 +179,10 @@ public final class AuxProtectVelocity implements IAuxProtect {
                 if (!config.isSkipRowCount()) sqlManager.count();
             } catch (Exception e) {
                 print(e);
-                getLogger().severe("Failed to connect to SQL database. Disabling.");
+                String msg = getAPConfig().isMySQL()
+                    ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
+                    : "Failed to connect to SQL database. Disabling.";
+                getLogger().severe(msg);
                 onProxyShutdown(null);
             }
         });
@@ -202,11 +205,13 @@ public final class AuxProtectVelocity implements IAuxProtect {
             try {
                 info("Logging final entries... (If you are reloading the plugin, this may cause lag)");
                 sqlManager.markAsShuttingDown();
-                sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 3000L);
+                sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 30000L);
+                int left = dbRunnable.queueSize();
+                if (left > 0) warning(left + " queued entries could not be written before shutdown and were lost.");
             } catch (BusyException e) {
-                warning("Database busy, some entries will be lost.");
+                warning("Database busy, " + dbRunnable.queueSize() + " queued entries were lost.");
             } catch (SQLException e) {
-                warning("Error while logging final entries, some entries will be lost.");
+                warning("Error while logging final entries, " + dbRunnable.queueSize() + " queued entries were lost.");
                 print(e);
             }
             dbRunnable = null;

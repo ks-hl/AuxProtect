@@ -82,7 +82,7 @@ public class DatabaseRunnable implements Runnable {
         lockedSince = System.currentTimeMillis();
         try {
             checkCache(force);
-            sqlManager.tick();
+            sqlManager.tick(force);
         } catch (Throwable e) {
             plugin.print(e);
         } finally {

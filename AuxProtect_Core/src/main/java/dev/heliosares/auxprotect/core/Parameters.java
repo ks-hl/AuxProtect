@@ -9,6 +9,7 @@ import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Snowflake;
 import dev.heliosares.auxprotect.database.Table;
+import dev.heliosares.auxprotect.database.SQLUserManager;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.ParseException;
@@ -627,6 +628,21 @@ public class Parameters implements Cloneable {
             if (resolvedID > 0) {
                 out.add(resolvedID);
                 good = true;
+            }
+            if (!good && !user.startsWith("$")) {
+                try {
+                    SQLUserManager users = plugin.getSqlManager().getUserManager();
+                    for (int id : users.getUIDsIgnoringCase(user)) {
+                        out.add(id);
+                        good = true;
+                        int owner = users.getUIDFromUsernameID(id);
+                        if (owner > 0) out.add(owner);
+                    }
+                } catch (BusyException e) {
+                    throw new LookupException(L.DATABASE_BUSY);
+                } catch (SQLException e) {
+                    throw new LookupException(L.ERROR);
+                }
             }
             if (!good) throw new LookupException(Language.L.LOOKUP_PLAYERNOTFOUND, user);
         }

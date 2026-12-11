@@ -197,6 +197,38 @@ public class TestUserManager {
         }
     }
 
+    @Test
+    public void nameInOtherCapitals_resolvesToTheStoredPlayer() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-case.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            UUID a = UUID.randomUUID();
+            users.updateUsernameAndIP(a, "Tester", IP);
+            plugin.drain();
+            int expected = users.getUID("$" + a, false);
+            assertTrue(expected > 0);
+            assertEquals(expected, users.getUIDFromUsername("Tester"));
+            assertEquals(expected, users.getUIDFromUsername("tester"));
+            assertEquals(expected, users.getUIDFromUsername("TESTER"));
+            assertEquals(-1, users.getUIDFromUsername("Nobody"));
+        }
+    }
+
+    @Test
+    public void exactSpellingWinsOverOtherCapitals() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "users-exact.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLUserManager users = plugin.getSqlManager().getUserManager();
+            UUID a = UUID.randomUUID();
+            UUID b = UUID.randomUUID();
+            users.updateUsernameAndIP(a, "Tester", IP);
+            users.updateUsernameAndIP(b, "tester", IP);
+            plugin.drain();
+            assertEquals(users.getUID("$" + a, false), users.getUIDFromUsername("Tester"));
+            assertEquals(users.getUID("$" + b, false), users.getUIDFromUsername("tester"));
+        }
+    }
+
     private static int rows(Connection connection, int actionId) throws SQLException {
         try (var statement = connection.prepareStatement(
                 "SELECT COUNT(*) FROM auxprotect_longterm WHERE action_id=?")) {

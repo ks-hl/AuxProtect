@@ -126,11 +126,11 @@ public class YamlConfig {
     }
 
     public Optional<String> getString(String key) {
-        return get(key, s -> s instanceof String, o -> (String) o);
+        return get(key, o -> o instanceof String || o instanceof Number || o instanceof Boolean, String::valueOf);
     }
 
     public String getStringOrSet(String key, String def) {
-        return getOrSet(key, s -> s instanceof String, o -> (String) o, def);
+        return getOrSet(key, o -> o instanceof String || o instanceof Number || o instanceof Boolean, String::valueOf, def);
     }
 
     public Optional<Integer> getInt(String key) {

@@ -20,6 +20,34 @@ import static org.junit.Assert.assertTrue;
 public class TestParameters {
 
     @Test
+    public void userInOtherCapitals_findsTheStoredPlayer() throws Exception {
+        java.io.File file = new java.io.File(dev.heliosares.auxprotect.database.MigrationFixtures.newDirectory(), "params-case.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            UUID a = UUID.randomUUID();
+            plugin.getSqlManager().getUserManager().updateUsernameAndIP(a, "Tester", "1.2.3.4");
+            plugin.drain();
+            int expected = plugin.getSqlManager().getUserManager().getUID("$" + a, false);
+            assertTrue(expected > 0);
+            assertTrue(Parameters.parse(null, new String[]{"lookup", "u:tester"}).getUIDs().contains(expected));
+        }
+    }
+
+    @Test
+    public void unknownUser_isStillNotFound() throws Exception {
+        java.io.File file = new java.io.File(dev.heliosares.auxprotect.database.MigrationFixtures.newDirectory(), "params-unknown.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            plugin.getSqlManager().getUserManager().updateUsernameAndIP(UUID.randomUUID(), "Tester", "1.2.3.4");
+            plugin.drain();
+            try {
+                Parameters.parse(null, new String[]{"lookup", "u:Nobody"});
+                org.junit.Assert.fail("expected LookupException");
+            } catch (dev.heliosares.auxprotect.exceptions.LookupException expected) {
+                // not found, as before
+            }
+        }
+    }
+
+    @Test
     public void parse_nullSenderWithDbParameter_doesNotThrow() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             assertNotNull(Parameters.parse(null, new String[]{"lookup", "db:auxprotect_main"}));

@@ -3,7 +3,7 @@ package dev.heliosares.auxprotect.towny;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
-import dev.kshl.kshlib.exceptions.BusyException;
+import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import org.bukkit.Location;
 
@@ -33,7 +33,11 @@ public class TownyEntry extends SpigotDbEntry {
         if (!getUserUUID().startsWith("$t") || getUserUUID().length() != 38) {
             return super.getUser();
         }
-        user = AuxProtectSpigot.getInstance().getTownyManager().getNameFromID(getUid(), false);
+        try {
+            user = AuxProtectSpigot.getInstance().getTownyManager().getNameFromID(getUid(), false);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
         if (user == null) {
             user = super.getUser();
         }
@@ -48,7 +52,11 @@ public class TownyEntry extends SpigotDbEntry {
         if (!getTargetUUID().startsWith("$t") || getTargetUUID().length() != 38) {
             return super.getTarget();
         }
-        target = AuxProtectSpigot.getInstance().getTownyManager().getNameFromID(getTargetId(), false);
+        try {
+            target = AuxProtectSpigot.getInstance().getTownyManager().getNameFromID(getTargetId(), false);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
         if (target == null) {
             target = super.getTarget();
         }

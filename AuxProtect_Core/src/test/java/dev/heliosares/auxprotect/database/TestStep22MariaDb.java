@@ -35,6 +35,7 @@ public class TestStep22MariaDb {
     private static final String SCHEMA = "auxprotect_step22";
     private static final String USER = "root";
     private static final String PASS = "";
+    private static final String OTHER = "auxprotect_other";
     private static final String INVDIFF = "auxprotect_invdiff";
 
     /** Every line the plugin logged, so a test can assert on the migration messages. */
@@ -199,6 +200,95 @@ public class TestStep22MariaDb {
             String plan = plugin.getSqlManager().getLookupManager().explain(params, false);
             assertTrue(plan, plan.matches(".*table=.* type=.* key=.* rows=.*"));
         }
+    }
+
+    @Test
+    public void freshInstallIntoSecondSchema_whileFirstHoldsTables_succeeds() throws Exception {
+        try {
+            recreateOther();
+            try (TestPlugin ignored = new LoggingPlugin(hostAndPort, OTHER)) {
+                // a full install into the second schema
+            }
+            try (Connection connection = openServerConnection(); Statement statement = connection.createStatement()) {
+                statement.execute("DROP DATABASE " + SCHEMA);
+                statement.execute("CREATE DATABASE " + SCHEMA);
+            }
+            try (TestPlugin ignored = open()) {
+                // installs into the now empty first schema while OTHER holds tables
+            }
+            try (Connection connection = openSchemaConnection()) {
+                assertEquals(MigrationManager.TARGET_DB_VERSION,
+                        count(connection, "SELECT MAX(version) FROM auxprotect_version"));
+                assertEquals(1, count(connection, "SELECT COUNT(*) FROM information_schema.tables"
+                        + " WHERE table_schema = '" + SCHEMA + "' AND table_name = 'auxprotect_main'"));
+            }
+        } finally {
+            dropOther();
+        }
+    }
+
+    @Test
+    public void existenceChecks_doNotSeeTheOtherSchema() throws Exception {
+        try {
+            recreateOther();
+            try (Connection connection = openOtherConnection()) {
+                execute(connection, "CREATE TABLE only_other (id INT PRIMARY KEY, v INT, UNIQUE(v))");
+                execute(connection, "CREATE TABLE auxprotect_invdiff (time BIGINT, uid INT, slot INT, only_other_col INT)");
+            }
+            try (TestPlugin plugin = open(); Connection conn = openSchemaConnection()) {
+                SQLManager sql = plugin.getSqlManager();
+                assertFalse(sql.tableExists(conn, "only_other"));
+                assertFalse(sql.columnExists(conn, "auxprotect_invdiff", "only_other_col"));
+                assertFalse(sql.primaryKeyExists(conn, "only_other"));
+                assertFalse(sql.uniqueConstraintExists(conn, "only_other", "v"));
+                assertTrue(sql.tableExists(conn, "auxprotect_invdiff"));
+                assertTrue(sql.columnExists(conn, "auxprotect_invdiff", "slot"));
+            }
+        } finally {
+            dropOther();
+        }
+    }
+
+    @Test
+    public void upgradeSecondSchema_whileFirstIsCurrent_succeeds() throws Exception {
+        try {
+            recreateOther();
+            try (TestPlugin ignored = new LoggingPlugin(hostAndPort, OTHER)) {
+                // OTHER is now at the current version
+            }
+            long time = System.currentTimeMillis() - 1000;
+            try (Connection connection = openSchemaConnection()) {
+                insertInvdiff(connection, time, 1, 0, 64);
+            }
+            try (TestPlugin ignored = open()) {
+                // upgrades the v21 schema
+            }
+            try (Connection connection = openSchemaConnection()) {
+                assertEquals(MigrationManager.TARGET_DB_VERSION,
+                        count(connection, "SELECT MAX(version) FROM auxprotect_version"));
+                assertEquals(List.of("uid", "time", "slot"), primaryKeyColumns(connection));
+                assertEquals(1, count(connection, "SELECT COUNT(*) FROM " + INVDIFF));
+            }
+        } finally {
+            dropOther();
+        }
+    }
+
+    private static void recreateOther() throws SQLException {
+        try (Connection connection = openServerConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + OTHER);
+            statement.execute("CREATE DATABASE " + OTHER);
+        }
+    }
+
+    private static void dropOther() throws SQLException {
+        try (Connection connection = openServerConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + OTHER);
+        }
+    }
+
+    private static Connection openOtherConnection() throws SQLException {
+        return DriverManager.getConnection("jdbc:mysql://" + hostAndPort + "/" + OTHER, USER, PASS);
     }
 
     private static TestPlugin open() throws Exception {

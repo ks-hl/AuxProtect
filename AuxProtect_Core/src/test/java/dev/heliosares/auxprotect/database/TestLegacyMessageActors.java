@@ -1,8 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
-import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Parameters;
-import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import dev.kshl.kshlib.function.ConnectionFunction;
@@ -28,7 +26,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 /**
  * The legacy MSG actor resolver: it recognizes a pre-cutover name-keyed MSG actor and its single
@@ -698,7 +695,7 @@ public class TestLegacyMessageActors {
     }
 
     @Test
-    public void freshV21UsernameLookupsStayExact() throws Exception {
+    public void freshV21UsernameLookups_exactAndOtherCapitals() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "fresh-v21.db");
         UUID uuid = UUID.fromString("00000000-0000-0000-0000-0000000000ab");
         int playerId;
@@ -719,13 +716,10 @@ public class TestLegacyMessageActors {
                     summary(rows));
             assertEquals(summary(baselineLookup(velocity, byName)), summary(rows));
 
-            try {
-                userParameters(velocity, "alice");
-                fail("a cold difference in case must stay unresolved");
-            } catch (LookupException expected) {
-                assertEquals("the exact-name miss must be reported as not found",
-                        Language.L.LOOKUP_PLAYERNOTFOUND, expected.getLang());
-            }
+            Parameters byOtherCase = userParameters(velocity, "alice");
+            assertEquals("a name differing only in capitals resolves to the stored player",
+                    List.of(summaryRow(messageTime, "$" + uuid, EntryAction.MSG)), summary(lookup(velocity, byOtherCase)));
+            assertEquals(1, count(velocity, byOtherCase));
 
             Parameters byUuid = new Parameters(Table.AUXPROTECT_MAIN);
             byUuid.user(uuid, false);

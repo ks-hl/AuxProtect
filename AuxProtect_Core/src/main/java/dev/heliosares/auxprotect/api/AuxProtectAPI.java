@@ -6,7 +6,7 @@ import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.LookupManager;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.exceptions.AlreadyExistsException;
-import dev.kshl.kshlib.exceptions.BusyException;
+import dev.heliosares.auxprotect.exceptions.BusyException;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
@@ -174,6 +174,10 @@ public final class AuxProtectAPI {
      */
 
     public static synchronized EntryAction createAction(@Nonnull String plugin, @Nonnull String key, @Nonnull String ntext, @Nullable String ptext) throws AlreadyExistsException, SQLException, BusyException {
-        return getSQLManager().createAction(plugin, key, ntext, ptext);
+        try {
+            return getSQLManager().createAction(plugin, key, ntext, ptext);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 }

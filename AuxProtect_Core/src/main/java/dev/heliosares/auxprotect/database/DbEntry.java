@@ -10,7 +10,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.ActivityRecord;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
-import dev.kshl.kshlib.exceptions.BusyException;
+import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.utils.TimeUtil;
 import lombok.Getter;
 import lombok.Setter;
@@ -116,84 +116,116 @@ public class DbEntry {
     }
 
     public int getUid() throws SQLException, BusyException {
-        if (uid > 0) {
-            return uid;
+        try {
+            if (uid > 0) {
+                return uid;
+            }
+            return uid = sql.getUserManager().getUID(getUserUUID(), true);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        return uid = sql.getUserManager().getUID(getUserUUID(), true);
     }
 
     public String getUser() throws SQLException, BusyException {
-        return getUser(true);
+        try {
+            return getUser(true);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 
     public String getUser(boolean resolve) throws SQLException, BusyException {
-        if (user != null || !resolve) return user;
+        try {
+            if (user != null || !resolve) return user;
 
-        if (!getUserUUID().startsWith("$") || getUserUUID().length() != 37) {
-            return user = getUserUUID();
+            if (!getUserUUID().startsWith("$") || getUserUUID().length() != 37) {
+                return user = getUserUUID();
+            }
+            user = sql.getUserManager().getUsernameFromUID(getUid());
+            if (user == null) {
+                user = getUserUUID();
+            }
+            return user;
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        user = sql.getUserManager().getUsernameFromUID(getUid());
-        if (user == null) {
-            user = getUserUUID();
-        }
-        return user;
     }
 
     public int getTargetId() throws SQLException, BusyException {
-        if (action.getTable().hasStringTarget()) {
-            return -1;
+        try {
+            if (action.getTable().hasStringTarget()) {
+                return -1;
+            }
+            if (target_id > 0) {
+                return target_id;
+            }
+            return target_id = sql.getUserManager().getUID(getTargetUUID(), true);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        if (target_id > 0) {
-            return target_id;
-        }
-        return target_id = sql.getUserManager().getUID(getTargetUUID(), true);
     }
 
     public String getTarget() throws SQLException, BusyException {
-        return getTarget(true);
+        try {
+            return getTarget(true);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 
     public String getTarget(boolean resolve) throws SQLException, BusyException {
-        if (target != null || !resolve) return target;
+        try {
+            if (target != null || !resolve) return target;
 
-        if (action.getTable().hasStringTarget() || !getTargetUUID().startsWith("$") || getTargetUUID().length() != 37) {
-            return target = getTargetUUID();
+            if (action.getTable().hasStringTarget() || !getTargetUUID().startsWith("$") || getTargetUUID().length() != 37) {
+                return target = getTargetUUID();
+            }
+            target = sql.getUserManager().getUsernameFromUID(getTargetId());
+            if (target == null) {
+                target = getTargetUUID();
+            }
+            return target;
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        target = sql.getUserManager().getUsernameFromUID(getTargetId());
-        if (target == null) {
-            target = getTargetUUID();
-        }
-        return target;
     }
 
     public String getTargetUUID() throws SQLException, BusyException {
-        if (targetLabel != null) {
+        try {
+            if (targetLabel != null) {
+                return targetLabel;
+            }
+            if (target_id > 0) {
+                targetLabel = sql.getUserManager().getUUIDFromUID(target_id);
+            } else if (target_id == 0) {
+                return targetLabel = "";
+            }
+            if (targetLabel == null) {
+                targetLabel = "#null";
+            }
             return targetLabel;
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        if (target_id > 0) {
-            targetLabel = sql.getUserManager().getUUIDFromUID(target_id);
-        } else if (target_id == 0) {
-            return targetLabel = "";
-        }
-        if (targetLabel == null) {
-            targetLabel = "#null";
-        }
-        return targetLabel;
     }
 
     public String getUserUUID() throws SQLException, BusyException {
-        if (userLabel != null) {
+        try {
+            if (userLabel != null) {
+                return userLabel;
+            }
+            if (uid > 0) {
+                userLabel = sql.getUserManager().getUUIDFromUID(uid);
+            } else if (uid == 0) {
+                return userLabel = "";
+            }
+            if (userLabel == null) {
+                userLabel = "#null";
+            }
             return userLabel;
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        if (uid > 0) {
-            userLabel = sql.getUserManager().getUUIDFromUID(uid);
-        } else if (uid == 0) {
-            return userLabel = "";
-        }
-        if (userLabel == null) {
-            userLabel = "#null";
-        }
-        return userLabel;
     }
 
     public double getBoxDistance(DbEntry entry) {
@@ -212,8 +244,12 @@ public class DbEntry {
     }
 
     public byte[] getBlob() throws SQLException, BusyException {
-        if (blob == null) blob = sql.getBlob(this);
-        return blob;
+        try {
+            if (blob == null) blob = sql.getBlob(this);
+            return blob;
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 
     public boolean hasBlob() {
@@ -261,8 +297,12 @@ public class DbEntry {
     }
 
     public void appendUser(GenericBuilder message) throws SQLException, BusyException {
-        message.append(GenericTextColor.BLUE + getUser()).hover(Results.clickToCopyHoverEvent)
-                .click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getUser()));
+        try {
+            message.append(GenericTextColor.BLUE + getUser()).hover(Results.clickToCopyHoverEvent)
+                    .click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getUser()));
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 
     public void appendAction(GenericBuilder message) {
@@ -287,16 +327,20 @@ public class DbEntry {
     }
 
     public void appendTarget(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) throws SQLException, BusyException {
-        if (hidesSessionIp(getAction(), sender)) {
-            if (!getTarget().isEmpty()) {
-                message.append(sessionIpRedaction());
+        try {
+            if (hidesSessionIp(getAction(), sender)) {
+                if (!getTarget().isEmpty()) {
+                    message.append(sessionIpRedaction());
+                }
+                return;
             }
-            return;
+            message.append(getTarget(), false)
+                    .color(GenericTextColor.BLUE)
+                    .hover(Results.clickToCopyHoverEvent)
+                    .click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getTarget()));
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
-        message.append(getTarget(), false)
-                .color(GenericTextColor.BLUE)
-                .hover(Results.clickToCopyHoverEvent)
-                .click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, getTarget()));
     }
 
     public void appendData(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) {
@@ -334,22 +378,26 @@ public class DbEntry {
     }
 
     public void appendButtons(GenericBuilder message, SenderAdapter<?, ?> sender, String commandPrefix, int index) throws SQLException, BusyException {
-        if (hasBlob()) {
-            if (APPermission.INV.hasPermission(sender)) {
-                message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW + "]")
-                        .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                                String.format(commandPrefix + " inv %d", index)))
-                        .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
+        try {
+            if (hasBlob()) {
+                if (APPermission.INV.hasPermission(sender)) {
+                    message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW + "]")
+                            .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
+                                    String.format(commandPrefix + " inv %d", index)))
+                            .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
+                }
             }
-        }
-        if (getAction().equals(EntryAction.KILL)) {
-            if (APPermission.INV.hasPermission(sender) && !getTarget().startsWith("#")) {
-                message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW_INV + "]")
-                        .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                                String.format(commandPrefix + " l u:%s a:inventory target:death time:%de+-20e",
-                                        getTarget(), getTime())))
-                        .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
+            if (getAction().equals(EntryAction.KILL)) {
+                if (APPermission.INV.hasPermission(sender) && !getTarget().startsWith("#")) {
+                    message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW_INV + "]")
+                            .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
+                                    String.format(commandPrefix + " l u:%s a:inventory target:death time:%de+-20e",
+                                            getTarget(), getTime())))
+                            .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
+                }
             }
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
         }
     }
 

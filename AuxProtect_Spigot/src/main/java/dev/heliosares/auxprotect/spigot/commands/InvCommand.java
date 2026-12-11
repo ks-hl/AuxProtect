@@ -112,9 +112,25 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                                 player.closeInventory();
                                 Location staffLocation = player.getLocation();
                                 ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetO, () -> {
-                                    targetO.getInventory().setStorageContents(inv_.storage());
-                                    targetO.getInventory().setArmorContents(inv_.armor());
-                                    targetO.getInventory().setExtraContents(inv_.extra());
+                                    try {
+                                        targetO.getInventory().setStorageContents(inv_.storage());
+                                        targetO.getInventory().setArmorContents(inv_.armor());
+                                        // Plain Spigot has fewer extra slots than the stored 3-slot layout.
+                                        int extraSlots = targetO.getInventory().getExtraContents().length;
+                                        ItemStack[] extra = Arrays.copyOf(inv_.extra(), extraSlots);
+                                        targetO.getInventory().setExtraContents(extra);
+                                        for (int i = extraSlots; i < inv_.extra().length; i++) {
+                                            ItemStack item = inv_.extra()[i];
+                                            if (item == null) continue;
+                                            for (ItemStack leftover : targetO.getInventory().addItem(item).values()) {
+                                                targetO.getWorld().dropItemNaturally(targetO.getLocation(), leftover);
+                                            }
+                                        }
+                                    } catch (Exception e) {
+                                        plugin.print(e);
+                                        player.sendMessage(L.ERROR.translate());
+                                        return;
+                                    }
                                     try {
                                         Experience.setExp(targetO, inv_.exp());
                                     } catch (Exception e) {

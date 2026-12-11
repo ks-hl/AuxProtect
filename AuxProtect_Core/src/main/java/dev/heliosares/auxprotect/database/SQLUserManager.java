@@ -172,8 +172,30 @@ public class SQLUserManager {
             // Not a uuid, fall through to the username lookup.
         }
         int nameID = getUID(name, false);
-        if (nameID <= 0) return -1;
+        if (nameID <= 0) {
+            // Nothing matches exactly: retry ignoring capitals (lookups only).
+            return sql.query("SELECT l.uid FROM " + Table.AUXPROTECT_LONGTERM + " l JOIN "
+                    + sql.getUidManager().getTableName() + " n ON n.id = l.target_id"
+                    + " WHERE lower(n.value)=lower(?) AND l.action_id=? ORDER BY l.time DESC LIMIT 1", rs -> {
+                if (!rs.next()) return -1;
+                return rs.getInt("uid");
+            }, 3000L, name, EntryAction.USERNAME.id);
+        }
         return getUIDFromUsernameID(nameID);
+    }
+
+    /**
+     * Finds every uid-table id whose value equals the given one ignoring capitals.
+     *
+     * @param value the name to match; empty result for null, blank, or values starting with $ or #
+     */
+    public List<Integer> getUIDsIgnoringCase(String value) throws SQLException, BusyException {
+        if (value == null || value.isBlank() || value.startsWith("$") || value.startsWith("#")) return List.of();
+        return sql.query("SELECT id FROM " + sql.getUidManager().getTableName() + " WHERE lower(value)=lower(?)", rs -> {
+            List<Integer> ids = new ArrayList<>();
+            while (rs.next()) ids.add(rs.getInt("id"));
+            return ids;
+        }, 3000L, value);
     }
 
     public String getUUIDFromUID(int uid) throws SQLException, BusyException {

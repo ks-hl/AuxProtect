@@ -122,4 +122,24 @@ public class TestAPI {
                 () -> AuxProtectAPI.createAction("test", null, "test_action", null));
         assertEquals("plugin, key and ntext must not be null", thrown.getMessage());
     }
+
+    @Test
+    public void createAction_declaresTheApiBusyException() throws Exception {
+        Class<?> api = dev.heliosares.auxprotect.exceptions.BusyException.class;
+        Class<?> kshlib = dev.kshl.kshlib.exceptions.BusyException.class;
+        java.lang.reflect.Method[] methods = {
+                AuxProtectAPI.class.getMethod("createAction", String.class, String.class, String.class, String.class),
+                dev.heliosares.auxprotect.database.DbEntry.class.getMethod("getUser"),
+                dev.heliosares.auxprotect.database.DbEntry.class.getMethod("getBlob")};
+        for (java.lang.reflect.Method method : methods) {
+            java.util.List<Class<?>> types = java.util.Arrays.asList(method.getExceptionTypes());
+            org.junit.Assert.assertTrue(method.getName(), types.contains(api));
+            org.junit.Assert.assertFalse(method.getName(), types.contains(kshlib));
+        }
+        dev.kshl.kshlib.exceptions.BusyException original = new dev.kshl.kshlib.exceptions.BusyException("busy");
+        dev.heliosares.auxprotect.exceptions.BusyException wrapped =
+                dev.heliosares.auxprotect.exceptions.BusyException.wrap(original);
+        org.junit.Assert.assertSame(original, wrapped.getCause());
+        org.junit.Assert.assertSame(wrapped, dev.heliosares.auxprotect.exceptions.BusyException.wrap(wrapped));
+    }
 }

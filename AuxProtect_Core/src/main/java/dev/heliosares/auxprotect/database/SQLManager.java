@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -575,7 +576,7 @@ public class SQLManager extends ConnectionManager {
     }
 
 
-    protected void put(Connection connection, Table table, @Nullable List<DbEntry> entries) throws SQLException, BusyException {
+    protected int put(Connection connection, Table table, @Nullable List<DbEntry> entries) throws SQLException, BusyException {
         long start = System.nanoTime();
         if (entries == null || entries.isEmpty()) {
             entries = new ArrayList<>();
@@ -587,8 +588,9 @@ public class SQLManager extends ConnectionManager {
         }
 
         if (entries.isEmpty()) {
-            return;
+            return 0;
         }
+        final int taken = entries.size();
 
         StringBuilder stmt = new StringBuilder("INSERT INTO " + table + " ");
         int numColumns = table.getNumColumns(plugin.getPlatform());
@@ -684,6 +686,7 @@ public class SQLManager extends ConnectionManager {
         double elapsed = (System.nanoTime() - start) / 1000000.0;
         plugin.debug(table + ": Logged " + count + " entrie(s) in " + (Math.round(elapsed * 10.0) / 10.0) + "ms. ("
                 + (Math.round(elapsed / count * 10.0) / 10.0) + "ms each)", 3);
+        return taken;
     }
 
     public int purge(Table table, long time) throws SQLException, BusyException {
@@ -950,11 +953,13 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
-    public void tick() {
+    private int tickStart;
+
+    public void tick(boolean force) {
         if (!isConnected() || !isConnectedAndInitDone) return;
         if (transferring.get()) return;
         try {
-            execute(this::tickPuts, 0L);
+            execute((ConnectionConsumer) connection -> tickPuts(connection, force), 0L);
         } catch (BusyException ignored) {
         } catch (SQLException e) {
             plugin.print(e);
@@ -962,16 +967,29 @@ public class SQLManager extends ConnectionManager {
         cleanup();
     }
 
-    protected void tickPuts(Connection connection) {
-        Arrays.asList(Table.values()).forEach(t -> {
-            try {
-                put(connection, t, null);
-            } catch (BusyException ignored) {
-                // Only thrown by UID lookups. Shouldn't happen because this thread already has the lock
-            } catch (SQLException e) {
-                plugin.print(e);
+    protected void tickPuts(Connection connection, boolean force) {
+        final long deadline = System.nanoTime() + (force ? 30_000L : 1_000L) * 1_000_000L;
+        final Table[] tables = Table.values();
+        final boolean[] failed = new boolean[tables.length];
+        final int start = tickStart % tables.length;
+        tickStart = (start + 1) % tables.length;
+        while (true) {
+            int written = 0;
+            for (int n = 0; n < tables.length; n++) {
+                int idx = (start + n) % tables.length;
+                if (failed[idx]) continue;
+                try {
+                    written += put(connection, tables[idx], null);
+                } catch (BusyException ignored) {
+                    // Only thrown by UID lookups. Shouldn't happen because this thread already has the lock
+                } catch (SQLException e) {
+                    failed[idx] = true;
+                    plugin.print(e);
+                }
+                if (System.nanoTime() - deadline > 0) return;
             }
-        });
+            if (written == 0) return;
+        }
     }
 
     public void setLast(LastKeys key, long value) throws SQLException, BusyException {
@@ -1050,6 +1068,49 @@ public class SQLManager extends ConnectionManager {
         }
         return query(connection, "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name=? AND name=?",
                 ResultSet::next, resolved, index);
+    }
+
+    // KshLib passes a null catalog to DatabaseMetaData, which searches every database on MySQL/MariaDB.
+    // The overrides below use the connected catalog (null on SQLite, as before).
+    @Override
+    public boolean tableExists(Connection connection, String table) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getTables(connection.getCatalog(), null, table, new String[]{"TABLE"})) {
+            return rs.next();
+        }
+    }
+
+    @Override
+    public boolean columnExists(Connection connection, String table, String column) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getColumns(connection.getCatalog(), null, table, column)) {
+            return rs.next();
+        }
+    }
+
+    @Override
+    public boolean primaryKeyExists(Connection connection, String table) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(connection.getCatalog(), null, table)) {
+            return rs.next();
+        }
+    }
+
+    @Override
+    public boolean uniqueConstraintExists(Connection connection, String table, String... columns) throws SQLException {
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        for (String column : columns) wanted.add(column.toLowerCase());
+        Map<String, java.util.Set<String>> indexes = new HashMap<>();
+        try (ResultSet rs = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, table, true, false)) {
+            while (rs.next()) {
+                if (rs.getBoolean("NON_UNIQUE")) continue;
+                String name = rs.getString("INDEX_NAME");
+                String column = rs.getString("COLUMN_NAME");
+                if (name == null || column == null) continue;
+                indexes.computeIfAbsent(name, k -> new java.util.HashSet<>()).add(column.toLowerCase());
+            }
+        }
+        for (java.util.Set<String> set : indexes.values()) {
+            if (set.equals(wanted)) return true;
+        }
+        return false;
     }
 
     /** Whether time is the primary key of the table, which enforces uniqueness just as well. */
