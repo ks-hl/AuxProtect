@@ -146,11 +146,19 @@ public class MigrationManager {
         return steps;
     }
 
+    /** The console text for an upgrade in progress; a plain notice while no total is known. */
+    static String progressString(int version, long complete, long total) {
+        if (total <= 0) {
+            return "Migrating the database to v" + version + ". DO NOT INTERRUPT";
+        }
+        long percent = Math.floorDiv(complete * 100, total);
+        return String.format("Migration to v%d %d%% complete. (%d/%d). DO NOT INTERRUPT", version, percent, complete, total);
+    }
+
     public String getProgressString() {
         if (!isMigrating()) return null;
         if (migratingToVersion <= 0) return null;
-        int progressPercentage = (int) Math.floor((double) context.getComplete() / context.getTotal() * 100);
-        return String.format("Migration to v%d %d%% complete. (%d/%d). DO NOT INTERRUPT", migratingToVersion, progressPercentage, context.getComplete(), context.getTotal());
+        return progressString(migratingToVersion, context.getComplete(), context.getTotal());
     }
 
     private void setVersion(int version) throws SQLException {
@@ -162,6 +170,39 @@ public class MigrationManager {
         long time = Math.max(System.currentTimeMillis(), latest + 1);
         sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_VERSION + " (time,version) VALUES (?,?)", time, this.version = version);
         plugin.info("Done migrating to version " + version);
+    }
+
+    private static final java.util.regex.Pattern MAJOR_MINOR = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)");
+
+    /**
+     * Names a database server too old for the upgrade, such as "MySQL 5.7.44", or returns null.
+     *
+     * <p>Returns null when the server is supported or the version string cannot be parsed.
+     */
+    static String unsupportedServer(String version) {
+        if (version == null) return null;
+        boolean mariaDb = version.toLowerCase(java.util.Locale.ROOT).contains("mariadb");
+        String clean = version;
+        if (mariaDb && clean.startsWith("5.5.5-")) clean = clean.substring("5.5.5-".length());
+        java.util.regex.Matcher matcher = MAJOR_MINOR.matcher(clean);
+        if (!matcher.find()) return null;
+        int major;
+        int minor;
+        try {
+            major = Integer.parseInt(matcher.group(1));
+            minor = Integer.parseInt(matcher.group(2));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        boolean tooOld = mariaDb ? major < 10 || (major == 10 && minor < 2) : major < 8;
+        if (!tooOld) return null;
+        int dash = clean.indexOf('-');
+        return (mariaDb ? "MariaDB " : "MySQL ") + (dash < 0 ? clean : clean.substring(0, dash));
+    }
+
+    /** Whether the stored version read by {@link #prepare()} is below the target, so a migration will run. */
+    boolean willMigrate() {
+        return storedVersion > 0 && storedVersion < target;
     }
 
     boolean isMigrating() {
@@ -181,6 +222,14 @@ public class MigrationManager {
         if (storedVersion <= 0 || storedVersion >= target) {
             backups.pruneBackups();
             return;
+        }
+        if (sql.isMySQL()) {
+            String version = sql.query(connection, "SELECT VERSION()", rs -> rs.next() ? rs.getString(1) : null);
+            String unsupported = unsupportedServer(version);
+            if (unsupported != null) {
+                throw new SQLException("This database server (" + unsupported + ") is too old to upgrade AuxProtect's data. "
+                        + "MySQL 8.0 or MariaDB 10.2 or newer is needed. Nothing was changed.");
+            }
         }
         backups.backup(storedVersion);
         if (sql.isMySQL()) {

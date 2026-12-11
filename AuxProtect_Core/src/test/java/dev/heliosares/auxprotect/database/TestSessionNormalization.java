@@ -48,6 +48,48 @@ public class TestSessionNormalization {
         }
     }
 
+    @Test
+    public void moreThanOnePageOfSessionsIsMoved() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
+        final long base = MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 10_000;
+        try (Connection connection = open(file)) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement("INSERT INTO auxprotect_main "
+                    + "(time, uid, action_id, world_id, x, y, z, target_id, data) VALUES (?, 1, ?, 0, 0, 0, 0, NULL, ?)")) {
+                for (int i = 0; i < 2500; i++) {
+                    statement.setLong(1, base + i);
+                    statement.setInt(2, 5);
+                    statement.setString(3, "IP: 10.0." + (i / 250) + "." + (i % 250));
+                    statement.executeUpdate();
+                }
+                for (int i = 0; i < 10; i++) {
+                    statement.setLong(1, base + 3000 + i);
+                    statement.setInt(2, 5);
+                    statement.setString(3, "IP: ");
+                    statement.executeUpdate();
+                }
+                for (int i = 0; i < 10; i++) {
+                    statement.setLong(1, base + 4000 + i);
+                    statement.setInt(2, 1);
+                    statement.setString(3, "keep me");
+                    statement.executeUpdate();
+                }
+            }
+            connection.commit();
+        }
+        try (TestPlugin ignored = TestMigration.open(file)) {
+            try (Connection connection = open(file)) {
+                assertEquals("no unmoved session data remains", 0, count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_main WHERE action_id=5 AND (target_id IS NULL OR target_id<=0) AND data IS NOT NULL AND data<>''"));
+                assertEquals("moved rows have a target", 2500, count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_main WHERE action_id=5 AND target_id>0 AND time >= " + base
+                                + " AND time < " + (base + 2500)));
+                assertEquals("other actions keep their data", 10, count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_main WHERE action_id=1 AND data='keep me'"));
+            }
+        }
+    }
+
     private static void insertSessions(File file) throws SQLException {
         try (Connection connection = open(file)) {
             for (int i = 0; i < 2; i++) {

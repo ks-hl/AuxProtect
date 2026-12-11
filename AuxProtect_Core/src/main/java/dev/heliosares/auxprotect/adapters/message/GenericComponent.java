@@ -8,7 +8,7 @@ public class GenericComponent {
     boolean bold, italics, underlined, strikethrough, magic;
 
     public GenericComponent(String text) {
-        this(true);
+        this(text, true);
     }
 
     public GenericComponent(String text, boolean translate) {

@@ -52,6 +52,10 @@
                                     <pattern>dev.kshl.kshlib</pattern>
                                     <shadedPattern>dev.kshl.auxprotect.kshlib</shadedPattern>
                                 </relocation>
+                                <relocation>
+                                    <pattern>org.yaml.snakeyaml</pattern>
+                                    <shadedPattern>dev.kshl.auxprotect.snakeyaml</shadedPattern>
+                                </relocation>
                             </relocations>
                             <artifactSet>
                                 <includes>

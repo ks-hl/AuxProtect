@@ -33,7 +33,7 @@
     <properties>
         <project.build.sourceEncoding>UTF8</project.build.sourceEncoding>
         <maven.compiler.release>17</maven.compiler.release>
-        <revision>1.4-build.5</revision>
+        <revision>1.4-build.6</revision>
     </properties>
 
     <build>
@@ -59,7 +59,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
-                <!--<version>1.7.0</version>-->
+                <version>1.10.1</version>
                 <configuration>
                 </configuration>
                 <executions>

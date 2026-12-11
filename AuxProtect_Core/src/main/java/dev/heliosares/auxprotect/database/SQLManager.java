@@ -190,6 +190,8 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
+    private volatile boolean truncateWalAfterInit;
+
     public int getVersion() {
         return migrationmanager.getVersion();
     }
@@ -215,6 +217,7 @@ public class SQLManager extends ConnectionManager {
             throw e;
         }
 
+        final boolean migrated = migrationmanager.willMigrate();
         try {
             executeTransaction(connection, () -> {
                 migrationmanager.preTables();
@@ -247,12 +250,27 @@ public class SQLManager extends ConnectionManager {
 
         otherConnectTasks();
 
+        truncateWalAfterInit = migrated && !isMySQL();
+
         plugin.info("Init done.");
         isConnectedAndInitDone = true;
     }
 
     @Override
     protected void postInit() throws SQLException {
+        if (truncateWalAfterInit) {
+            // Outside init: a checkpoint cannot truncate while the init connection still has statements open.
+            // The rewritten database would otherwise stay in the write-ahead log at full size.
+            try {
+                execute((ConnectionConsumer) connection -> {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+                    }
+                }, 30000L);
+            } catch (SQLException | BusyException e) {
+                plugin.warning("Could not truncate the write-ahead log: " + e.getMessage());
+            }
+        }
         runAutoPurge();
     }
 
@@ -494,7 +512,7 @@ public class SQLManager extends ConnectionManager {
 
     /**
      * Drops indexes an existing table may carry from an older version but this schema no longer
-     * creates, such as the target index on the spam and position tables or the unique index on time
+     * creates, such as the target index on the position table or the unique index on time
      * beside a time primary key. It runs whatever the indexing option says, because such an index
      * is wrong rather than optional.
      *
@@ -576,6 +594,19 @@ public class SQLManager extends ConnectionManager {
     }
 
 
+    /**
+     * Returns the text unchanged, or with non-ASCII characters replaced when SanitizeUnicode is on.
+     */
+    protected String sanitizeText(@Nullable String text) {
+        if (text == null) {
+            return null;
+        }
+        if (!plugin.getAPConfig().isSanitizeUnicode()) {
+            return text;
+        }
+        return ConnectionManager.sanitize(text);
+    }
+
     protected int put(Connection connection, Table table, @Nullable List<DbEntry> entries) throws SQLException, BusyException {
         long start = System.nanoTime();
         if (entries == null || entries.isEmpty()) {
@@ -609,6 +640,7 @@ public class SQLManager extends ConnectionManager {
                 stmt.append(",");
             }
         }
+        try {
         try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
 
             AtomicInteger i = new AtomicInteger(1);
@@ -636,7 +668,7 @@ public class SQLManager extends ConnectionManager {
                     statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
                 }
                 if (table.hasStringTarget()) {
-                    String target = sanitize(dbEntry.getTargetUUID());
+                    String target = sanitizeText(dbEntry.getTargetUUID());
                     statement.setString(i.getAndIncrement(), target);
                     if (table == Table.AUXPROTECT_LONGTERM) {
                         statement.setInt(i.getAndIncrement(), target.toLowerCase().hashCode());
@@ -648,7 +680,7 @@ public class SQLManager extends ConnectionManager {
                 putXrayEntry(statement, dbEntry, i);
 
                 if (hasData) {
-                    statement.setString(i.getAndIncrement(), sanitize(dbEntry.getData()));
+                    statement.setString(i.getAndIncrement(), sanitizeText(dbEntry.getData()));
                 }
                 if (table.hasBlob()) {
                     if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
@@ -679,6 +711,18 @@ public class SQLManager extends ConnectionManager {
             }
 
             statement.executeUpdate();
+        }
+        } catch (RuntimeException e) {
+            if (entries.size() == 1) {
+                plugin.warning("Could not log one " + entries.get(0).getAction() + " entry to " + table
+                        + "; it was skipped: " + e);
+                return 1;
+            }
+            // One bad entry must not lose the rest of the batch: write them one at a time.
+            for (DbEntry entry : new ArrayList<>(entries)) {
+                put(connection, table, List.of(entry));
+            }
+            return taken;
         }
 
         int count = entries.size();

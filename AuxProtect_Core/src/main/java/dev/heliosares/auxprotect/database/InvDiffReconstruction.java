@@ -9,9 +9,11 @@ import java.util.Map;
  *
  * <p>A diff row describes what changed in a slot: the quantity after the change (null when the
  * count was not part of the change, which is the case for a replacement that keeps the same count),
- * the damage value and the serialised item. Only the newest row that carries an item decides the
- * slot's contents, and its own quantity is used when it has one. Borrowing another row's count would
- * give a replaced item the previous item's amount.
+ * the damage value and the serialised item. Reading rows newest first, the newest row that carries an
+ * item decides the slot's item and damage. Its count is the count of a newer count-only row for the
+ * slot when there is one, otherwise its own quantity (possibly null). A count from a row older than
+ * the item row is never used, because that would give a replaced item the previous item's amount.
+ * A quantity of zero or less ends the slot empty.
  *
  * <p>Kept free of SQL and of Bukkit types so it can be tested directly; the blobs are already
  * decoded by the caller.
@@ -52,7 +54,9 @@ public final class InvDiffReconstruction {
             if (row.blob() != null) {
                 // The row's own quantity, even when that is null: a replacement that keeps its
                 // count is logged without one.
-                states.put(row.slot(), new SlotState(row.qty(), row.damage(), row.blob()));
+                SlotState newer = quantityOnly.remove(row.slot());
+                Integer qty = newer != null ? newer.qty() : row.qty();
+                states.put(row.slot(), new SlotState(qty, row.damage(), row.blob()));
                 continue;
             }
             if (row.qty() != null) {

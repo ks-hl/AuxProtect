@@ -1,11 +1,12 @@
 package dev.heliosares.auxprotect.core;
 
 import java.util.List;
+import java.util.Optional;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
 import dev.heliosares.auxprotect.utils.TimeUtil;
-import dev.heliosares.auxprotect.utils.YamlConfig;
+import dev.kshl.kshlib.yaml.YamlConfig;
 import lombok.Getter;
 
 import java.io.File;
@@ -74,6 +75,15 @@ public class APConfig {
     @Getter
     private boolean migrateDataNormalization;
 
+    /**
+     * Reads a value as text, also when the file holds a number or boolean (such as a numeric password).
+     */
+    static Optional<String> text(YamlConfig config, String key) {
+        return config.get(key)
+                .filter(o -> o instanceof String || o instanceof Number || o instanceof Boolean)
+                .map(String::valueOf);
+    }
+
     public void load(IAuxProtect plugin, File file, Supplier<InputStream> streamSupplier) throws IOException {
         this.plugin = plugin;
         this.config = new YamlConfig(file, streamSupplier);
@@ -87,12 +97,12 @@ public class APConfig {
         checkforupdates = config.getBoolean("checkforupdates").orElse(true);
         mysql = config.getBoolean("MySQL.use").orElse(false);
         if (mysql) {
-            user = config.getString("MySQL.username").orElse("");
-            pass = config.getString("MySQL.password").orElse("");
-            host = config.getString("MySQL.host").orElse("localhost");
-            port = config.getString("MySQL.port").orElse("3306");
-            database = config.getString("MySQL.database").orElse("database");
-            tablePrefix = config.getString("MySQL.table-prefix").orElse("");
+            user = text(config, "MySQL.username").orElse("");
+            pass = text(config, "MySQL.password").orElse("");
+            host = text(config, "MySQL.host").orElse("localhost");
+            port = text(config, "MySQL.port").orElse("3306");
+            database = text(config, "MySQL.database").orElse("database");
+            tablePrefix = text(config, "MySQL.table-prefix").orElse("");
         } else {
             disableVacuum = config.getBoolean("disablevacuum").orElse(false);
         }
@@ -134,7 +144,7 @@ public class APConfig {
         }
 
         if (config.getBoolean("AutoPurge.Enabled").orElse(false)) {
-            autoPurgePeriodicity = TimeUtil.stringToMillis(config.getString("AutoPurge.periodicity").orElse(""));
+            autoPurgePeriodicity = TimeUtil.stringToMillis(text(config, "AutoPurge.periodicity").orElse(""));
         }
         long autopurgeinterval = getAutoPurgeInterval("default", -1, "default");
         for (Table table : Table.values()) {
@@ -158,7 +168,7 @@ public class APConfig {
      * absent so the shipped value is visible in config.yml.
      */
     private long getAutoPurgeInterval(String table, long autopurgeinterval, String missingDefault) {
-        String interval = config.getString("AutoPurge." + table).orElse(null);
+        String interval = text(config, "AutoPurge." + table).orElse(null);
         if (interval == null) interval = missingDefault;
         config.set("AutoPurge." + table, interval);
         if (interval.equalsIgnoreCase("off") || interval.equals("-1") || interval.equals("0")) {

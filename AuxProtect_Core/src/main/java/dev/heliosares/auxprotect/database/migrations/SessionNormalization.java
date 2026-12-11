@@ -26,19 +26,21 @@ public final class SessionNormalization {
         if (!sql.columnExists(connection, main, "data") || !sql.columnExists(connection, main, "target_id")) return;
 
         int moved = 0;
+        long cursor = Long.MIN_VALUE;
         while (true) {
             Map<Long, String> rows = new LinkedHashMap<>();
             sql.query(connection, "SELECT time, data FROM " + main
                             // 1.3.3 stored 0 (or -1) for "no target", never NULL, so the guard has to
                             // cover both forms; a normalised row has a positive target_id.
-                            + " WHERE action_id=? AND (target_id IS NULL OR target_id<=0) AND data IS NOT NULL AND data<>'' LIMIT 1000",
+                            + " WHERE action_id=? AND (target_id IS NULL OR target_id<=0) AND data IS NOT NULL AND data<>'' AND time > ? ORDER BY time LIMIT 1000",
                     rs -> {
                         while (rs.next()) {
                             rows.put(rs.getLong(1), rs.getString(2));
                         }
                         return null;
-                    }, EntryAction.SESSION.idPos);
+                    }, EntryAction.SESSION.idPos, cursor);
             if (rows.isEmpty()) break;
+            for (long time : rows.keySet()) cursor = Math.max(cursor, time);
 
             Map<String, List<Long>> byAddress = new LinkedHashMap<>();
             List<Long> unusable = new ArrayList<>();

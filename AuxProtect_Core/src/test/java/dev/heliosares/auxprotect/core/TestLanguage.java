@@ -188,4 +188,15 @@ public class TestLanguage {
         assertTrue(Files.readString(file.toPath()).contains("Jar vacuum"));
         assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
     }
+
+    @Test
+    public void outdatedFileIsCopiedToOldBeforeItIsReplaced() throws Exception {
+        String original = COLORS + "version: 1\ncommand:\n  purge:\n    vacuum: My custom vacuum\n";
+        File file = write("pt-br.yml", original);
+        load(file, COLORS + "version: 2\ncommand:\n  purge:\n    vacuum: Jar vacuum\n");
+        File backup = new File(new File(dir, "old"), "pt-br.1.yml");
+        assertTrue("backup exists", backup.exists());
+        assertEquals(original, Files.readString(backup.toPath()));
+        assertTrue(Files.readString(file.toPath()), Files.readString(file.toPath()).contains("version: 2"));
+    }
 }

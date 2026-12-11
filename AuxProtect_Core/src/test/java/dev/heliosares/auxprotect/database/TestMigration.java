@@ -125,6 +125,19 @@ public class TestMigration {
     }
 
     @Test
+    public void upgradeOfAWalDatabaseLeavesNoWalFile() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
+        try (Connection connection = openConnection(file); var statement = connection.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+        }
+        try (TestPlugin ignored = open(file)) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+            File wal = new File(file.getPath() + "-wal");
+            assertTrue("the write-ahead log is truncated: " + wal.length(), !wal.exists() || wal.length() == 0);
+        }
+    }
+
+    @Test
     public void testV19CleanUpgradesAndIsIdempotent() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v19Clean();
         Map<String, Integer> first;

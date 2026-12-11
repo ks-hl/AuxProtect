@@ -28,6 +28,8 @@ import dev.heliosares.auxprotect.spigot.listeners.EssentialsListener;
 import dev.heliosares.auxprotect.spigot.listeners.ExcellentCratesListener;
 import dev.heliosares.auxprotect.spigot.listeners.InventoryListener;
 import dev.heliosares.auxprotect.spigot.listeners.JobsListener;
+import dev.heliosares.auxprotect.spigot.listeners.LootDispenseListener;
+import dev.heliosares.auxprotect.spigot.listeners.MountListener;
 import dev.heliosares.auxprotect.spigot.listeners.PaneListener;
 import dev.heliosares.auxprotect.spigot.listeners.PlayerAuctionsListener;
 import dev.heliosares.auxprotect.spigot.listeners.PlayerListener;
@@ -42,7 +44,6 @@ import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.StackUtil;
 import dev.heliosares.auxprotect.utils.UpdateChecker;
-import dev.heliosares.auxprotect.utils.YamlConfig;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionConsumer;
 import jakarta.annotation.Nullable;
@@ -231,6 +232,8 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         getServer().getPluginManager().registerEvents(new PaneListener(this), this);
         getServer().getPluginManager().registerEvents(new WorldListener(this), this);
         getServer().getPluginManager().registerEvents(new CommandListener(this), this);
+        registerIfPresent("org.bukkit.event.entity.EntityMountEvent", () -> new MountListener(this));
+        registerIfPresent("org.bukkit.event.block.BlockDispenseLootEvent", () -> new LootDispenseListener(this));
 
         // this feels cursed to run setupEconomy() like this...
         Telemetry.reportHook(this, "Vault", setupEconomy());
@@ -383,10 +386,36 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         }
     }
 
-    private void logMigrationStatus() {
+    /**
+     * Registers a listener only when this server has the event class its handlers need.
+     */
+    private void registerIfPresent(String eventClassName, Supplier<Listener> listener) {
+        try {
+            Class.forName(eventClassName);
+        } catch (ClassNotFoundException e) {
+            info("Not logging events of " + eventClassName.substring(eventClassName.lastIndexOf('.') + 1)
+                    + ": this server version does not have it.");
+            return;
+        }
+        getServer().getPluginManager().registerEvents(listener.get(), this);
+    }
+
+    private String lastMigrationStatus;
+    private long lastMigrationStatusTime;
+
+    private synchronized void logMigrationStatus() {
         if (sqlManager == null) return;
         String migrationStatus = sqlManager.getMigrationStatus();
-        if (migrationStatus != null) info(migrationStatus);
+        if (migrationStatus == null) {
+            lastMigrationStatus = null;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (!migrationStatus.equals(lastMigrationStatus) || now - lastMigrationStatusTime >= 30_000L) {
+            lastMigrationStatus = migrationStatus;
+            lastMigrationStatusTime = now;
+            info(migrationStatus);
+        }
     }
 
     private void checkForUpdates() {

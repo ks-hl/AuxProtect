@@ -19,6 +19,7 @@ import static org.junit.Assert.assertTrue;
 public class TestInvDiffReconstruction {
 
     private static final byte[] DIAMONDS = "diamond".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OTHER = "other".getBytes(StandardCharsets.UTF_8);
     private static final byte[] EMERALDS = "emerald".getBytes(StandardCharsets.UTF_8);
 
     @Test
@@ -54,16 +55,48 @@ public class TestInvDiffReconstruction {
     }
 
     @Test
-    public void theItemRowSuppliesItsOwnCountNotAnOlderRows() {
-        // A newer row without an item must not overwrite the count the item row carries.
+    public void aNewerCountOnlyRowOverridesTheItemRowsCount() {
+        // 64 diamonds were given, then 32 removed: the newer count-only row (32) is the current count.
         List<InvDiffReconstruction.DiffRow> rows = List.of(
                 new InvDiffReconstruction.DiffRow(3, 32, null, null),
                 new InvDiffReconstruction.DiffRow(3, 64, null, DIAMONDS));
 
         InvDiffReconstruction.SlotState state = InvDiffReconstruction.reconstruct(rows).get(3);
-        assertEquals(64, (int) state.qty());
+        assertEquals(32, (int) state.qty());
         assertArrayEquals(DIAMONDS, state.blob());
         assertFalse(state.emptied());
+    }
+
+    @Test
+    public void anOlderCountOnlyRowDoesNotOverrideTheItemRow() {
+        List<InvDiffReconstruction.DiffRow> rows = List.of(
+                new InvDiffReconstruction.DiffRow(3, 64, null, DIAMONDS),
+                new InvDiffReconstruction.DiffRow(3, 10, null, null));
+
+        InvDiffReconstruction.SlotState state = InvDiffReconstruction.reconstruct(rows).get(3);
+        assertEquals(64, (int) state.qty());
+        assertArrayEquals(DIAMONDS, state.blob());
+    }
+
+    @Test
+    public void aNewerEmptyingWinsOverEverythingOlder() {
+        List<InvDiffReconstruction.DiffRow> rows = List.of(
+                new InvDiffReconstruction.DiffRow(3, 0, null, null),
+                new InvDiffReconstruction.DiffRow(3, 64, null, DIAMONDS));
+
+        assertTrue(InvDiffReconstruction.reconstruct(rows).get(3).emptied());
+    }
+
+    @Test
+    public void countThenItemThenOlderItem() {
+        List<InvDiffReconstruction.DiffRow> rows = List.of(
+                new InvDiffReconstruction.DiffRow(3, 5, null, null),
+                new InvDiffReconstruction.DiffRow(3, 16, null, DIAMONDS),
+                new InvDiffReconstruction.DiffRow(3, 64, null, OTHER));
+
+        InvDiffReconstruction.SlotState state = InvDiffReconstruction.reconstruct(rows).get(3);
+        assertEquals(5, (int) state.qty());
+        assertArrayEquals(DIAMONDS, state.blob());
     }
 
     @Test

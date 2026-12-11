@@ -2,12 +2,14 @@ package dev.heliosares.auxprotect.core;
 
 import dev.heliosares.auxprotect.adapters.message.ColorTranslator;
 import dev.heliosares.auxprotect.api.AuxProtectAPI;
-import dev.heliosares.auxprotect.utils.YamlConfig;
+import dev.kshl.kshlib.yaml.YamlConfig;
 import jakarta.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -79,17 +81,32 @@ public class Language {
             int fileVersion = lang.getInt("version").orElse(0);
 
             if (resourceVersion > 0 && resourceVersion > fileVersion) {
-                AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
-                lang.delete();
-                lang.load();
+                String baseName = langFile.getName().replaceFirst("\\.yml$", "");
+                String backupName = baseName + "." + fileVersion + ".yml";
+                boolean saved = false;
+                try {
+                    File oldDir = new File(langFile.getAbsoluteFile().getParentFile(), "old");
+                    Files.createDirectories(oldDir.toPath());
+                    Files.copy(langFile.toPath(), new File(oldDir, backupName).toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                    saved = true;
+                    plugin.info("Saved your old language file as lang/old/" + backupName);
+                } catch (IOException e) {
+                    plugin.warning("Could not save a copy of the old language file: " + e.getMessage());
+                }
+                if (saved) {
+                    AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
+                    lang.delete();
+                    lang.load();
+                }
             }
         }
 
         YamlConfig colors = lang != null ? lang : english;
         if (colors != null) {
-            c1 = "&" + colors.getString("color.p").orElse("");
-            c2 = "&" + colors.getString("color.s").orElse("");
-            c3 = "&" + colors.getString("color.t").orElse("");
+            c1 = "&" + APConfig.text(colors, "color.p").orElse("");
+            c2 = "&" + APConfig.text(colors, "color.s").orElse("");
+            c3 = "&" + APConfig.text(colors, "color.t").orElse("");
         }
 
         if (lang != null && defaultLang != null) {
@@ -299,13 +316,13 @@ public class Language {
             }
             try {
                 if (lang != null) {
-                    message = lang.getString(name).orElse(null);
+                    message = APConfig.text(lang, name).orElse(null);
                 }
                 if (message == null && defaultLang != null) {
-                    message = defaultLang.getString(name).orElse(null);
+                    message = APConfig.text(defaultLang, name).orElse(null);
                 }
                 if (message == null && english != null) {
-                    message = english.getString(name).orElse(null);
+                    message = APConfig.text(english, name).orElse(null);
                     if (message != null) warnEnglish(name);
                 }
                 if (message == null) throw new IllegalArgumentException("Message not found: " + name);

@@ -230,21 +230,21 @@ public class TestIndexes {
                 Table.Index.TARGET.exists(Table.AUXPROTECT_LONGTERM, PlatformType.SPIGOT));
         assertFalse("position rows never have a target",
                 Table.Index.TARGET.exists(Table.AUXPROTECT_POSITION, PlatformType.SPIGOT));
-        assertFalse("a spam target does not narrow a lookup",
+        assertTrue("spam rows are looked up by target",
                 Table.Index.TARGET.exists(Table.AUXPROTECT_SPAM, PlatformType.SPIGOT));
         assertTrue("main keeps its target index",
                 Table.Index.TARGET.exists(Table.AUXPROTECT_MAIN, PlatformType.SPIGOT));
     }
 
     @Test
-    public void freshDatabase_hasNoTargetIndexOnSpamOrPosition() throws Exception {
+    public void freshDatabase_hasATargetIndexOnSpamButNotOnPosition() throws Exception {
         try (TestPlugin plugin = freshPlugin()) {
             File file = plugin.getSqlManager().getSqliteFile();
             try (Connection connection = TestMigration.openConnection(file)) {
-                for (String table : List.of("auxprotect_spam", "auxprotect_position")) {
-                    assertFalse(table + " must not carry a target index",
-                            indexExists(connection, table, "idx_" + table + "_action_target"));
-                }
+                assertTrue("spam keeps a target index",
+                        indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target"));
+                assertFalse("position must not carry a target index",
+                        indexExists(connection, "auxprotect_position", "idx_auxprotect_position_action_target"));
                 assertTrue(indexExists(connection, "auxprotect_main", "idx_auxprotect_main_action_target"));
                 assertTrue(indexExists(connection, "auxprotect_longterm", "idx_auxprotect_longterm_action_target"));
             }
@@ -252,25 +252,26 @@ public class TestIndexes {
     }
 
     @Test
-    public void startup_dropsTheTargetIndexFromExistingSpamAndPositionTables() throws Exception {
+    public void startup_dropsTheTargetIndexFromAnExistingPositionTableOnly() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "legacy-target-index.db");
         try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null)) {
         }
         try (Connection connection = TestMigration.openConnection(file)) {
-            for (String table : List.of("auxprotect_spam", "auxprotect_position")) {
-                execute(connection, "CREATE INDEX idx_" + table + "_action_target ON " + table + " (action_id, target_id)");
-                assertTrue(indexExists(connection, table, "idx_" + table + "_action_target"));
+            execute(connection, "CREATE INDEX idx_auxprotect_position_action_target ON auxprotect_position (action_id, target_id)");
+            if (!indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target")) {
+                execute(connection, "CREATE INDEX idx_auxprotect_spam_action_target ON auxprotect_spam (action_id, target_id)");
             }
+            assertTrue(indexExists(connection, "auxprotect_position", "idx_auxprotect_position_action_target"));
         }
 
         try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null)) {
         }
 
         try (Connection connection = TestMigration.openConnection(file)) {
-            for (String table : List.of("auxprotect_spam", "auxprotect_position")) {
-                assertFalse(table + " must lose the target index on startup",
-                        indexExists(connection, table, "idx_" + table + "_action_target"));
-            }
+            assertFalse("position must lose the target index on startup",
+                    indexExists(connection, "auxprotect_position", "idx_auxprotect_position_action_target"));
+            assertTrue("spam keeps its target index",
+                    indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target"));
             assertTrue("longterm keeps its target index",
                     indexExists(connection, "auxprotect_longterm", "idx_auxprotect_longterm_action_target"));
             assertTrue("main keeps its target index",
@@ -279,12 +280,12 @@ public class TestIndexes {
     }
 
     @Test
-    public void startupWithIndexingOff_stillDropsTheTargetIndexFromSpamAndPosition() throws Exception {
+    public void startupWithIndexingOff_stillDropsTheTargetIndexFromPosition() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "legacy-target-index-off.db");
         try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null)) {
         }
         try (Connection connection = TestMigration.openConnection(file)) {
-            execute(connection, "CREATE INDEX idx_auxprotect_spam_action_target ON auxprotect_spam (action_id, target_id)");
+            execute(connection, "CREATE INDEX idx_auxprotect_position_action_target ON auxprotect_position (action_id, target_id)");
         }
 
         try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, "Indexing: false\n")) {
@@ -292,7 +293,23 @@ public class TestIndexes {
 
         try (Connection connection = TestMigration.openConnection(file)) {
             assertFalse("the indexing option must not keep a wrong index",
-                    indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target"));
+                    indexExists(connection, "auxprotect_position", "idx_auxprotect_position_action_target"));
+        }
+    }
+
+    @Test
+    public void startup_createsTheSpamTargetIndexOnAnExistingDatabaseWithoutOne() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "spam-index-missing.db");
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null)) {
+        }
+        try (Connection connection = TestMigration.openConnection(file)) {
+            execute(connection, "DROP INDEX idx_auxprotect_spam_action_target");
+            assertFalse(indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target"));
+        }
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null)) {
+        }
+        try (Connection connection = TestMigration.openConnection(file)) {
+            assertTrue(indexExists(connection, "auxprotect_spam", "idx_auxprotect_spam_action_target"));
         }
     }
 

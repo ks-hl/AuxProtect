@@ -2,6 +2,9 @@
 Wiki: https://github.com/ks-hl/AuxProtect/wiki
 Setup, commands, permissions and database guides (including /ap import and /ap export) are on the wiki.
 
+## Building
+Building needs JDK 25 (`mvn clean package`). The plugin itself runs on Java 17 or newer.
+
 ## API
 [![](https://jitpack.io/v/ks-hl/AuxProtect.svg)](https://jitpack.io/#ks-hl/AuxProtect)
 `AuxProtect_Core` has the API (`AuxProtectAPI`, `DbEntry`); add `AuxProtect_Spigot` for `SpigotDbEntry` and `AuxProtectSpigot.getLabel`.

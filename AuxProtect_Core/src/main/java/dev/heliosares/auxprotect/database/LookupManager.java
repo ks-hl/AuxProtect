@@ -303,12 +303,8 @@ public class LookupManager {
                         int action_id = -1;
                         if (hasAction) {
                             action_id = rs.getInt("action_id");
-                        } else if (table == Table.AUXPROTECT_COMMANDS) {
-                            action_id = EntryAction.COMMAND.id;
-                        } else if (table == Table.AUXPROTECT_CHAT) {
-                            action_id = EntryAction.CHAT.id;
-                        } else if (table == Table.AUXPROTECT_XRAY) {
-                            action_id = EntryAction.VEIN.id;
+                        } else {
+                            action_id = defaultActionId(table);
                         }
                         String world = null;
                         int x = 0, y = 0, z = 0;
@@ -378,5 +374,14 @@ public class LookupManager {
 
     public void addLoader(EntryLoader loader) {
         loaders.add(loader);
+    }
+
+    /** The action of rows in a table that has no action_id column, or -1 when the table has one. */
+    static int defaultActionId(Table table) {
+        if (table == Table.AUXPROTECT_COMMANDS) return EntryAction.COMMAND.id;
+        if (table == Table.AUXPROTECT_CHAT) return EntryAction.CHAT.id;
+        if (table == Table.AUXPROTECT_XRAY) return EntryAction.VEIN.id;
+        if (table == Table.AUXPROTECT_LOOKUPS) return EntryAction.LOOKUP.id;
+        return -1;
     }
 }

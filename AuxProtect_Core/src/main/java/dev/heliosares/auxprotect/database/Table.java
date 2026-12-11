@@ -273,11 +273,10 @@ public enum Table {
                 return table.hasLocation(platform);
             }
             if (this == TARGET) {
-                // Tables with a string target have a text target column and no target_id. The spam
-                // and position targets never narrow a lookup: position rows have none and spam is
-                // looked up by its player and location, so the index only costs writes.
-                return !table.hasStringTarget()
-                        && table != Table.AUXPROTECT_SPAM && table != Table.AUXPROTECT_POSITION;
+                // Tables with a string target have a text target column and no target_id. Position
+                // rows never have a target, so the index would only cost writes there. Spam keeps
+                // it because kill and hurt rows are looked up by target.
+                return !table.hasStringTarget() && table != Table.AUXPROTECT_POSITION;
             }
             return true;
         }
