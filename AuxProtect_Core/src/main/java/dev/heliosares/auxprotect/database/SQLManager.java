@@ -90,6 +90,8 @@ public class SQLManager extends ConnectionManager {
     @DAOField
     private final SQLIDManager.Str enumIDManager;
 
+    private final boolean publish;
+
     public SQLManager(IAuxProtect plugin, String host, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, IOException {
         this(plugin, host, database, prefix, sqliteFile, user, pass, true);
     }
@@ -113,6 +115,7 @@ public class SQLManager extends ConnectionManager {
             }
             tablePrefix = prefix;
         }
+        this.publish = publish;
         if (publish) {
             instance = this;
         }
@@ -241,46 +244,73 @@ public class SQLManager extends ConnectionManager {
         isConnected = true;
         plugin.info("Connected!");
 
-        // Auto Purge
-        out:
-        if (plugin.getAPConfig().getAutoPurgePeriodicity() > 0) {
-            long timeSincePurge = System.currentTimeMillis() - getLast(connection, LastKeys.AUTO_PURGE);
-            if (timeSincePurge < plugin.getAPConfig().getAutoPurgePeriodicity()) {
-                plugin.info(Language.L.COMMAND__PURGE__SKIPAUTO.translate(TimeUtil.millisToString(timeSincePurge)));
-                break out;
-            }
-            boolean anypurge = false;
-            int count = 0;
-            for (Table table : Table.values()) {
-                if (table.canPurge() && table.exists(plugin)) {
-                    if (table.getAutoPurgeInterval() >= Table.MIN_PURGE_INTERVAL) {
-                        anypurge = true;
-                        plugin.info(Language.L.COMMAND__PURGE__PURGING.translate(table.toString()));
-                        try {
-                            count += purge(table, table.getAutoPurgeInterval());
-                        } catch (Exception e) {
-                            plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
-                            plugin.print(e);
-                        }
-                    }
-                }
-            }
-            if (anypurge) {
-                try {
-                    if (!isMySQL()) vacuum(connection);
-                } catch (SQLException e) {
-                    plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
-                    plugin.print(e);
-                }
-                plugin.info(Language.L.COMMAND__PURGE__COMPLETE_COUNT.translate(count));
-                setLast(connection, LastKeys.AUTO_PURGE, System.currentTimeMillis());
-            }
-        }
-
         otherConnectTasks();
 
         plugin.info("Init done.");
         isConnectedAndInitDone = true;
+    }
+
+    @Override
+    protected void postInit() throws SQLException {
+        runAutoPurge();
+    }
+
+    /** Test-only hook: when it returns true for a table, that table's startup purge fails. Null in production. */
+    static java.util.function.Predicate<Table> autoPurgeFailureHook;
+
+    /**
+     * Runs the startup auto-purge and vacuum outside the init transaction; never throws.
+     */
+    void runAutoPurge() {
+        try {
+            if (!publish) return;
+            long periodicity = plugin.getAPConfig().getAutoPurgePeriodicity();
+            if (periodicity <= 0) return;
+            long timeSincePurge = System.currentTimeMillis() - getLast(LastKeys.AUTO_PURGE);
+            if (timeSincePurge < periodicity) {
+                plugin.info(Language.L.COMMAND__PURGE__SKIPAUTO.translate(TimeUtil.millisToString(timeSincePurge)));
+                return;
+            }
+            boolean anypurge = false;
+            boolean failed = false;
+            int count = 0;
+            for (Table table : Table.values()) {
+                if (table.canPurge() && table.exists(plugin)
+                        && table.getAutoPurgeInterval() >= Table.MIN_PURGE_INTERVAL) {
+                    anypurge = true;
+                    plugin.info(Language.L.COMMAND__PURGE__PURGING.translate(table.toString()));
+                    try {
+                        if (autoPurgeFailureHook != null && autoPurgeFailureHook.test(table)) {
+                            throw new SQLException("forced by test");
+                        }
+                        count += purge(table, table.getAutoPurgeInterval());
+                    } catch (Exception e) {
+                        failed = true;
+                        plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
+                        plugin.print(e);
+                    }
+                }
+            }
+            if (anypurge) {
+                if (!isMySQL()) {
+                    try {
+                        execute(this::vacuum, 30000L);
+                    } catch (SQLException | BusyException e) {
+                        plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
+                        plugin.print(e);
+                    }
+                }
+                plugin.info(Language.L.COMMAND__PURGE__COMPLETE_COUNT.translate(count));
+                if (failed) {
+                    plugin.warning("Auto-purge did not finish; it will be retried at the next start.");
+                } else {
+                    setLast(LastKeys.AUTO_PURGE, System.currentTimeMillis());
+                }
+            }
+        } catch (Exception e) {
+            plugin.warning(Language.L.COMMAND__PURGE__ERROR.translate());
+            plugin.print(e);
+        }
     }
 
     /**
@@ -978,6 +1008,13 @@ public class SQLManager extends ConnectionManager {
 
     protected IAuxProtect getPlugin() {
         return plugin;
+    }
+
+    /** Test-only: drops the static LastKeys cache so a new TestPlugin reads the database again. */
+    static void clearLastCacheForTests() {
+        for (LastKeys key : LastKeys.values()) {
+            key.value = null;
+        }
     }
 
     public enum LastKeys {

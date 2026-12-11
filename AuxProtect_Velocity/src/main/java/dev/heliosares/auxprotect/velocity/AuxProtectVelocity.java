@@ -115,7 +115,7 @@ public final class AuxProtectVelocity implements IAuxProtect {
         // TODO reloadable
         try {
             String langFileName = "lang/" + config.getConfig().getString("lang").orElse("") + ".yml";
-            Language.load(this, () -> new YamlConfig(new File(getDataFolder(), langFileName), () -> getResource(langFileName)), () -> new YamlConfig(null, () -> getResource(langFileName)));
+            Language.load(this, new File(getDataFolder(), langFileName), () -> getResource(langFileName), () -> getResource("lang/en-us.yml"));
         } catch (FileNotFoundException e1) {
             warning("Language file not found");
         } catch (Exception e1) {

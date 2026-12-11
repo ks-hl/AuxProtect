@@ -5,71 +5,113 @@ import dev.heliosares.auxprotect.api.AuxProtectAPI;
 import dev.heliosares.auxprotect.utils.YamlConfig;
 import jakarta.annotation.Nullable;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public class Language {
-    private static Supplier<YamlConfig> langSupplier;
-    private static Supplier<YamlConfig> defaultLangSupplier;
+    private static File langFile;
+    private static Supplier<InputStream> jarCopy;
+    private static Supplier<InputStream> englishCopy;
     private static IAuxProtect plugin;
     private static YamlConfig lang;
     private static YamlConfig defaultLang;
+    private static YamlConfig english;
+    private static final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
     private static String c1;
     private static String c2;
     private static String c3;
 
-    public static void load(IAuxProtect plugin, Supplier<YamlConfig> langSupplier, Supplier<YamlConfig> defaultLangSupplier) throws IOException {
+    public static void load(IAuxProtect plugin, File langFile, Supplier<InputStream> jarCopy, Supplier<InputStream> englishCopy) throws IOException {
         Language.plugin = plugin;
-        Language.langSupplier = langSupplier;
-        Language.defaultLangSupplier = defaultLangSupplier;
+        Language.langFile = langFile;
+        Language.jarCopy = jarCopy;
+        Language.englishCopy = englishCopy;
         reload();
     }
 
+    /** Test-only: forgets everything load() stored so other tests run with no language loaded. */
+    static void unloadForTests() {
+        plugin = null;
+        lang = null;
+        defaultLang = null;
+        english = null;
+        langFile = null;
+        jarCopy = null;
+        englishCopy = null;
+        c1 = null;
+        c2 = null;
+        c3 = null;
+        warnedKeys.clear();
+    }
+
+    /** Loads an in-memory config from the stream, or returns null when the resource does not exist. */
+    @Nullable
+    private static YamlConfig loadMemory(@Nullable InputStream in) throws IOException {
+        if (in == null) return null;
+        try (in) {
+            YamlConfig config = new YamlConfig(null, () -> in);
+            config.load();
+            return config;
+        }
+    }
+
     public static void reload() throws IOException {
-        defaultLang = defaultLangSupplier.get();
-        defaultLang.load();
+        warnedKeys.clear();
+        english = loadMemory(englishCopy.get());
+        defaultLang = loadMemory(jarCopy.get());
 
-        lang = langSupplier.get();
-        lang.load();
-
-        int resourceVersion = defaultLang.getInt("version").orElse(0);
-        int fileVersion = lang.getInt("version").orElse(0);
-
-        if (resourceVersion > 0 && resourceVersion > fileVersion) {
-            AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
-            lang.delete();
+        if (langFile.exists() || defaultLang != null) {
+            lang = new YamlConfig(langFile, jarCopy);
             lang.load();
+        } else {
+            lang = null;
+            plugin.warning("Language file lang/" + langFile.getName() + " not found. Using English.");
         }
 
-        if (lang != null) {
-            c1 = "&" + lang.getString("color.p").orElse("");
-            c2 = "&" + lang.getString("color.s").orElse("");
-            c3 = "&" + lang.getString("color.t").orElse("");
+        if (lang != null && defaultLang != null) {
+            int resourceVersion = defaultLang.getInt("version").orElse(0);
+            int fileVersion = lang.getInt("version").orElse(0);
 
+            if (resourceVersion > 0 && resourceVersion > fileVersion) {
+                AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
+                lang.delete();
+                lang.load();
+            }
+        }
+
+        YamlConfig colors = lang != null ? lang : english;
+        if (colors != null) {
+            c1 = "&" + colors.getString("color.p").orElse("");
+            c2 = "&" + colors.getString("color.s").orElse("");
+            c3 = "&" + colors.getString("color.t").orElse("");
+        }
+
+        if (lang != null && defaultLang != null) {
             for (L l : L.values()) {
                 if (lang.get(l.name).filter(o ->
                         o instanceof String str && !str.isEmpty() ||
                                 o instanceof Collection<?> c && !c.isEmpty() ||
                                 o instanceof YamlConfig.DataMap dataMap && !dataMap.isEmpty()
                 ).isEmpty()) {
+                    if (defaultLang.get(l.name).isEmpty()) continue; // English fills this at runtime only
                     lang.set(l.name, defaultLang.get(l.name).orElse(null));
                     plugin.warning("Lang file does not contain " + l.name);
                 }
             }
             if (lang.hasUnsavedChanges()) lang.save();
         }
-
     }
 
     public static String getLocale() {
-        try {
-            return Objects.requireNonNull(lang.getFile()).getName().split("\\.")[0];
-        } catch (Exception e) {
-            return null;
-        }
+        if (langFile == null) return null;
+        String name = langFile.getName();
+        return name.endsWith(".yml") ? name.substring(0, name.length() - 4) : name.split("\\.")[0];
     }
 
     public static String translate(L l, Object... format) {
@@ -251,20 +293,20 @@ public class Language {
 
         public String translateSubcategory(String subcategory, @Nullable Object... format) {
             String message = null;
+            String name = this.name;
+            if (subcategory != null && !subcategory.isEmpty()) {
+                name += "." + subcategory.toLowerCase();
+            }
             try {
-                String name = this.name;
-                if (subcategory != null && !subcategory.isEmpty()) {
-                    name += "." + subcategory.toLowerCase();
-                }
                 if (lang != null) {
                     message = lang.getString(name).orElse(null);
                 }
                 if (message == null && defaultLang != null) {
                     message = defaultLang.getString(name).orElse(null);
-
-                    if (message != null) {// && !Objects.equals(getLocale(), "en-us")) {
-                        plugin.warning("Failed to find lang `" + name + "` in loaded lang file, used default en-us lang.");
-                    }
+                }
+                if (message == null && english != null) {
+                    message = english.getString(name).orElse(null);
+                    if (message != null) warnEnglish(name);
                 }
                 if (message == null) throw new IllegalArgumentException("Message not found: " + name);
                 message = convert(message);
@@ -307,11 +349,26 @@ public class Language {
             if (lang != null) {
                 message = lang.getStringList(name).orElse(null);
             }
+            if ((message == null || message.isEmpty()) && defaultLang != null) {
+                message = defaultLang.getStringList(name).orElse(null);
+            }
+            if ((message == null || message.isEmpty()) && english != null) {
+                message = english.getStringList(name).orElse(null);
+                if (message != null && !message.isEmpty()) warnEnglish(name);
+            }
 
             if (message == null || message.isEmpty()) {
                 return null;
             }
             return message.stream().map(Language::convert).toList();
+        }
+    }
+
+    /** Warns once per key per load that English text was used, unless the locale is en-us. */
+    private static void warnEnglish(String name) {
+        if (plugin == null || "en-us".equals(getLocale())) return;
+        if (warnedKeys.add(name)) {
+            plugin.warning("Lang file " + getLocale() + " has no '" + name + "'; using English.");
         }
     }
 

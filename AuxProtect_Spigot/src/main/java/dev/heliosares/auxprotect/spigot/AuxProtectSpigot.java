@@ -165,10 +165,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
         try {
             String langFileName = "lang/" + config.getConfig().getString("lang").orElse("en-us") + ".yml";
-            Language.load(this,
-                    () -> new YamlConfig(new File(getDataFolder(), langFileName),
-                            () -> getResource(langFileName)),
-                    () -> new YamlConfig(null, () -> getResource(langFileName)));
+            Language.load(this, new File(getDataFolder(), langFileName), () -> getResource(langFileName), () -> getResource("lang/en-us.yml"));
         } catch (FileNotFoundException e1) {
             warning("Language file not found");
         } catch (IOException e1) {

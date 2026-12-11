@@ -2,7 +2,9 @@
 # Russian translation courtesy of @metabrixkt
 #
 
-version: 9
+# Entries added in 1.4 were machine-translated and have not been reviewed by a native speaker.
+
+version: 10
 
 color:
   p: '9'
@@ -19,12 +21,27 @@ error: '&cПроизошла ошибка'
 action-disabled: '&cЭто действие отключено.'
 notplayererror: 'Эта команда может быть использована только в игре'
 backup-sqliteonly: 'Резервное копирование доступно только на SQLite'
+transfer-mysqlonly: 'Импорт/экспорт требует, чтобы MySQL был включён и подключён.'
 unknown-subcommand: 'Неизвестная субкоманда. Используйте ''/ap help'', чтобы узнать больше.'
 command:
   ap:
     help: '&tИспользуйте &p/ap help&t, чтобы узнать больше.'
     developed-by: 'Разработано'
     backup-created: 'Резервная копия создана: <file>'
+    transfer-usage: 'Использование: <usage>'
+    transfer-started: 'Начата операция <action> файла <file>. Логирование приостановлено до её завершения.'
+    transfer-table: '  <table>: строк: <rows>'
+    transfer-done: 'Операция <action> файла <file> завершена: строк: <rows>, таблиц: <tables>.'
+    transfer-skipped: 'Пропущены таблицы, которых нет на этой платформе: <tables>'
+    transfer-badname: 'Неверное имя файла. Используйте только буквы, цифры, ''.'', ''-'' и ''_''; файлы хранятся в plugins/AuxProtect/database/.'
+    transfer-busy: 'Другой импорт/экспорт уже выполняется.'
+    transfer-notconnected: 'База данных не подключена.'
+    transfer-failed: 'Перенос не удался: <detail>. Подробности в консоли. Если это был импорт, данные в MySQL могут быть неполными; запустите команду повторно с -confirm.'
+    export-exists: 'Файл <file> уже существует и будет перезаписан. Чтобы перезаписать его, выполните: <command>'
+    import-exists: 'В MySQL уже есть данные AuxProtect. Импорт УДАЛИТ ИХ ВСЕ и заменит содержимым файла. Чтобы продолжить, выполните: <command>'
+    import-missing: 'Файл не найден: <file>'
+    import-notdb: 'Этот файл не является базой данных AuxProtect.'
+    import-version: 'Версия схемы этой базы данных — <found>, но требуется версия <expected>. Запустите на ней AuxProtect один раз (в режиме SQLite), чтобы выполнить миграцию, затем повторите экспорт/импорт.'
     config-reloaded: '&pКонфиг перезагружен.'
     lang-reloaded: '&pЯзык перезагружен: <locale>'
     lang-not-found: '&pФайл языка не найден: <file>'
@@ -92,7 +109,7 @@ command:
     wrong-flag: '&cВы не можете использовать #<flag> с таблицей <table>'
   help:
     nohelp: '&cДля этой команды нет страницы справки.'
-    header: '&s----- &pСправка по AuxProtect &s-----'
+    header: '&s----- &pСправка по AuxProtect &s- &p/$prefix <command> &s-----'
     # Обратите внимание, что <> скобки в списке переводов справки используются буквально и не ссылкаются на переводы.
     help:
     - '&p/$prefix lookup <параметры> &s- Произвести поиск'
@@ -119,6 +136,11 @@ command:
     - '&sСмотрите все доступные таблицы в авто-продолжении'
     - '&sМинимальное время – 2 недели.'
   time:
+    click-to-copy: 'Нажмите на любую строку, чтобы скопировать'
+    epoch-time: 'Время Unix'
+    formatted: 'Форматированное'
+    relative: 'Относительное'
+    relative-expanded: 'Относительное (подробно)'
     server-time: '&pСерверное время:'
 playernotfound: '&cИгрок не найден.'
 lookup-playernotfound: '&cИгрок <target> не найден.'
@@ -149,6 +171,7 @@ results:
     last: '&pПерейти на последнюю страницу'
   redacted: 'СКРЫТО'
   time: '&t<time> назад'
+  time-from-now: '&tчерез <time>'
   time-now: '&tТолько что'
   view: 'Просмотреть'
   view-inv: 'Просмотреть инвентарь'
@@ -207,6 +230,8 @@ actions:
   connect: подключился к
   consume: потратил
   craft: скрафтил
+  crateopen: 'открыл кейс'
+  cratereward: 'получил из кейса'
   drop: выкинул
   elytra:
     p: начал лететь

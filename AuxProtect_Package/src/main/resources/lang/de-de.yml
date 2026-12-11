@@ -1,0 +1,335 @@
+# This version number is language-specific.
+# If there is an included language file for this language and the included version is higher,
+# the file in the plugin directory will be replaced with the included file.
+# If you don't want your language file being reset with new versions, set this version number to 99999
+#
+# Machine-translated and not reviewed by a native speaker.
+
+version: 1
+
+color:
+  p: '9'
+  s: 'f'
+  t: '7'
+update: '&tEs ist ein neues Update von &pAuxProtect&t verfügbar!\n&tAktuelle Version: &p<current_version> &tNeue Version: &p<new_version>\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'
+no-permission: '&cDazu hast du keine Berechtigung.'
+no-permission-node: '&cDazu hast du keine Berechtigung: &t<node>'
+no-permission-flag: '&cFür dieses Flag hast du keine Berechtigung.'
+invalid-parameter: '&cUngültiger Parameter: <invalid_parameter>'
+invalid-syntax: '&cUngültige Syntax.'
+invalid-notenough: '&cNicht genügend Argumente.'
+error: '&cEin Fehler ist aufgetreten'
+action-disabled: '&cDiese Aktion ist deaktiviert.'
+notplayererror: 'Dieser Befehl kann nur im Spiel verwendet werden'
+backup-sqliteonly: 'Backups funktionieren nur mit SQLite'
+transfer-mysqlonly: 'Import/Export erfordert, dass MySQL aktiviert und verbunden ist.'
+unknown-subcommand: 'Unbekannter Unterbefehl. Gib ''/ap help'' ein, um mehr zu erfahren.'
+command:
+  ap:
+    help: '&tGib &p/ap help&t ein, um mehr zu erfahren.'
+    developed-by: 'Entwickelt von'
+    backup-created: 'Backup erstellt: <file>'
+    transfer-usage: 'Verwendung: <usage>'
+    transfer-started: 'Starte <action> von <file>. Die Protokollierung ist pausiert, bis der Vorgang abgeschlossen ist.'
+    transfer-table: '  <table>: <rows> Zeile(n)'
+    transfer-done: '<action> von <file> abgeschlossen. Zeilen: <rows>, Tabellen: <tables>.'
+    transfer-skipped: 'Tabellen übersprungen, die auf dieser Plattform nicht existieren: <tables>'
+    transfer-badname: 'Ungültiger Dateiname. Verwende nur Buchstaben, Zahlen, ''.'', ''-'' und ''_''; die Dateien liegen in plugins/AuxProtect/database/.'
+    transfer-busy: 'Es läuft bereits ein anderer Import/Export.'
+    transfer-notconnected: 'Die Datenbank ist nicht verbunden.'
+    transfer-failed: 'Übertragung fehlgeschlagen: <detail>. Siehe Konsole. Falls dies ein Import war, sind die MySQL-Daten möglicherweise unvollständig; führe den Befehl erneut mit -confirm aus.'
+    export-exists: '<file> existiert bereits und würde überschrieben werden. Um sie zu überschreiben, führe aus: <command>'
+    import-exists: 'MySQL enthält bereits AuxProtect-Daten. Der Import LÖSCHT ALLE diese Daten und ersetzt sie durch den Inhalt der Datei. Um fortzufahren, führe aus: <command>'
+    import-missing: 'Datei nicht gefunden: <file>'
+    import-notdb: 'Diese Datei ist keine AuxProtect-Datenbank.'
+    import-version: 'Diese Datenbank hat die Schema-Version <found>, benötigt wird aber Version <expected>. Starte AuxProtect einmal damit (SQLite-Modus), damit sie migriert wird, und exportiere/importiere dann erneut.'
+    config-reloaded: '&pKonfiguration neu geladen.'
+    lang-reloaded: '&pSprache neu geladen: <locale>'
+    lang-not-found: '&pSprachdatei nicht gefunden: <file>'
+  saveinv:
+    success: '&tDas Inventar von &p<target> &twurde manuell gespeichert. &otime:<time>'
+    toosoon: '&cDas Inventar dieses Spielers wurde erst vor Kurzem gespeichert.'
+  inv:
+    recovered: '&p<admin> &shat das Inventar von &p<target> &svon vor &p<time> &swiederhergestellt.'
+    force-recovered: '&p<admin> &shat das Inventar von &p<target> &svon vor &p<time> &serzwungen wiederhergestellt.'
+    success: '&sDu hast das Inventar von &p<target> &swiederhergestellt.'
+    notify-player: '&p<admin> &shat dein Inventar von vor &p<time> &swiederhergestellt.'
+    notify-player-claim-button: '&a[Abholen]'
+    notify-player-claim-hover: '&aKlicke, um dein wiederhergestelltes Inventar abzuholen'
+    notify-player-claim-alt: '&fGib &b/claiminv&f ein, um es abzuholen.'
+    notify-player-ensure-room: '&tSorge dafür, dass in deinem Inventar genug Platz ist, bevor du es abholst!'
+    notify-player-waiting: '&aEin wiederhergestelltes Inventar wartet darauf, von dir abgeholt zu werden!'
+    pending-exists: '&c<target> hat ein noch nicht abgeholtes wiederhergestelltes Inventar. Es muss zuerst abgeholt werden, oder du stornierst es mit /claiminv <target>.'
+    item-viewer: 'Gegenstandsansicht'
+  claiminv:
+    cancelled-other: '&aDu hast das abholbare Inventar von <target> storniert.'
+    cancelled: '&cDein abholbares Inventar wurde storniert.'
+    youhavenone: '&cDu hast kein Inventar zum Abholen.'
+    otherhasnone: '&cDieser Spieler hat kein abholbares Inventar, das storniert werden kann.'
+    header: 'Inventar abholen'
+    claim-button:
+      label: 'Abholen'
+      hover: '&sKlicke, um dein wiederhergestelltes Inventar abzuholen'
+  purge:
+    purging: '&pBereinige ''<table>''...'
+    notvacuum: '&cKomprimierung der SQLite-Datei wird übersprungen. Zuletzt durchgeführt vor <time>. Um sie zu erzwingen, führe ''ap sqli vacuum'' in der Konsole aus.'
+    vacuum: '&pKomprimiere SQLite-Datei...'
+    complete-count: '&pBereinigung abgeschlossen. Gelöschte Zeilen: <rows>.'
+    error: '&cBeim Bereinigen ist ein Fehler aufgetreten.'
+    time: '&cDieser Bereinigungszeitraum ist zu kurz. Versuche einen längeren Zeitraum.'
+    table: '&cDiese Tabelle ist ungültig oder existiert nicht.'
+    nopurge: '&cDiese Tabelle kann nicht direkt bereinigt werden.'
+    skipauto: '&pAutomatische Bereinigung übersprungen, da die letzte erst <time> her ist.'
+  lookup:
+    unknown-world: '&cUnbekannte Welt: <world>'
+    looking: '&pDurchsuche Datenbank...'
+    noresults: '&cKeine Ergebnisse gefunden.'
+    count: '&sGefundene Ergebnisse: &p<results>'
+    page-footer: '&tSeite (&p<page_number>/<page_count>&t) &tEinträge insgesamt: &p<entry_count>'
+    page-footer-groups: '&tSeite (&p<page_number>/<page_count>&t) &tGruppen insgesamt: &p<entry_count>'
+    no-results-selected: '&cDu hast keine Abfrage, in der du blättern kannst.'
+    nopage: '&cDiese Seite existiert nicht.'
+    toomany: '&cZu viele Einträge. Versuche, deine Suche einzugrenzen. (Einträge: <count>, Maximum: <max>)'
+    incompatible-tables: '&cDiese Aktionen sind nicht miteinander kompatibel.'
+    action-negate: '&cDu kannst Aktionen nicht negieren.'
+    action-perm: '&cDu hast keine Berechtigung, diese Aktion abzufragen. &t''<node>'''
+    action-none: '&cDu musst eine Aktion angeben.'
+    rating-wrong: '&cDu kannst ''rating'' nur für a:vein angeben.'
+    nodata: '&cDiese Tabelle enthält keine Datenprotokolle.'
+    playback:
+      starting: '&pWiedergabe startet...'
+      stopped: '&pWiedergabe gestoppt.'
+      toolong: '&cEin Zeitraum größer als <limit> kann nicht wiedergegeben werden.'
+    playtime:
+      header: '&pSpielzeit von <target>'
+      hover: '&p<time>\n&p<minutes> &8online'
+      nouser: '&cKein Spieler angegeben'
+      toomanyusers: '&cZu viele Spieler angegeben'
+      toolong: '&cMaximaler Zeitraum für die Spielzeit (Tage): <days>'
+    invalid-time-parameter: 'Ungültige Zeitangabe: <specifier>'
+    wrong-flag: '&cDu kannst #<flag> nicht mit der Tabelle <table> verwenden'
+  help:
+    nohelp: '&cFür diesen Befehl gibt es keine Hilfeseite.'
+    header: '&t----- &pAuxProtect-Hilfe &t- &p/$prefix <command> &t-----'
+    # Hinweis: Die <>-Klammern in den Hilfe-Listen sind wörtlicher Text und verweisen nicht auf Übersetzungen.
+    help:
+    - '&p/$prefix lookup <Parameter> &s- Eine Abfrage durchführen'
+    - '&p/$prefix purge <Parameter> &s- Eine Datenbankbereinigung durchführen'
+    - '&p/$prefix info &s- Versions- und Credit-Informationen'
+    - '&p/$prefix help [Befehl] &s- Diese Nachricht oder mehr Informationen zu einem Unterbefehl anzeigen'
+    - '&s'
+    - '&tMehr im Wiki: https://github.com/ks-hl/AuxProtect/wiki'
+    inventory:
+      - '&s/$prefix &pinventory &s<Name> [Zeit]'
+    lookup:
+    - '&s/$prefix &plookup &s<Parameter>'
+    - '&pParameter:'
+    - '&pTime: &sIn Sekunden, Minuten, Stunden, Tagen oder Wochen, angegeben durch den englischen Anfangsbuchstaben (z. B. ''s'' für Sekunden, ''d'' für Tage).'
+    - '&pBefore/After: &sLegt einen Zeitraum für die Abfrage fest.'
+    - '&pAction: &sArt des Welt-Interaktionsprotokolls, siehe Tab-Vervollständigung für Optionen.'
+    - '&pTarget: &sGibt an, woran eine Aktion ausgeführt wurde. In diesem Parameter kannst du ein Sternchen als Platzhalter und einen Bindestrich als Leerzeichen verwenden.'
+    - '&pRadius: &sGibt den quadratischen Blockradius für eine Abfrage an.'
+    - '&sAlle Parameter können mit &p''!'' &sumgekehrt werden (z. B. würde radius:5,!2 innerhalb von 5 Blöcken um den Spieler suchen, aber NICHT innerhalb von 2 Blöcken.)'
+    playtime:
+      - '&s/$prefix &pplaytime &s<Name> [Zeit]'
+    purge:
+    - '&s/$prefix &ppurge &s<Tabelle | all> <Zeit>'
+    - '&sSiehe Tab-Vervollständigung für eine Liste gültiger Tabellen.'
+    - '&sDie Mindestzeit beträgt 2 Wochen.'
+  time:
+    click-to-copy: 'Klicke auf eine Zeile, um sie zu kopieren'
+    epoch-time: 'Epoch-Zeit'
+    formatted: 'Formatiert'
+    relative: 'Relativ'
+    relative-expanded: 'Relativ (ausführlich)'
+    server-time: '&pServerzeit'
+playernotfound: '&cSpieler nicht gefunden.'
+lookup-playernotfound: '&cSpieler <target> nicht gefunden.'
+lookup-unknownaction: '&cUnbekannte Aktion: <action>.'
+xray-rate-nochange: '&cDieser Eintrag hat bereits diese Bewertung.'
+xray-rate-written: '&aBewertung erfolgreich gespeichert.'
+xray-done: '&aEs gibt keine weiteren X-Ray-Prüfungen!'
+xray-notfound: '&cZu diesem Zeitpunkt wurden keine Ergebnisse gefunden'
+xray-toomany: '&cZu viele Ergebnisse gefunden'
+xray-already-rated: '&cDieser Eintrag wurde bereits bewertet. Möchtest du ihn trotzdem bewerten?'
+xray-click-to-change: '&aKlicke zum Bewerten'
+inactive-alert: '&8[&4Server&8] &e<user> &tist möglicherweise inaktiv. &e<inactive_minutes> &tvon &e<total_minutes> &tMinuten inaktiv.'
+yes: 'Ja'
+no: 'Nein'
+database-busy: '&cDie Datenbank ist derzeit ausgelastet. Versuche es später erneut oder sieh in der Konsole nach weiteren Informationen.'
+protocollib-not-loaded: '&cFür diese Aktion wird ProtocolLib benötigt, es ist aber nicht installiert.'
+
+results:
+  click-to-copy: 'Klicke, um in die Zwischenablage zu kopieren'
+  click-to-copy-time: '&tKlicke, um die Epoch-Zeit zu kopieren. (<time>ms)'
+  click-to-view: 'Klicke zum Ansehen!'
+  grouping-of: '&fGruppierung von Einträgen: &p<entry_count>'
+  header: '&pAuxProtect-Ergebnisse'
+  page:
+    first: '&pZur ersten Seite springen'
+    previous: '&pVorherige Seite'
+    next: '&pNächste Seite'
+    last: '&pZur letzten Seite springen'
+  redacted: 'ZENSIERT'
+  time: '&tvor <time>'
+  time-from-now: '&tin <time>'
+  time-now: '&tGerade eben'
+  view: 'Ansehen'
+  view-inv: 'Inv. ansehen'
+
+inv-recover-menu:
+  main-header: 'Inventar von <target> - vor <time>'
+  ender-header: 'Endertruhe von <target> - vor <time>'
+  xp-error: '&cErfahrung konnte nicht wiederhergestellt werden.'
+  button:
+    force:
+      label: '&2&lInventar erzwungen wiederherstellen'
+      hover:
+      - ''
+      - '&a&lDoppelklick'
+      - ''
+      - '&tDies &c&lüberschreibt &7das aktuelle'
+      - '&7Inventar und die Erfahrung des Spielers'
+      - '&7mit dem Inhalt der Ansicht oben.'
+    force-unavailable:
+      label: '&8&lErzwungene Wiederherstellung nicht verfügbar'
+      hover:
+      - '&cDer Spieler muss online sein, um'
+      - '&csein Inventar erzwungen wiederherzustellen'
+    recover:
+      label: '&a&lInventar wiederherstellen'
+      hover:
+      - ''
+      - '&tDer Spieler erhält eine'
+      - '&tAufforderung, dieses Inventar abzuholen,'
+      - '&t als würde er eine Truhe mit dem'
+      - '&t obigen Inhalt öffnen. Er erhält außerdem'
+      - '&tdie hier angegebene Erfahrung.'
+      - ''
+      - '&cDies überschreibt nichts und kann'
+      - '&cGegenstände duplizieren&t, falls sie'
+      - '&tursprünglich gar nicht verloren gingen.'
+    close: '&c&lSchließen'
+    ender-chest: '&8&lEndertruhe ansehen'
+    xp:
+      had: '&2Erfahrung des Spielers: <xp>'
+      error: '&8Keine Erfahrungsdaten'
+
+actions:
+  activity: Aktivität
+  alert: hackt möglicherweise
+  anvil: benutzte Amboss
+  auctionbuy: kaufte aus Auktion
+  auctionlist: bot zur Auktion an
+  breakitem: zerbrach Gegenstand
+  bucket:
+    p: fing Fisch
+    n: setzte Fisch frei
+  censor: wurde zensiert
+  chat: sagte
+  command: führte aus
+  connect: verband sich mit
+  consume: verzehrte
+  craft: stellte her
+  crateopen: öffnete Kiste
+  cratereward: erhielt aus Kiste
+  drop: droppte
+  elytra:
+    p: begann zu fliegen
+    n: hörte auf zu fliegen
+  enchant: verzauberte
+  entity:
+    p: platzierte Objekt
+    n: zerstörte Objekt
+  explode: verursachte Explosion von
+  gamemode: wechselte Spielmodus zu
+  grab: nahm
+  hurt: verletzte
+  ignoreabandoned: ignorierte Warnung (verlassen)
+  inv:
+    p: öffnete
+    n: schloss
+  inventory: Inventar
+  ip: Eindeutige IP
+  itemframe:
+    p: legte in Rahmen
+    n: nahm aus Rahmen
+  jobs: verdiente durch Job
+  kick: wurde gekickt
+  kill: tötete
+  land: Projektil landete
+  launch: schoss ab
+  leash:
+    p: leinte an
+    n: leinte ab
+  lightning: löste Blitz aus
+  lookup: fragte ab
+  money: Geld
+  mount:
+    p: stieg auf
+    n: stieg ab von
+  msg: schrieb an
+  nametag: benannte
+  nationbalance: Nationsguthaben
+  nationbank:
+    p: zahlte ein bei
+    n: hob ab von
+  nationcreate: gründete Nation
+  nationdelete: löschte Nation
+  nationjoin:
+    p: trat Nation bei
+    n: verließ Nation
+  nationrename: benannte Nation um
+  pay: bezahlte
+  pickup: hob auf
+  pluginload:
+    p: lud Plugin
+    n: entlud Plugin
+  pos: Position
+  raidtrigger: löste Überfall aus
+  raidspawn: erzeugte Räuber
+  recover: stellte Inv. wieder her von
+  respawn: respawnte
+  restore: stellte wieder her
+  rollback: setzte zurück
+  session:
+    p: meldete sich an
+    n: meldete sich ab
+  shop_cs:
+    p: kaufte aus ChestShop
+    n: verkaufte in ChestShop
+  shop_ds:
+    p: kaufte (DS)
+    n: verkaufte (DS)
+  shop_sgp:
+    p: kaufte (SGP)
+    n: verkaufte (SGP)
+  shop_esg:
+    p: kaufte (ESG+)
+    n: verkaufte (ESG+)
+  smith: wertete auf zu Netherit
+  tame: zähmte
+  totem: nutzte Totem
+  swing: schwang Arm
+  hotbar: wählte Schnellleisten-Slot
+  townbalance: Stadtguthaben
+  townbank:
+    p: zahlte ein bei
+    n: hob ab von
+  townclaim:
+    p: beanspruchte
+    n: gab frei
+  towncreate: gründete Stadt
+  towndelete: löschte Stadt
+  townjoin:
+    p: trat Stadt bei
+    n: verließ Stadt
+  townmayor: wurde Bürgermeister von
+  townmerge: fusionierte mit
+  townrename: benannte Stadt um in
+  townyname: heißt nun
+  tp:
+    p: teleportierte zu
+    n: teleportierte von
+  username: Benutzername
+  vein: baute Ader ab

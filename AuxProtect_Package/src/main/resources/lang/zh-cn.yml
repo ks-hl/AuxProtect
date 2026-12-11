@@ -1,4 +1,6 @@
-version: 7
+# Entries added in 1.4 were machine-translated and have not been reviewed by a native speaker.
+
+version: 8
 
 color:
   p: '9'
@@ -15,12 +17,27 @@ error: '&c发生错误。'
 action-disabled: '&c此操作已被禁用。'
 notplayererror: '此命令仅可在游戏内使用。'
 backup-sqliteonly: '备份仅适用于SQLite数据库。'
+transfer-mysqlonly: '导入/导出需要启用并连接 MySQL。'
 unknown-subcommand: '未知的子命令。输入 &p/ap help &t获取更多信息。'
 command:
   ap:
     help: '&t输入 &p/ap help &t获取更多信息。'
     developed-by: '开发者'
     backup-created: '已创建备份：&p<file>'
+    transfer-usage: '用法：<usage>'
+    transfer-started: '正在对 <file> 执行 <action>。完成之前将暂停日志记录。'
+    transfer-table: '  <table>：<rows> 行'
+    transfer-done: '已完成对 <file> 的 <action>：共 <tables> 个表，<rows> 行。'
+    transfer-skipped: '已跳过当前平台上不存在的表：<tables>'
+    transfer-badname: '无效的文件名。只能使用字母、数字以及 ''.''、''-'' 和 ''_''；文件位于 plugins/AuxProtect/database/ 目录中。'
+    transfer-busy: '已有另一个导入/导出任务正在运行。'
+    transfer-notconnected: '数据库未连接。'
+    transfer-failed: '传输失败：<detail>。请查看控制台。如果这是一次导入，MySQL 中的数据可能不完整；请加上 -confirm 重新运行。'
+    export-exists: '<file> 已存在，将会被覆盖。如需覆盖，请运行：<command>'
+    import-exists: 'MySQL 中已有 AuxProtect 数据。导入将删除全部现有数据，并以该文件的内容替换。如需继续，请运行：<command>'
+    import-missing: '找不到文件：<file>'
+    import-notdb: '该文件不是 AuxProtect 数据库。'
+    import-version: '该数据库的结构版本为 <found>，但需要版本 <expected>。请先用 AuxProtect（SQLite 模式）加载它一次以完成迁移，然后再重新导出/导入。'
     config-reloaded: '&p配置已重新加载。'
     lang-reloaded: '&p语言已重新加载：&l<locale>'
     lang-not-found: '&p找不到语言文件：&l<file>'
@@ -28,11 +45,15 @@ command:
     success: '&p已成功手动保存玩家 &p<target> &t的背包。 &o时间：&p<time>'
     toosoon: '&c该玩家的背包已在较短时间内保存过。'
   inv:
-    recovered: '&p管理员 &s恢复了玩家 &p<target> &s的背包，时间距今 &p<time>。'
-    force-recovered: '&p管理员强制恢复了玩家 &p<target> &s的背包，时间距今 &p<time>。'
+    recovered: '&p<admin> &s恢复了玩家 &p<target> &s的背包，时间距今 &p<time>。'
+    force-recovered: '&p<admin> &s强制恢复了玩家 &p<target> &s的背包，时间距今 &p<time>。'
     success: '&s您已恢复玩家 &p<target> &s的背包。'
-    notify-player: '&p管理员 &s恢复了您在时间 &p<time> &s的背包。'
+    notify-player: '&p<admin> &s恢复了您在时间 &p<time> &s的背包。'
+    notify-player-claim-button: '&a[领取]'
+    notify-player-claim-hover: '&a单击以领取您恢复的背包'
+    notify-player-claim-alt: '&f输入 &b/claiminv&f 以领取。'
     notify-player-ensure-room: '&t请确保在领取之前您的背包有足够的空间！'
+    notify-player-waiting: '&a您有一个已还原的背包等待领取！'
     item-viewer: '物品查看器'
     pending-exists: '&c玩家 <target> 有一个尚未领取的可领取背包。请先让其领取，或使用 /claiminv <target> 取消。'
   claiminv:
@@ -75,16 +96,17 @@ command:
       stopped: '&p回放已停止。'
       toolong: '&c无法回放超过 &l<limit> 的时间范围。'
     playtime:
-      header: '&p<target>''<optional_s> 游玩时间'
+      header: '&p<target> &s的游玩时间'
       hover: '&p<time>\n&p<minutes> &8在线'
       nouser: '&c未指定用户。'
       toomanyusers: '&c指定的用户过多。'
       toolong: '&c游玩时间的最大范围为 &l<days> 天。'
     invalid-time-parameter: '无效的时间参数：&l<specifier>'
+    wrong-flag: '&c不能对表 <table> 使用 #<flag>'
   help:
     # 注意，帮助语言中的 <> 括号是字面值，不代表翻译。
     nohelp: '&c此命令没有帮助页面。'
-    header: '&s----- &pAuxProtect 帮助 &s-----'
+    header: '&s----- &pAuxProtect 帮助 &s- &p/$prefix <command> &s-----'
     help:
       - '&p/$prefix lookup &l<params> &s- 执行查询操作'
       - '&p/$prefix purge &l<params> &s- 执行数据库清理'
@@ -92,20 +114,45 @@ command:
       - '&p/$prefix help [command] &s- 显示此消息，或获取关于子命令的更多信息'
       - '&s'
       - '&t查看更多信息请访问 Wiki：https://github.com/ks-hl/AuxProtect/wiki'
-  lookup-playernotfound: '&c找不到玩家 &p<target>。'
-  lookup-unknownaction: '&c未知的操作：&l<action>。'
-  xray-rate-nochange: '&c该条目的评级已经是这个值了。'
-  xray-rate-written: '&a评级已成功保存。'
-  xray-done: '&a没有更多的x光检查记录！'
-  xray-notfound: '&c在该时间内未找到结果。'
-  xray-toomany: '&c结果过多。'
-  xray-already-rated: '&c此条目已经评级过。是否仍要评级？'
-  xray-click-to-change: '&a点击以评级'
-  inactive-alert: '&8[&4服务器&8] &e<user> &t可能处于非活动状态。&e<inactive_minutes> &t分钟未活动，总计 &e<total_minutes> &t分钟。'
-  yes: '是'
-  no: '否'
-  database-busy: '&c数据库正忙。请稍后再试，或查看控制台获取更多信息。'
-  protocollib-not-loaded: '&c此操作需要ProtocolLib插件，但未安装。'
+    inventory:
+      - '&s/$prefix &pinventory &s<name> [time]'
+    lookup:
+      - '&s/$prefix &plookup &s<params>'
+      - '&p参数：'
+      - '&pTime：&s以秒、分钟、小时、天或周为单位，用英文首字母表示（例如 ''s'' 表示秒）。'
+      - '&pBefore/After：&s用于设置查询的时间范围。'
+      - '&pAction：&s世界交互日志的类型，可用选项请参见 Tab 补全。'
+      - '&pTarget：&s指定操作的对象。此参数中可使用星号作为通配符，使用短横线代替空格。'
+      - '&pRadius：&s指定查询的方形方块半径。'
+      - '&s所有参数都可以用 &p''!'' &s取反（例如 radius:5,!2 将查询玩家 5 格范围内、但不在 2 格范围内的记录）。'
+    playtime:
+      - '&s/$prefix &pplaytime &s<name> [time]'
+    purge:
+      - '&s/$prefix &ppurge &s<table | all> <time>'
+      - '&s有效的表列表请参见 Tab 补全。'
+      - '&s最短时间为 2 周。'
+  time:
+    click-to-copy: '单击任意一行以复制'
+    epoch-time: '时间戳'
+    formatted: '格式化时间'
+    relative: '相对时间'
+    relative-expanded: '相对时间（详细）'
+    server-time: '&p服务器时间'
+playernotfound: '&c找不到玩家。'
+lookup-playernotfound: '&c找不到玩家 &p<target>。'
+lookup-unknownaction: '&c未知的操作：&l<action>。'
+xray-rate-nochange: '&c该条目的评级已经是这个值了。'
+xray-rate-written: '&a评级已成功保存。'
+xray-done: '&a没有更多的x光检查记录！'
+xray-notfound: '&c在该时间内未找到结果。'
+xray-toomany: '&c结果过多。'
+xray-already-rated: '&c此条目已经评级过。是否仍要评级？'
+xray-click-to-change: '&a点击以评级'
+inactive-alert: '&8[&4服务器&8] &e<user> &t可能处于非活动状态。&e<inactive_minutes> &t分钟未活动，总计 &e<total_minutes> &t分钟。'
+yes: '是'
+no: '否'
+database-busy: '&c数据库正忙。请稍后再试，或查看控制台获取更多信息。'
+protocollib-not-loaded: '&c此操作需要ProtocolLib插件，但未安装。'
 
 results:
   click-to-copy: '单击以复制到剪贴板'
@@ -120,13 +167,14 @@ results:
     last: '&p跳至最后一页'
   redacted: '已隐去'
   time: '&t&l<time> 前'
+  time-from-now: '&t<time> 后'
   time-now: '&t刚刚'
   view: '查看'
   view-inv: '查看背包'
 
 inv-recover-menu:
-  main-header: '<target> &l<optional_s>背包 - &l<time> 前'
-  ender-header: '<target> &l<optional_s>末影箱 - &l<time> 前'
+  main-header: '<target> 的背包 - &l<time> 前'
+  ender-header: '<target> 的末影箱 - &l<time> 前'
   xp-error: '&c无法恢复经验值。'
   button:
     force:
@@ -176,6 +224,8 @@ actions:
   connect: 连接到
   consume: 消耗
   craft: 制作
+  crateopen: '开启了宝箱'
+  cratereward: '从宝箱获得'
   drop: 丢弃
   elytra:
     p: 开始飞行
@@ -213,6 +263,7 @@ actions:
     n: 卸下坐骑
   msg: 发送消息
   nametag: 命名标签
+  nationbalance: '国家余额'
   nationbank:
     p: 存入
     n: 取出
@@ -237,14 +288,24 @@ actions:
   session:
     p: 登录
     n: 登出
-  shop:
-    p: 购买
-    n: 出售
+  shop_cs:
+    p: '从 ChestShop 购买'
+    n: '在 ChestShop 出售'
+  shop_ds:
+    p: '购买 (DS)'
+    n: '出售 (DS)'
+  shop_sgp:
+    p: '购买 (SGP)'
+    n: '出售 (SGP)'
+  shop_esg:
+    p: '购买 (ESG+)'
+    n: '出售 (ESG+)'
   smith: 升级到下界合金
   tame: 驯服
   totem: 使用不死图腾
   swing: 挥动手臂
   hotbar: 选择了快捷栏槽位
+  townbalance: '城镇余额'
   townbank:
     p: 存入
     n: 取出

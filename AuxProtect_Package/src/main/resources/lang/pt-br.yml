@@ -5,7 +5,9 @@
 
 # Tradução para português é uma cortesia de @joaorihan
 
-version: 1
+# Entries added in 1.4 were machine-translated and have not been reviewed by a native speaker.
+
+version: 2
 
 color:
   p: '9'
@@ -22,12 +24,27 @@ error: '&cOcorreu um erro.'
 action-disabled: '&cEsta ação está desabilitada.'
 notplayererror: 'Este comando só pode ser utilizado no jogo'
 backup-sqliteonly: 'Backups só funcionam no SQLite'
+transfer-mysqlonly: 'Importar/exportar requer que o MySQL esteja habilitado e conectado.'
 unknown-subcommand: 'Subcomando desconhecido. Use ''/ap help'' para mais informações.'
 command:
   ap:
     help: '&tUse &p/ap help&t para mais informações.'
     developed-by: 'Desenvolvido por'
     backup-created: 'Backup criado: <file>'
+    transfer-usage: 'Uso: <usage>'
+    transfer-started: 'Iniciando <action> de <file>. O registro de logs fica pausado até que termine.'
+    transfer-table: '  <table>: <rows> linhas'
+    transfer-done: '<action> de <file> concluído: <rows> linhas em <tables> tabelas.'
+    transfer-skipped: 'Tabelas que não existem nesta plataforma foram puladas: <tables>'
+    transfer-badname: 'Nome de arquivo inválido. Use apenas letras, números, ''.'', ''-'' e ''_''; os arquivos ficam em plugins/AuxProtect/database/.'
+    transfer-busy: 'Outra importação/exportação já está em andamento.'
+    transfer-notconnected: 'O banco de dados não está conectado.'
+    transfer-failed: 'A transferência falhou: <detail>. Veja o console. Se isto era uma importação, os dados do MySQL podem estar incompletos; execute novamente com -confirm.'
+    export-exists: '<file> já existe e seria sobrescrito. Para sobrescrevê-lo, execute: <command>'
+    import-exists: 'O MySQL já contém dados do AuxProtect. A importação irá APAGAR TODOS eles e substituí-los pelo conteúdo do arquivo. Para continuar, execute: <command>'
+    import-missing: 'Arquivo não encontrado: <file>'
+    import-notdb: 'Esse arquivo não é um banco de dados do AuxProtect.'
+    import-version: 'Esse banco de dados está na versão de esquema <found>, mas a versão <expected> é necessária. Inicie o AuxProtect com ele uma vez (modo SQLite) para que seja migrado, depois exporte/importe novamente.'
     config-reloaded: '&pConfiguração recarregada.'
     lang-reloaded: '&pLinguagem recarregada: <locale>'
     lang-not-found: '&pArquivo de linguagem não encontrado: <file>'
@@ -39,7 +56,11 @@ command:
     force-recovered: '&p<admin> &sforçou a recuperação do inventário de &p<target> &sde &p<time> &satrás.'
     success: '&sVocê recuperou o inventário de &p<target>&s.'
     notify-player: '&p<admin> &srecuperou o seu inventário &sde &p<time> &satrás.'
+    notify-player-claim-button: '&a[Recuperar]'
+    notify-player-claim-hover: '&aClique para recuperar seu inventário restaurado'
+    notify-player-claim-alt: '&fUse &b/claiminv&f para recuperar.'
     notify-player-ensure-room: '&tGaranta que tenha espaço em seu inventário antes de receber itens!'
+    notify-player-waiting: '&aVocê tem um inventário restaurado esperando para ser recuperado!'
     item-viewer: 'Item Viewer'
     pending-exists: '&c<target> tem um inventário recuperável que ainda não foi recebido. O jogador precisa recebê-lo primeiro, ou você pode cancelá-lo com /claiminv <target>.'
   claiminv:
@@ -88,6 +109,7 @@ command:
       toomanyusers: '&cMuitos usuários especificados'
       toolong: '&cAlcance máximo de tempo de jogo é de <days> dias.'
     invalid-time-parameter: 'Especificador de tempo inválido: <specifier>'
+    wrong-flag: '&cVocê não pode usar #<flag> com a tabela <table>'
   help:
     nohelp: '&cEste comando não possui uma página de ajuda'
     header: '&t----- &pAuxProtect Ajuda &t- &p/$prefix <command> &t-----'
@@ -117,6 +139,11 @@ command:
     - '&sUse o tab-complete para uma lista de todas as tabelas.'
     - '&sO tempo mínimo é de 2 semanas.'
   time:
+    click-to-copy: 'Clique em qualquer linha para copiar'
+    epoch-time: 'Tempo Epoch'
+    formatted: 'Formatado'
+    relative: 'Relativo'
+    relative-expanded: 'Relativo Expandido'
     server-time: '&pHorário do servidor:'
 playernotfound: '&cJogador não encontrado.'
 lookup-playernotfound: '&cJogador <target> não encontrado.'
@@ -147,6 +174,7 @@ results:
     last: '&pPular para Última Página'
   redacted: 'PROTEGIDO'
   time: '&t<time> atrás'
+  time-from-now: '&tdaqui a <time>'
   time-now: '&tAgora mesmo'
   view: 'View'
   view-inv: 'Ver Inv'
@@ -205,6 +233,8 @@ actions:
   connect: conectou a
   consume: consumiu
   craft: craftou
+  crateopen: 'abriu caixa'
+  cratereward: 'recebeu da caixa'
   drop: largou
   elytra:
     p: começou a voar
@@ -267,9 +297,18 @@ actions:
   session:
     p: entrou
     n: saiu
-  shop:
-    p: comprou
-    n: vendeu
+  shop_cs:
+    p: 'comprou no ChestShop'
+    n: 'vendeu no ChestShop'
+  shop_ds:
+    p: 'comprou (DS)'
+    n: 'vendeu (DS)'
+  shop_sgp:
+    p: 'comprou (SGP)'
+    n: 'vendeu (SGP)'
+  shop_esg:
+    p: 'comprou (ESG+)'
+    n: 'vendeu (ESG+)'
   smith: melhorou para netherita
   tame: domou
   totem: usou totem

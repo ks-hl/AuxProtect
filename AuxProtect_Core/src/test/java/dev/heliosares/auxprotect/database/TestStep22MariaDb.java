@@ -205,10 +205,49 @@ public class TestStep22MariaDb {
         return new LoggingPlugin(hostAndPort, SCHEMA);
     }
 
+    private static TestPlugin open(String extraConfig) throws Exception {
+        return new LoggingPlugin(hostAndPort, SCHEMA, extraConfig);
+    }
+
+    // Lives in this class so it reuses the embedded MariaDB server started above (starting one is slow).
+    @Test
+    public void startup_withAutoPurgeOn_deletesOldRowsOnMariaDb() throws Exception {
+        long old = TestAutoPurge.oldTime();
+        long recent = TestAutoPurge.recentTime();
+        try (TestPlugin plugin = open()) {
+        }
+        try (Connection connection = openSchemaConnection();
+             java.sql.PreparedStatement stmt = connection.prepareStatement(
+                     "INSERT INTO auxprotect_main (time, uid, action_id) VALUES (?, 1, 128)")) {
+            for (long time : new long[]{old, recent}) {
+                stmt.setLong(1, time);
+                stmt.executeUpdate();
+            }
+        }
+        SQLManager.clearLastCacheForTests();
+        try (TestPlugin plugin = open(TestAutoPurge.CONFIG)) {
+            try (Connection connection = openSchemaConnection()) {
+                assertEquals("old row purged", 0, count(connection, "SELECT COUNT(*) FROM auxprotect_main WHERE time = " + old));
+                assertEquals("recent row kept", 1, count(connection, "SELECT COUNT(*) FROM auxprotect_main WHERE time = " + recent));
+                assertTrue("auto-purge time recorded",
+                        count(connection, "SELECT COUNT(*) FROM auxprotect_lasts WHERE name=1 AND value > 0") == 1);
+            }
+        } finally {
+            for (Table table : Table.values()) {
+                if (table.canPurge()) table.setAutoPurgeInterval(0);
+            }
+            SQLManager.clearLastCacheForTests();
+        }
+    }
+
     /** Records every info line so a test can assert on the migration messages. */
     private static final class LoggingPlugin extends TestPlugin {
         LoggingPlugin(String hostAndPort, String database) throws Exception {
             super(hostAndPort, database, null, null, USER, PASS);
+        }
+
+        LoggingPlugin(String hostAndPort, String database, String extraConfig) throws Exception {
+            super(hostAndPort, database, null, null, USER, PASS, extraConfig);
         }
 
         @Override
