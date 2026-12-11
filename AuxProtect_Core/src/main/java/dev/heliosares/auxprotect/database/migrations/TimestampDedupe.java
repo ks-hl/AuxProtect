@@ -5,10 +5,9 @@ import dev.heliosares.auxprotect.database.Snowflake;
 import dev.heliosares.auxprotect.database.Table;
 import jakarta.annotation.Nullable;
 
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Part of step 20. Gives every row in a table a unique timestamp without inventing values:
@@ -19,6 +18,17 @@ import java.util.List;
  * may share a millisecond; step 22 keys it by (uid, time, slot).
  */
 public final class TimestampDedupe {
+    private static final String SQLITE_PLAN = "ap_dedupe_plan";
+    private final int chunkSize;
+
+    public TimestampDedupe() {
+        this(1_000_000);
+    }
+
+    public TimestampDedupe(int chunkSize) {
+        this.chunkSize = chunkSize;
+    }
+
     /** MySQL-only column used to target rows by a stable id while deduplicating. */
     private static final String HELPER_COLUMN = "ap_migration_row";
 
@@ -54,29 +64,7 @@ public final class TimestampDedupe {
         // attached to it instead of replacing it.
         Throwable primary = null;
         try {
-            List<long[]> updates = new ArrayList<>();
-            String plan = dedupePlanQuery(idColumn, table.toString(), Snowflake.COUNTER_FACTOR, mysql);
-            sql.query(ctx.getConnection(), plan, rs -> {
-                while (rs.next()) {
-                    if (rs.getInt("ap_group") < 2) continue;
-                    long time = rs.getLong("ap_time");
-                    long millisecond = time / Snowflake.COUNTER_FACTOR;
-                    // Every duplicate is placed after the highest counter already used in its
-                    // millisecond; the row number keeps two separate duplicate groups apart.
-                    long newTime = rs.getLong("ap_max") + rs.getLong("ap_rn");
-                    if (newTime / Snowflake.COUNTER_FACTOR != millisecond) {
-                        throw new IllegalStateException("No free timestamp left in millisecond " + millisecond
-                                + " of " + table + "; the largest duplicate group is " + rs.getInt("ap_group")
-                                + ", which does not fit in " + Snowflake.COUNTER_FACTOR + " counters");
-                    }
-                    updates.add(new long[]{rs.getLong("ap_id"), newTime});
-                }
-                return null;
-            });
-
-            sql.executeBatch(ctx.getConnection(), "UPDATE " + table + " SET time=? WHERE " + idColumn + "=?",
-                    updates, update -> List.of(update[1], update[0]));
-            ctx.getPlugin().info("Moved " + updates.size() + " duplicate timestamps in " + table);
+            applyPlan(ctx, table, mysql, idColumn);
 
             if (sql.query(ctx.getConnection(), "SELECT 1 FROM " + table + " GROUP BY time HAVING COUNT(*) > 1 LIMIT 1", ResultSet::next)) {
                 throw new IllegalStateException("Duplicate timestamps remain in " + table);
@@ -85,7 +73,71 @@ public final class TimestampDedupe {
             primary = e;
             throw e;
         } finally {
+            dropPlanTable(ctx);
             dropHelperColumn(ctx, table, primary);
+        }
+    }
+
+    private static String planName(MigrationContext ctx) {
+        return ctx.getSql().isMySQL() ? ctx.getSql().getTablePrefix() + "auxprotect_dedupe_plan" : SQLITE_PLAN;
+    }
+
+    /** Computes the plan inside the database and applies it in chunks, so memory use does not grow. */
+    private void applyPlan(MigrationContext ctx, Table table, boolean mysql, String idColumn) throws SQLException {
+        SQLManager sql = ctx.getSql();
+        Connection connection = ctx.getConnection();
+        final int f = Snowflake.COUNTER_FACTOR;
+        final String divide = mysql ? " DIV " : " / ";
+        final String t = table.toString();
+        final String plan = planName(ctx);
+        sql.execute(connection, "DROP TABLE IF EXISTS " + (mysql ? "" : "temp.") + plan);
+        sql.execute(connection, mysql
+                ? "CREATE TABLE " + plan + " (id BIGINT NOT NULL PRIMARY KEY, new_time BIGINT NOT NULL)"
+                : "CREATE TEMP TABLE " + plan + " (id INTEGER PRIMARY KEY, new_time INTEGER NOT NULL)");
+        sql.execute(connection, "INSERT INTO " + plan + " SELECT ap_id, ap_max + ap_rn FROM ("
+                + dedupePlanQuery(idColumn, t, f, mysql) + ") ap_plan WHERE ap_group >= 2");
+
+        Long overflow = sql.query(connection, "SELECT t.time FROM " + plan + " p JOIN " + t
+                + " t ON t." + idColumn + " = p.id WHERE p.new_time" + divide + f + " <> t.time" + divide + f + " LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null);
+        if (overflow != null) {
+            long group = sql.query(connection, "SELECT COUNT(*) FROM " + t + " WHERE time = ?",
+                    rs -> rs.next() ? rs.getLong(1) : 0L, overflow);
+            throw new IllegalStateException("No free timestamp left in millisecond " + (overflow / f)
+                    + " of " + table + "; the largest duplicate group is " + group
+                    + ", which does not fit in " + f + " counters");
+        }
+
+        int total = sql.query(connection, "SELECT COUNT(*) FROM " + plan, rs -> rs.next() ? rs.getInt(1) : 0);
+        ctx.setProgress(0, total);
+        final String update = mysql
+                ? "UPDATE " + t + " t JOIN " + plan + " p ON t." + idColumn + " = p.id SET t.time = p.new_time"
+                + " WHERE p.id > ? AND p.id <= ?"
+                : "UPDATE " + t + " SET time = (SELECT new_time FROM " + plan + " WHERE id = " + t + ".rowid)"
+                + " WHERE rowid IN (SELECT id FROM " + plan + " WHERE id > ? AND id <= ?)";
+        long moved = 0;
+        long last = Long.MIN_VALUE;
+        while (true) {
+            Long bound = sql.query(connection, "SELECT MAX(id) FROM (SELECT id FROM " + plan
+                    + " WHERE id > ? ORDER BY id LIMIT ?) ap_chunk", rs -> {
+                if (!rs.next()) return null;
+                long v = rs.getLong(1);
+                return rs.wasNull() ? null : v;
+            }, last, chunkSize);
+            if (bound == null) break;
+            moved += sql.executeReturnRows(connection, update, last, bound);
+            last = bound;
+            ctx.setProgress((int) moved, total);
+        }
+        ctx.getPlugin().info("Moved " + moved + " duplicate timestamps in " + table);
+    }
+
+    private void dropPlanTable(MigrationContext ctx) {
+        try {
+            ctx.getSql().execute(ctx.getConnection(), "DROP TABLE IF EXISTS "
+                    + (ctx.getSql().isMySQL() ? "" : "temp.") + planName(ctx));
+        } catch (SQLException e) {
+            ctx.getPlugin().warning("Unable to remove the temporary dedupe plan: " + e.getMessage());
         }
     }
 

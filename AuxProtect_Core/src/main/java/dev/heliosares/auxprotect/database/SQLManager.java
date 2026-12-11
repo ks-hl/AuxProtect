@@ -1000,7 +1000,7 @@ public class SQLManager extends ConnectionManager {
     private int tickStart;
 
     public void tick(boolean force) {
-        if (!isConnected() || !isConnectedAndInitDone) return;
+        if (!isReady() || !isConnected() || !isConnectedAndInitDone) return;
         if (transferring.get()) return;
         try {
             execute((ConnectionConsumer) connection -> tickPuts(connection, force), 0L);

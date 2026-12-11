@@ -3,7 +3,9 @@ package dev.heliosares.auxprotect.database;
 import ch.vorburger.mariadb4j.DB;
 import ch.vorburger.mariadb4j.DBConfigurationBuilder;
 import dev.heliosares.auxprotect.core.Parameters;
+import dev.heliosares.auxprotect.database.migrations.MigrationContext;
 import dev.heliosares.auxprotect.database.migrations.Step22InvDiffKey;
+import dev.heliosares.auxprotect.database.migrations.TimestampDedupe;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -327,6 +329,91 @@ public class TestStep22MariaDb {
                 if (table.canPurge()) table.setAutoPurgeInterval(0);
             }
             SQLManager.clearLastCacheForTests();
+        }
+    }
+
+    private static final long DEDUPE_MILLIS = 1_650_000_000_000L;
+    private static final long DEDUPE_BASE = DEDUPE_MILLIS * Snowflake.COUNTER_FACTOR;
+
+    private static void resetMainForDedupe(Connection connection) throws SQLException {
+        execute(connection, "DROP TABLE auxprotect_main");
+        execute(connection, "CREATE TABLE auxprotect_main (time BIGINT, uid integer, action_id SMALLINT, world_id SMALLINT, "
+                + "x INTEGER, y SMALLINT, z INTEGER, target_id integer, data LONGTEXT)");
+    }
+
+    private static void insertDedupeRow(Connection connection, long time, int action) throws SQLException {
+        execute(connection, "INSERT INTO auxprotect_main (time, uid, action_id, world_id, x, y, z, target_id, data) "
+                + "VALUES (?, 1, ?, 0, 0, 0, 0, -1, NULL)", time, action);
+    }
+
+    private static List<Long> dedupeTimes(Connection connection) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT time FROM auxprotect_main ORDER BY time")) {
+            while (rs.next()) out.add(rs.getLong(1));
+        }
+        return out;
+    }
+
+    private static void assertNoDedupeLeftovers(Connection connection) throws SQLException {
+        assertEquals("helper column gone", 0, count(connection, "SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema = ? AND table_name = 'auxprotect_main' AND column_name = 'ap_migration_row'", SCHEMA));
+        assertEquals("plan table gone", 0, count(connection, "SELECT COUNT(*) FROM information_schema.tables "
+                + "WHERE table_schema = ? AND table_name = 'auxprotect_dedupe_plan'", SCHEMA));
+    }
+
+    @Test
+    public void dedupeOnMariaDb_movesDuplicatesInsideTheirMillisecond() throws Exception {
+        try (TestPlugin plugin = open(); Connection connection = openSchemaConnection()) {
+            resetMainForDedupe(connection);
+            long other = DEDUPE_BASE + 3L * Snowflake.COUNTER_FACTOR + 4;
+            long unique = DEDUPE_BASE + 8L * Snowflake.COUNTER_FACTOR + 1;
+            for (int i = 0; i < 3; i++) insertDedupeRow(connection, DEDUPE_BASE + 5, i);
+            insertDedupeRow(connection, DEDUPE_BASE + 9, 3);
+            insertDedupeRow(connection, other, 4);
+            insertDedupeRow(connection, other, 5);
+            insertDedupeRow(connection, unique, 6);
+            new TimestampDedupe(2).run(new MigrationContext(plugin.getSqlManager(), connection, plugin));
+            List<Long> times = dedupeTimes(connection);
+            assertEquals(7, new java.util.HashSet<>(times).size());
+            assertEquals(4, times.stream().filter(t -> t / Snowflake.COUNTER_FACTOR == DEDUPE_MILLIS).count());
+            assertEquals(2, times.stream().filter(t -> t / Snowflake.COUNTER_FACTOR == DEDUPE_MILLIS + 3).count());
+            assertTrue(times.contains(DEDUPE_BASE + 9));
+            assertTrue(times.contains(unique));
+            assertNoDedupeLeftovers(connection);
+        }
+    }
+
+    @Test
+    public void dedupeOnMariaDb_recoversFromAKilledRun() throws Exception {
+        try (TestPlugin plugin = open(); Connection connection = openSchemaConnection()) {
+            resetMainForDedupe(connection);
+            for (int i = 0; i < 4; i++) insertDedupeRow(connection, DEDUPE_BASE + 5, i);
+            execute(connection, "ALTER TABLE auxprotect_main ADD COLUMN ap_migration_row BIGINT AUTO_INCREMENT UNIQUE");
+            execute(connection, "CREATE TABLE auxprotect_dedupe_plan (id BIGINT NOT NULL PRIMARY KEY, new_time BIGINT NOT NULL)");
+            execute(connection, "INSERT INTO auxprotect_dedupe_plan VALUES (999999, 1)");
+            execute(connection, "UPDATE auxprotect_main SET time = ? WHERE ap_migration_row = 2", DEDUPE_BASE + 10);
+            new TimestampDedupe().run(new MigrationContext(plugin.getSqlManager(), connection, plugin));
+            List<Long> times = dedupeTimes(connection);
+            assertEquals(4, new java.util.HashSet<>(times).size());
+            assertTrue(times.stream().allMatch(t -> t / Snowflake.COUNTER_FACTOR == DEDUPE_MILLIS));
+            assertNoDedupeLeftovers(connection);
+        }
+    }
+
+    @Test
+    public void dedupeOnMariaDb_overflowLeavesTheTableUntouched() throws Exception {
+        try (TestPlugin plugin = open(); Connection connection = openSchemaConnection()) {
+            resetMainForDedupe(connection);
+            insertDedupeRow(connection, DEDUPE_BASE + Snowflake.COUNTER_FACTOR - 1, 1);
+            insertDedupeRow(connection, DEDUPE_BASE + 5, 2);
+            insertDedupeRow(connection, DEDUPE_BASE + 5, 3);
+            List<Long> before = dedupeTimes(connection);
+            IllegalStateException e = org.junit.Assert.assertThrows(IllegalStateException.class, () ->
+                    new TimestampDedupe().run(new MigrationContext(plugin.getSqlManager(), connection, plugin)));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("No free timestamp left in millisecond "));
+            assertEquals(before, dedupeTimes(connection));
+            assertNoDedupeLeftovers(connection);
         }
     }
 

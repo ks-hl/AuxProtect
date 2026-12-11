@@ -37,6 +37,31 @@ import static org.junit.Assert.assertTrue;
 public class TestSQLManager {
 
     @Test
+    public void tickBeforeTheManagerIsReadyDoesNothing() throws Exception {
+        var field = SQLManager.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            Object previous = field.get(null);
+            File directory = MigrationFixtures.newDirectory();
+            File file = new File(directory, "second.db");
+            SQLManager second = null;
+            Connection connection = null;
+            try {
+                second = new SQLManager(plugin, null, null, null, file, null, null);
+                connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());
+                second.init(connection);
+                assertFalse("KshLib is not ready until its init transaction commits", second.isReady());
+                assertTrue(second.isConnectedAndInitDone());
+                second.tick(true);
+            } finally {
+                if (connection != null) connection.close();
+                if (second != null) second.close();
+                field.set(null, previous);
+            }
+        }
+    }
+
+    @Test
     public void SQLManager_constructWithPrefix_uidTableNameIsPrefixed() throws Exception {
         File directory = MigrationFixtures.newDirectory();
         SQLManager prefixed = null;

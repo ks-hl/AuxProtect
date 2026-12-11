@@ -1,5 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
+import dev.heliosares.auxprotect.database.migrations.MigrationContext;
 import dev.heliosares.auxprotect.database.migrations.TimestampDedupe;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
@@ -205,6 +206,99 @@ public class TestTimestampDedupe {
                         hasColumn(connection, Table.AUXPROTECT_MAIN.toString(), "ap_migration_row"));
                 return null;
             });
+        }
+    }
+
+    @Test
+    public void severalDuplicateGroupsAreAllResolved() throws Exception {
+        try (Probe probe = probe(false)) {
+            run(probe, connection -> {
+                connection.setAutoCommit(false);
+                long[] groups = {BASE + 3, BASE + 2 * Snowflake.COUNTER_FACTOR + 4, BASE + 5 * Snowflake.COUNTER_FACTOR + 6};
+                int n = 0;
+                for (int g = 0; g < 3; g++) {
+                    for (int i = 0; i < g + 2; i++) insertMain(connection, groups[g], 100 + n++);
+                }
+                insertMain(connection, BASE + 10, 1);
+                insertMain(connection, BASE + 3 * Snowflake.COUNTER_FACTOR + 11, 2);
+                insertMain(connection, BASE + 7 * Snowflake.COUNTER_FACTOR + 12, 3);
+                connection.commit();
+                connection.setAutoCommit(true);
+                return null;
+            }, connection -> {
+                List<Long> times = times(connection, Table.AUXPROTECT_MAIN);
+                assertEquals(12, times.size());
+                assertEquals("no duplicates remain", 12, new HashSet<>(times).size());
+                assertEquals(Set.of(MILLIS, MILLIS + 2, MILLIS + 5, MILLIS + 3, MILLIS + 7),
+                        new HashSet<>(times.stream().map(t -> t / Snowflake.COUNTER_FACTOR).toList()));
+                assertTrue(times.contains(BASE + 10));
+                assertTrue(times.contains(BASE + 3 * Snowflake.COUNTER_FACTOR + 11));
+                assertTrue(times.contains(BASE + 7 * Snowflake.COUNTER_FACTOR + 12));
+                return null;
+            });
+        }
+    }
+
+    @Test
+    public void twoGroupsInOneMillisecondDoNotCollide() throws Exception {
+        try (Probe probe = probe(false)) {
+            run(probe, connection -> {
+                insertMain(connection, BASE + 5, 1);
+                insertMain(connection, BASE + 5, 2);
+                insertMain(connection, BASE + 7, 3);
+                insertMain(connection, BASE + 7, 4);
+                insertMain(connection, BASE + 9, 5);
+                return null;
+            }, connection -> {
+                List<Long> times = times(connection, Table.AUXPROTECT_MAIN);
+                assertEquals(5, new HashSet<>(times).size());
+                assertTrue(times.stream().allMatch(t -> t / Snowflake.COUNTER_FACTOR == MILLIS));
+                assertTrue(times.contains(BASE + 9));
+                return null;
+            });
+        }
+    }
+
+    @Test
+    public void chunkedApplyMovesEveryRow() throws Exception {
+        try (Probe probe = probe(false); Connection connection = open(probe.file())) {
+            for (int i = 0; i < 7; i++) insertMain(connection, BASE + 5, i);
+            insertMain(connection, BASE + 20, 10);
+            insertMain(connection, BASE + 30, 11);
+            new TimestampDedupe(2).run(new MigrationContext(probe.plugin().getSqlManager(), connection, probe.plugin()));
+            List<Long> times = times(connection, Table.AUXPROTECT_MAIN);
+            assertEquals(9, new HashSet<>(times).size());
+            assertTrue(times.stream().allMatch(t -> t / Snowflake.COUNTER_FACTOR == MILLIS));
+        }
+    }
+
+    @Test
+    public void overflowLeavesTheTableUntouched() throws Exception {
+        try (Probe probe = probe(false); Connection connection = open(probe.file())) {
+            insertMain(connection, BASE + Snowflake.COUNTER_FACTOR - 1, 1);
+            insertMain(connection, BASE + 5, 2);
+            insertMain(connection, BASE + 5, 3);
+            List<Long> before = times(connection, Table.AUXPROTECT_MAIN);
+            IllegalStateException e = assertThrows(IllegalStateException.class, () ->
+                    new TimestampDedupe().run(new MigrationContext(probe.plugin().getSqlManager(), connection, probe.plugin())));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("No free timestamp left in millisecond "));
+            assertEquals(before, times(connection, Table.AUXPROTECT_MAIN));
+        }
+    }
+
+    @Test
+    public void planTableIsGoneAfterwards() throws Exception {
+        try (Probe probe = probe(false); Connection connection = open(probe.file())) {
+            execute(connection, "CREATE TEMP TABLE ap_dedupe_plan (id INTEGER PRIMARY KEY, new_time INTEGER NOT NULL)");
+            execute(connection, "INSERT INTO ap_dedupe_plan VALUES (999, 1)");
+            for (int i = 0; i < 3; i++) insertMain(connection, BASE + 5, i);
+            new TimestampDedupe().run(new MigrationContext(probe.plugin().getSqlManager(), connection, probe.plugin()));
+            assertEquals(3, new HashSet<>(times(connection, Table.AUXPROTECT_MAIN)).size());
+            try (var st = connection.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM sqlite_temp_master WHERE name='ap_dedupe_plan'")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
         }
     }
 
