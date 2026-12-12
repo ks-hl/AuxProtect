@@ -63,7 +63,7 @@
 
                                     <include>org.json:json</include>
                                     <include>org.yaml:snakeyaml</include>
-                                    <include>dev.kshl:KshLib</include>
+                                    <include>dev.kshl:KshLib-Open</include>
                                 </includes>
                             </artifactSet>
                         </configuration>

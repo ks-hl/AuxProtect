@@ -33,7 +33,7 @@
     <properties>
         <project.build.sourceEncoding>UTF8</project.build.sourceEncoding>
         <maven.compiler.release>17</maven.compiler.release>
-        <revision>1.4-build.8</revision>
+        <revision>1.4-build.9</revision>
     </properties>
 
     <build>
@@ -100,8 +100,8 @@
     <dependencies>
         <dependency>
             <groupId>dev.kshl</groupId>
-            <artifactId>KshLib</artifactId>
-            <version>2.0</version>
+            <artifactId>KshLib-Open</artifactId>
+            <version>1.0</version>
         </dependency>
     </dependencies>
 

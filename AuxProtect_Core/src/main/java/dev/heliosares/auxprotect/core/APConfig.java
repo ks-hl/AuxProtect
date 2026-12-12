@@ -6,7 +6,7 @@ import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
 import dev.heliosares.auxprotect.utils.TimeUtil;
-import dev.kshl.kshlib.yaml.YamlConfig;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import lombok.Getter;
 
 import java.io.File;

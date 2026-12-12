@@ -17,12 +17,13 @@ import dev.heliosares.auxprotect.utils.StackUtil;
 import dev.heliosares.auxprotect.utils.TimeUtil;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionFunction;
-import dev.kshl.kshlib.misc.Formatter;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
@@ -104,7 +105,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         trace.append("Queued: ").append(plugin.queueSize()).append("\n");
         double[] usage = plugin.getSqlManager().getUsageTimeRatios();
         if (usage != null) {
-            Function<Double, String> format = d -> Formatter.toString(d * 100, 1, true, true) + "%";
+            Function<Double, String> format = DumpCommand::formatPercent;
             trace.append(String.format("Access 5s/1m/5m: %s/%s/%s", format.apply(usage[0]), format.apply(usage[1]), format.apply(usage[2])));
         }
         if (!stats) {
@@ -640,5 +641,16 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         out.add("config");
         out.add("upload");
         return out;
+    }
+
+    /**
+     * Formats a 0..1 ratio as a percentage with at most one decimal, always using '.' as separator.
+     */
+    static String formatPercent(double ratio) {
+        String out = new DecimalFormat("#.0", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(ratio * 100);
+        if (out.startsWith(".")) out = "0" + out;
+        else if (out.startsWith("-.")) out = "-0" + out.substring(1);
+        out = out.replaceFirst("\\.?0+$", "");
+        return out + "%";
     }
 }

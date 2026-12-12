@@ -1,7 +1,7 @@
 package dev.heliosares.auxprotect.database.transfer;
 
 import dev.heliosares.auxprotect.core.Language;
-import dev.kshl.kshlib.yaml.YamlConfig;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import org.junit.Test;
 
 import java.io.InputStream;

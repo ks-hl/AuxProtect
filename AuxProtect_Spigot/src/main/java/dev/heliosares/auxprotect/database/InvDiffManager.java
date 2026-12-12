@@ -5,7 +5,6 @@ import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.InvSerialization.PlayerInventoryRecord;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionFunction;
-import dev.kshl.kshlib.misc.Pair;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 
@@ -31,6 +30,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class InvDiffManager extends BlobManager {
+    private record Snapshot(long time, byte[] blob) {}
+
     /** Latest full inventory at or before a time; one string label so both drivers read it alike. */
     static final String SNAPSHOT_AT_QUERY = """
             SELECT i.time, b.ablob AS ablob
@@ -375,20 +376,20 @@ public class InvDiffManager extends BlobManager {
     }
 
     public DiffInventoryRecord getContentsAt(int uid, final long time) throws SQLException, BusyException, IOException, ClassNotFoundException {
-        Pair<Long, byte[]> base = sql.applyResultSet(String.format(SNAPSHOT_AT_QUERY,
+        Snapshot base = sql.applyResultSet(String.format(SNAPSHOT_AT_QUERY,
                 Table.AUXPROTECT_INVENTORY, Table.AUXPROTECT_INVBLOB), rs -> {
             if (!rs.next()) {
                 plugin.debug("Did not find base inventory");
                 return null;
             }
-            return new Pair<>(rs.getLong(1), readBlob(rs, "ablob", sql.isMySQL()));
+            return new Snapshot(rs.getLong(1), readBlob(rs, "ablob", sql.isMySQL()));
         }).readOnly().args(uid, EntryAction.INVENTORY.id, time * Snowflake.COUNTER_FACTOR).executeQuery(3000L);
 
-        if (base == null || base.getRight() == null) {
+        if (base == null || base.blob() == null) {
             plugin.debug("Did not find inventory from blob");
             return null;
         }
-        PlayerInventoryRecord inv = InvSerialization.toPlayerInventory(base.getRight());
+        PlayerInventoryRecord inv = InvSerialization.toPlayerInventory(base.blob());
 
         List<ItemStack> output = playerInvToList(inv, true);
 
@@ -400,7 +401,7 @@ public class InvDiffManager extends BlobManager {
                 numberOfDifferences.incrementAndGet();
                 rows.add(readDiffRow(rs, sql.isMySQL()));
             }
-        }).readOnly().args(uid, base.getLeft(), time * Snowflake.COUNTER_FACTOR).executeQuery(3000L);
+        }).readOnly().args(uid, base.time(), time * Snowflake.COUNTER_FACTOR).executeQuery(3000L);
 
         Map<Integer, InvDiffReconstruction.SlotState> states = InvDiffReconstruction.reconstruct(rows);
 
@@ -429,7 +430,7 @@ public class InvDiffManager extends BlobManager {
             }
             output.set(i, item);
         }
-        return new DiffInventoryRecord(base.getLeft() / Snowflake.COUNTER_FACTOR, numberOfDifferences.get(), listToPlayerInv(output, inv.exp()));
+        return new DiffInventoryRecord(base.time() / Snowflake.COUNTER_FACTOR, numberOfDifferences.get(), listToPlayerInv(output, inv.exp()));
     }
 
     /**

@@ -1,6 +1,6 @@
 package dev.heliosares.auxprotect.core;
 
-import dev.kshl.kshlib.yaml.YamlConfig;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
