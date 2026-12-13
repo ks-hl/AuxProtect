@@ -28,6 +28,10 @@ OverrideCommands: false
 # Set this to 0 to keep them forever.
 MigrationBackupRetentionDays: 30
 
+# Before a database migration, AuxProtect copies the SQLite database (the copy needs as much free disk
+# as the database itself). Set this to true to skip that copy, only if you have your own backup.
+SkipMigrationBackup: false
+
 # Toggles whether to strip strings going into the database of non-standard characters. You only need this
 # if you are getting errors like "Incorrect string value: '\xE1\x83\xA0' for column 'data'"
 SanitizeUnicode: false

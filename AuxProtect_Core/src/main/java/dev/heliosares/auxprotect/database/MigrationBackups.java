@@ -36,6 +36,10 @@ final class MigrationBackups {
                     + ". Make sure you have your own backup; this migration cannot be undone.");
             return;
         }
+        if (plugin.getAPConfig() != null && plugin.getAPConfig().isSkipMigrationBackup()) {
+            plugin.warning("Skipping the pre-migration backup because SkipMigrationBackup is true. Make sure you have your own backup; this migration cannot be undone.");
+            return;
+        }
         File file = sql.getSqliteFile();
         // The online backup API overwrites an existing destination, so the epoch has to be fine
         // enough that two attempts in the same second get different names; otherwise the second
@@ -138,7 +142,10 @@ final class MigrationBackups {
             }
             ok = true;
         } finally {
-            if (!ok) target.delete();
+            if (!ok) {
+                target.delete();
+                new File(target.getPath() + "-journal").delete();
+            }
         }
     }
 }

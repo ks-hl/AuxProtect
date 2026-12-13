@@ -204,6 +204,30 @@ public class TestMigration {
     }
 
     @Test
+    public void skipMigrationBackupUpgradesWithoutWritingABackup() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        try (TestPlugin ignored = new TestPlugin(null, null, null, file, null, null, "SkipMigrationBackup: true\n")) {
+            assertEquals(MigrationManager.TARGET_DB_VERSION, readVersion(file));
+        }
+        assertEquals(0, backupFiles(file).length);
+    }
+
+    @Test
+    public void failedBackupRemovesItsJournalFile() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        File dir = file.getParentFile();
+        File target = new File(dir, "target.bak");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep.txt").createNewFile());
+        File journal = new File(dir, "target.bak-journal");
+        assertTrue(journal.createNewFile());
+        try (Connection connection = openConnection(file)) {
+            assertThrows(SQLException.class, () -> MigrationBackups.writeBackup(connection, target));
+        }
+        assertTrue("journal must be removed", !journal.exists());
+    }
+
+    @Test
     public void v15MigrationBacksUpEveryRowAndTheStoredVersion() throws Exception {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         // The online backup rewrites the file, so it cannot be compared byte for byte. What it has

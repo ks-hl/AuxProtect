@@ -93,6 +93,11 @@ public class MigrationManager {
     public static MigrateRunnable getFailureHook() {
         return failureHook;
     }
+    /** Task mark: this upgrade started below schema 15, so step 20 still has old shop rows to convert. */
+    static final int SHOP_ROWS_PENDING = 2;
+    /** Test-only override of the free bytes reported for a folder; production leaves it null. */
+    @Nullable
+    static java.util.function.ToLongFunction<java.io.File> freeSpaceOverride;
     /** Test-only override of the target version; production leaves it null. */
     @Nullable
     static Integer targetOverride;
@@ -252,6 +257,18 @@ public class MigrationManager {
                         + "MySQL 8.0 or MariaDB 10.2 or newer is needed. Nothing was changed.");
             }
         }
+        if (!sql.isMySQL() && storedVersion < 20 && sql.getSqliteFile() != null
+                && (plugin.getAPConfig() == null || plugin.getAPConfig().isMigrationFreeSpaceCheck())) {
+            java.io.File dbFile = sql.getSqliteFile().getAbsoluteFile();
+            java.io.File folder = dbFile.getParentFile();
+            long databaseBytes = dbFile.length() + new java.io.File(dbFile.getPath() + "-wal").length();
+            long freeBytes = freeSpaceOverride != null ? freeSpaceOverride.applyAsLong(folder) : folder.getUsableSpace();
+            boolean backupSkipped = plugin.getAPConfig() != null && plugin.getAPConfig().isSkipMigrationBackup();
+            String refusal = MigrationDiskCheck.refusal(freeBytes, databaseBytes, backupSkipped, folder.getPath());
+            if (refusal != null) {
+                throw new SQLException(refusal);
+            }
+        }
         backups.backup(storedVersion);
         if (sql.isMySQL()) {
             lockConnection = sql.openMigrationConnection();
@@ -349,6 +366,11 @@ public class MigrationManager {
             plugin.info("Outdated DB Version: " + currentVersion + ". Migrating to version: " + target + "...");
             plugin.info("This may take a while. Please do not interrupt.");
             context.setStartVersion(currentVersion);
+            boolean marked = migrationTaskSet.contains(connection, SHOP_ROWS_PENDING);
+            if (currentVersion < 15 && !marked) {
+                migrationTaskSet.add(connection, SHOP_ROWS_PENDING);
+            }
+            context.setShopRowsPending(currentVersion < 15 || marked);
             isMigrating = true;
             stepsPending = true;
             List<Integer> steps = stepsToRun(currentVersion, target);
@@ -384,6 +406,7 @@ public class MigrationManager {
                 }
                 setVersion(i);
             }
+            migrationTaskSet.remove(connection, SHOP_ROWS_PENDING);
             stepsPending = false;
         }
 

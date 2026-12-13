@@ -46,6 +46,10 @@ public class APConfig {
     @Getter
     private int migrationBackupRetentionDays;
     @Getter
+    private boolean skipMigrationBackup;
+    @Getter
+    private boolean migrationFreeSpaceCheck;
+    @Getter
     private List<String> hiddenCommandArguments;
     private KeyUtil key;
     @Getter
@@ -127,6 +131,8 @@ public class APConfig {
                 .orElse(List.of("login", "l", "log", "register", "reg", "changepassword", "changepass", "cp", "unregister"));
         skipRowCount = config.getBoolean("SkipRowCount").orElse(false);
         migrationBackupRetentionDays = config.getInt("MigrationBackupRetentionDays").orElse(30);
+        skipMigrationBackup = config.getBoolean("SkipMigrationBackup").orElse(false);
+        migrationFreeSpaceCheck = config.getBoolean("MigrationFreeSpaceCheck").orElse(true);
         for (EntryAction action : EntryAction.values()) {
             if (!action.exists()) {
                 action.setEnabled(false);

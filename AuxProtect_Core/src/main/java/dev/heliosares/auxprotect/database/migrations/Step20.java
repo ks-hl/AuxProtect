@@ -7,7 +7,7 @@ import java.sql.SQLException;
  * their phases and is idempotent, so a start that dies half way through simply runs the same phases
  * again.
  *
- * <p>A database that started below schema 15 also converts its old shop rows after the longterm rewrite.
+ * <p>A database that started below schema 15 also converts its old shop rows after the longterm rewrite; the start is remembered in the migration task table, so a restart after a failure still converts them.
  *
  * <p>Before the tables are created it scales the timestamps and resolves duplicate ones. After they
  * exist it adds the blob columns, merges uids, rewrites chat and longterm, normalizes the historical
@@ -43,7 +43,7 @@ public final class Step20 implements MigrationStep {
         new UidMerge().run(ctx);
         new ChatRewrite().run(ctx);
         new LongtermRewrite().run(ctx);
-        if (ctx.getStartVersion() > 0 && ctx.getStartVersion() < 15) new ShopRowConversion().run(ctx);
+        if (ctx.isShopRowsPending() || (ctx.getStartVersion() > 0 && ctx.getStartVersion() < 15)) new ShopRowConversion().run(ctx);
         new SessionNormalization().run(ctx);
         ctx.runFailureHook();
         new UniqueTime().run(ctx);

@@ -20,6 +20,7 @@ public final class MigrationContext {
     private int complete;
     private int total;
     private int startVersion;
+    private boolean shopRowsPending;
 
     public MigrationContext(SQLManager sql, Connection connection, IAuxProtect plugin) {
         this.sql = sql;
@@ -35,6 +36,16 @@ public final class MigrationContext {
     /** The schema version the database had when this upgrade began; 0 when no upgrade is running. */
     public int getStartVersion() {
         return startVersion;
+    }
+
+    /** Sets whether old shop rows still have to be converted, including after a restarted upgrade. */
+    public void setShopRowsPending(boolean pending) {
+        this.shopRowsPending = pending;
+    }
+
+    /** Whether old shop rows still have to be converted by step 20. */
+    public boolean isShopRowsPending() {
+        return shopRowsPending;
     }
 
     public SQLManager getSql() {

@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.database;
 import ch.vorburger.mariadb4j.DB;
 import ch.vorburger.mariadb4j.DBConfigurationBuilder;
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -96,6 +98,10 @@ public class TestLegacyUpgradeMariaDb {
     private void check(String name) throws Exception {
         load(SCHEMA, LegacyFixtures.mysql(name));
         load(REF, LegacyFixtures.mysql(name + "-twohop"));
+        upgradeAndCompare(name);
+    }
+
+    private void upgradeAndCompare(String name) throws Exception {
         try (TestPlugin plugin = new TestPlugin(hostAndPort, SCHEMA, null, null, USER, PASS)) {
             assertEquals(22, plugin.getSqlManager().getVersion());
         }
@@ -136,6 +142,26 @@ public class TestLegacyUpgradeMariaDb {
             assertEquals(0, count(d, "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='" + SCHEMA
                     + "' AND COLUMN_NAME='ap_migration_row'"));
         }
+    }
+
+    @After
+    public void clearFailureHook() {
+        MigrationManager.failureHook = null;
+    }
+
+    @Test
+    public void v6_restartAfterALateFailureStillConvertsShopRows() throws Exception {
+        load(SCHEMA, LegacyFixtures.mysql("v6"));
+        load(REF, LegacyFixtures.mysql("v6-twohop"));
+        MigrationManager.failureHook = () -> {
+            throw new SQLException("boom");
+        };
+        try {
+            assertThrows(Exception.class, () -> new TestPlugin(hostAndPort, SCHEMA, null, null, USER, PASS).close());
+        } finally {
+            MigrationManager.failureHook = null;
+        }
+        upgradeAndCompare("v6");
     }
 
     @Test
