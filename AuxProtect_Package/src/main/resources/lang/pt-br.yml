@@ -37,6 +37,7 @@ command:
     transfer-done: '<action> de <file> concluído: <rows> linhas em <tables> tabelas.'
     transfer-skipped: 'Tabelas que não existem nesta plataforma foram puladas: <tables>'
     transfer-merged: '<count> nomes foram mesclados porque o MySQL os trata como iguais; veja o console.'
+    transfer-progress: 'Progresso de <action>: <done> / <total> linhas (<percent>%), copiando <table>'
     transfer-badname: 'Nome de arquivo inválido. Use apenas letras, números, ''.'', ''-'' e ''_''; os arquivos ficam em plugins/AuxProtect/database/.'
     transfer-busy: 'Outra importação/exportação já está em andamento.'
     transfer-notconnected: 'O banco de dados não está conectado.'

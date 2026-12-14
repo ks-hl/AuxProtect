@@ -48,6 +48,10 @@ public final class TableCopier {
 
         void skipped(String baseName);
 
+        /** Called once when a table has been copied and committed, with its final row count. */
+        default void tableDone(String baseName, long rows) {
+        }
+
         /** A line of information for the operator, such as a merged uid. */
         default void info(String line) {
         }
@@ -154,6 +158,36 @@ public final class TableCopier {
             rows.put(base, copyTable(src, source, dst, target, base, batch, listener, uidMap));
         }
         return rows;
+    }
+
+    /**
+     * Counts the rows of the tables copyAll would copy with the same arguments.
+     *
+     * @return the sum of the row counts of the source tables that exist in the destination
+     */
+    public static long countRows(Connection src, String srcPrefix, Connection dst, String dstPrefix,
+                                 Set<String> skipBaseNames) throws SQLException {
+        List<String> destinationTables = listTables(dst, dstPrefix);
+        long total = 0;
+        for (String source : listTables(src, srcPrefix)) {
+            requireSafeIdentifier(source);
+            String base = TransferNames.baseName(source, srcPrefix);
+            if (skipBaseNames.contains(base)) {
+                continue;
+            }
+            String target = TransferNames.actualName(base, dstPrefix);
+            if (!containsIgnoreCase(destinationTables, target)) {
+                continue;
+            }
+            requireSafeIdentifier(target);
+            try (Statement count = src.createStatement();
+                 ResultSet result = count.executeQuery("SELECT COUNT(*) FROM " + source)) {
+                if (result.next()) {
+                    total += result.getLong(1);
+                }
+            }
+        }
+        return total;
     }
 
     /**
@@ -368,6 +402,7 @@ public final class TableCopier {
             }
             dst.commit();
             listener.table(base, rows);
+            listener.tableDone(base, rows);
             return rows;
         } catch (SQLException | RuntimeException e) {
             try {

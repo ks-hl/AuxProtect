@@ -145,6 +145,11 @@ public class TransferService {
 
     /** Writes the whole live database into a SQLite file under plugins/AuxProtect/database. */
     public TransferResult export(String fileName, boolean confirm) {
+        return export(fileName, confirm, null);
+    }
+
+    /** Like the two-argument export, reporting row progress to the sink when it is not null. */
+    public TransferResult export(String fileName, boolean confirm, TransferProgress.Sink sink) {
         File directory = databaseDirectory();
         File target;
         try {
@@ -175,12 +180,23 @@ public class TransferService {
             SQLManager.buildEmptySqliteDatabase(plugin, temp, sql);
 
             List<String> skipped = new ArrayList<>();
-            TableCopier.ProgressListener listener = listener(skipped);
+            TransferProgress[] progress = new TransferProgress[1];
+            TableCopier.ProgressListener listener = listener(skipped, progress);
             String sourcePrefix = TransferNames.normalizePrefix(sql.getTablePrefix());
             Map<String, Long> rows;
             try (Connection to = openSqlite(temp)) {
-                rows = withSnapshot(sql, from -> TableCopier.copyAll(
-                        from, sourcePrefix, to, "", BATCH_SIZE, listener));
+                rows = withSnapshot(sql, from -> {
+                    if (sink != null) {
+                        progress[0] = new TransferProgress(
+                                TableCopier.countRows(from, sourcePrefix, to, "", Set.of()), sink);
+                    }
+                    Map<String, Long> copied = TableCopier.copyAll(
+                            from, sourcePrefix, to, "", BATCH_SIZE, listener);
+                    if (progress[0] != null) {
+                        progress[0].finish();
+                    }
+                    return copied;
+                });
             }
             moveIntoPlace(temp, target);
             return TransferResult.ok(rows, skipped, 0);
@@ -200,6 +216,11 @@ public class TransferService {
      * migration runs here.
      */
     public TransferResult importFile(String fileName, boolean confirm) {
+        return importFile(fileName, confirm, null);
+    }
+
+    /** Like the two-argument import, reporting row progress to the sink when it is not null. */
+    public TransferResult importFile(String fileName, boolean confirm, TransferProgress.Sink sink) {
         File directory = databaseDirectory();
         File source;
         try {
@@ -222,7 +243,8 @@ public class TransferService {
             }
             String prefix = TransferNames.normalizePrefix(sql.getTablePrefix());
             List<String> skipped = new ArrayList<>();
-            TableCopier.ProgressListener listener = listener(skipped);
+            TransferProgress[] progress = new TransferProgress[1];
+            TableCopier.ProgressListener listener = listener(skipped, progress);
             Map<String, Long> rows;
             AtomicInteger mergedHolder = new AtomicInteger();
             try (Connection from = openSqlite(source)) {
@@ -246,9 +268,14 @@ public class TransferService {
                         try {
                             TableCopier.dropAll(connection, prefix);
                             sql.recreateSchema(connection);
+                            if (sink != null) {
+                                progress[0] = new TransferProgress(
+                                        TableCopier.countRows(from, "", connection, prefix, Set.of()), sink);
+                            }
                             long uidRows = uids.copyInto(connection, TransferNames.actualName("auxprotect_uids", prefix));
                             if (uids.hasStaging()) {
                                 listener.table("auxprotect_uids", uidRows);
+                                listener.tableDone("auxprotect_uids", uidRows);
                             }
                             Map<String, Long> copied = TableCopier.copyAll(from, "", connection, prefix, BATCH_SIZE,
                                     listener, Set.of("auxprotect_uids"), uids.merges());
@@ -257,6 +284,9 @@ public class TransferService {
                                 all.put("auxprotect_uids", uidRows);
                             }
                             all.putAll(copied);
+                            if (progress[0] != null) {
+                                progress[0].finish();
+                            }
                             return all;
                         } finally {
                             uids.dropStaging(connection);
@@ -297,11 +327,21 @@ public class TransferService {
         return new File(plugin.getDataFolder(), "database");
     }
 
-    private TableCopier.ProgressListener listener(List<String> skipped) {
+    private TableCopier.ProgressListener listener(List<String> skipped, TransferProgress[] progress) {
         return new TableCopier.ProgressListener() {
             @Override
             public void table(String baseName, long rows) {
                 plugin.debug("Transferred " + rows + " rows of " + baseName, 4);
+                if (progress[0] != null) {
+                    progress[0].table(baseName, rows);
+                }
+            }
+
+            @Override
+            public void tableDone(String baseName, long rows) {
+                if (progress[0] != null) {
+                    progress[0].tableDone(baseName, rows);
+                }
             }
 
             @Override

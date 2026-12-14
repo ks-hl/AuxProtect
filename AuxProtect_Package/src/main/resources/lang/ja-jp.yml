@@ -35,6 +35,7 @@ command:
     transfer-done: '<file> の <action> が完了しました: 行数 <rows>、テーブル数 <tables>。'
     transfer-skipped: 'このプラットフォームに存在しないテーブルをスキップしました: <tables>'
     transfer-merged: 'MySQLが同一として扱うため、<count>件の名前を統合しました。詳細はコンソールを確認してください。'
+    transfer-progress: '<action>の進捗: <done> / <total> 行 (<percent>%)、<table> をコピー中'
     transfer-badname: '無効なファイル名です。英数字、''.''、''-''、''_'' のみ使用できます。ファイルは plugins/AuxProtect/database/ に置かれます。'
     transfer-busy: '別のインポート/エクスポートが既に実行中です。'
     transfer-notconnected: 'データベースに接続されていません。'

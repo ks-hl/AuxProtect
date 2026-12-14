@@ -34,6 +34,7 @@ command:
     transfer-done: 'Операция <action> файла <file> завершена: строк: <rows>, таблиц: <tables>.'
     transfer-skipped: 'Пропущены таблицы, которых нет на этой платформе: <tables>'
     transfer-merged: 'Объединено имён: <count>, так как MySQL считает их одинаковыми; см. консоль.'
+    transfer-progress: '<action>, прогресс: <done> / <total> строк (<percent>%), копируется <table>'
     transfer-badname: 'Неверное имя файла. Используйте только буквы, цифры, ''.'', ''-'' и ''_''; файлы хранятся в plugins/AuxProtect/database/.'
     transfer-busy: 'Другой импорт/экспорт уже выполняется.'
     transfer-notconnected: 'База данных не подключена.'

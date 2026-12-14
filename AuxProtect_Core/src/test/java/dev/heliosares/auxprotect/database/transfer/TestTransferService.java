@@ -22,6 +22,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -82,6 +83,47 @@ public class TestTransferService {
 
             assertEquals(Status.OK, service.export("out.db", true).getStatus());
             assertTrue(out.isFile());
+        }
+    }
+
+    @Test
+    public void export_withSink_reportsProgressEndingAtTheTotal() throws Exception {
+        File live = file("export-progress.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+            populate(plugin, live);
+            TransferService service = new TransferService(plugin, false);
+            List<long[]> lines = new ArrayList<>();
+
+            TransferService.TransferResult result = service.export("out.db", false,
+                    (done, total, percent, table) -> lines.add(new long[]{done, total, percent}));
+
+            assertEquals(result.getDetail(), Status.OK, result.getStatus());
+            assertTrue("one line per copied table at least", lines.size() >= result.getRows().size());
+            long[] last = lines.get(lines.size() - 1);
+            assertEquals(last[1], last[0]);
+            assertEquals(100, last[2]);
+            assertEquals(result.getTotalRows(), last[1]);
+        }
+    }
+
+    @Test
+    public void import_withSink_reportsProgressEndingAtTheTotal() throws Exception {
+        File live = file("import-progress.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+            populate(plugin, live);
+            TransferService service = new TransferService(plugin, false);
+            assertEquals(Status.OK, service.export("out.db", false).getStatus());
+            List<long[]> lines = new ArrayList<>();
+
+            TransferService.TransferResult result = service.importFile("out.db", true,
+                    (done, total, percent, table) -> lines.add(new long[]{done, total, percent}));
+
+            assertEquals(result.getDetail(), Status.OK, result.getStatus());
+            assertFalse(lines.isEmpty());
+            long[] last = lines.get(lines.size() - 1);
+            assertEquals(last[1], last[0]);
+            assertEquals(100, last[2]);
+            assertTrue("merges can only lower the written count", last[1] >= result.getTotalRows());
         }
     }
 

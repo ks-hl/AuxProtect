@@ -30,6 +30,7 @@ command:
     transfer-done: '已完成对 <file> 的 <action>：共 <tables> 个表，<rows> 行。'
     transfer-skipped: '已跳过当前平台上不存在的表：<tables>'
     transfer-merged: '由于 MySQL 将它们视为相同，已合并 <count> 个名称；详见控制台。'
+    transfer-progress: '<action>进度：<done> / <total> 行 (<percent>%)，正在复制 <table>'
     transfer-badname: '无效的文件名。只能使用字母、数字以及 ''.''、''-'' 和 ''_''；文件位于 plugins/AuxProtect/database/ 目录中。'
     transfer-busy: '已有另一个导入/导出任务正在运行。'
     transfer-notconnected: '数据库未连接。'

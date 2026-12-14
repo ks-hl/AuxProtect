@@ -8,6 +8,7 @@ import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.database.MigrationManager;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.transfer.TransferCommandParser;
+import dev.heliosares.auxprotect.database.transfer.TransferProgress;
 import dev.heliosares.auxprotect.database.transfer.TransferService;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
@@ -24,6 +25,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -231,9 +233,13 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                     TransferService.TransferResult result;
                     try {
                         TransferService service = new TransferService(plugin, true);
+                        TransferProgress.Sink sink = (done, total, percent, table) -> sender.sendLang(
+                                Language.L.COMMAND__AP__TRANSFER_PROGRESS, importing ? "Import" : "Export",
+                                String.format(Locale.ROOT, "%,d", done), String.format(Locale.ROOT, "%,d", total),
+                                percent, table);
                         result = importing
-                                ? service.importFile(parsed.file(), parsed.confirm())
-                                : service.export(parsed.file(), parsed.confirm());
+                                ? service.importFile(parsed.file(), parsed.confirm(), sink)
+                                : service.export(parsed.file(), parsed.confirm(), sink);
                     } catch (Throwable e) {
                         plugin.print(e);
                         sender.sendLang(Language.L.COMMAND__AP__TRANSFER_FAILED,
