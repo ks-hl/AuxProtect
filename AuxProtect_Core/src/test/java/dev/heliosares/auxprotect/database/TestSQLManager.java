@@ -86,6 +86,16 @@ public class TestSQLManager {
     }
 
     @Test
+    public void serverVersion_sqlite_isAThreePointVersion() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "server-version.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            String version = plugin.getSqlManager().getServerVersion();
+            assertNotNull("version must be read", version);
+            assertTrue("version was " + version, version.matches("^3\\.\\d+.*"));
+        }
+    }
+
+    @Test
     public void backup_rowWrittenJustBefore_isInTheBackupFileWithoutACheckpoint() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "backup-source.db");
         try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
@@ -99,9 +109,42 @@ public class TestSQLManager {
             String path = sql.execute((ConnectionFunction<String>) c -> sql.backup(c), 3000L);
             assertNotNull("a successful backup returns its path", path);
             assertTrue(new File(path).isFile());
+            assertTrue(new File(path).getName(), new File(path).getName().matches("^backup-v22-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}(-\\d+)?\\.db$"));
             try (Connection c = TestMigration.openConnection(new File(path))) {
                 assertEquals("the row must be in the backup", 1,
                         TestMigration.count(c, "SELECT COUNT(*) FROM " + lasts + " WHERE name = 31 AND value = 424242"));
+            }
+        }
+    }
+
+    @Test
+    public void backup_twiceBackToBack_makesTwoDifferentFiles() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "backup-twice.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            SQLManager sql = plugin.getSqlManager();
+            String first = sql.execute((ConnectionFunction<String>) c -> sql.backup(c), 3000L);
+            String second = sql.execute((ConnectionFunction<String>) c -> sql.backup(c), 3000L);
+            assertNotNull(first);
+            assertNotNull(second);
+            assertTrue(!first.equals(second));
+            assertTrue(new File(first).isFile());
+            assertTrue(new File(second).isFile());
+        }
+    }
+
+    @Test
+    public void measureLatency_sqlite_returnsTenSamples() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "latency.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            long[] samples = plugin.getSqlManager().measureLatency(10, 3000);
+            assertEquals(10, samples.length);
+            for (long sample : samples) {
+                assertTrue(sample >= 0);
+            }
+            String report = java.nio.file.Files.readString(new File(
+                    dev.heliosares.auxprotect.core.commands.DumpCommand.dump(plugin, false, false, false, false)).toPath());
+            for (String line : report.split("\n")) {
+                assertFalse(line, line.startsWith("Latency:"));
             }
         }
     }

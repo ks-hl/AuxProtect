@@ -70,6 +70,17 @@ public class APConfig {
     private String tablePrefix;
     @Getter
     private long autoPurgePeriodicity;
+    /**
+     * The parsed AutoPurge.default retention in milliseconds, -1 when it is off or invalid.
+     */
+    @Getter
+    private long autoPurgeDefaultInterval;
+    /**
+     * Whether AutoPurge is enabled, the default retention is off, and at least one table has its own retention.
+     * The lookups table's built-in 90d retention does not count: it applies even when the owner set no table.
+     */
+    @Getter
+    private boolean autoPurgePerTable;
     @Getter
     private boolean demoMode;
     @Getter
@@ -149,14 +160,21 @@ public class APConfig {
             config.set("Actions." + action.toString().toLowerCase() + ".Enabled", enabled);
         }
 
+        autoPurgePeriodicity = 0;
         if (config.getBoolean("AutoPurge.Enabled").orElse(false)) {
             autoPurgePeriodicity = TimeUtil.stringToMillis(text(config, "AutoPurge.periodicity").orElse(""));
         }
         long autopurgeinterval = getAutoPurgeInterval("default", -1, "default");
+        autoPurgeDefaultInterval = autopurgeinterval;
+        autoPurgePerTable = false;
         for (Table table : Table.values()) {
             if (table.exists(plugin) && table.canPurge()) {
                 long purge = getAutoPurgeInterval("Table." + table.getName(), autopurgeinterval,
                         table == Table.AUXPROTECT_LOOKUPS ? "90d" : "default");
+                if (getAutoPurgePeriodicity() > 0 && autopurgeinterval <= 0 && purge > 0
+                        && table != Table.AUXPROTECT_LOOKUPS) {
+                    autoPurgePerTable = true;
+                }
                 if (getAutoPurgePeriodicity() > 0) { // Checking here instead of at the beginning allows defaults to be set at first
                     // run
                     table.setAutoPurgeInterval(purge);

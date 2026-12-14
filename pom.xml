@@ -33,7 +33,7 @@
     <properties>
         <project.build.sourceEncoding>UTF8</project.build.sourceEncoding>
         <maven.compiler.release>17</maven.compiler.release>
-        <revision>1.4-build.10</revision>
+        <revision>2.0-build.1</revision>
     </properties>
 
     <build>

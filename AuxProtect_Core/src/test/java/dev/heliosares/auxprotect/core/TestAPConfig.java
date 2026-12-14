@@ -4,6 +4,7 @@ import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -69,6 +70,43 @@ public class TestAPConfig {
         String config = "Actions:\n  command:\n    Hide-Arguments: [foo]\n";
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
             assertEquals(java.util.List.of("foo"), plugin.getAPConfig().getHiddenCommandArguments());
+        }
+    }
+
+    @Test
+    public void autoPurge_enabledWithDefault90d() throws Exception {
+        String config = "AutoPurge:\n  Enabled: true\n  default: 90d\n  periodicity: 3d\n";
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            assertTrue(plugin.getAPConfig().getAutoPurgePeriodicity() > 0);
+            assertEquals(7_776_000_000L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
+            assertFalse(plugin.getAPConfig().isAutoPurgePerTable());
+        }
+    }
+
+    @Test
+    public void autoPurge_disabled() throws Exception {
+        String config = "AutoPurge:\n  Enabled: false\n  default: 180d\n  periodicity: 3d\n";
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            assertEquals(0L, plugin.getAPConfig().getAutoPurgePeriodicity());
+            assertEquals(15_552_000_000L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
+        }
+    }
+
+    @Test
+    public void autoPurge_defaultOffWithNoTable_isNotPerTable() throws Exception {
+        String config = "AutoPurge:\n  Enabled: true\n  default: off\n  periodicity: 3d\n";
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            assertEquals(-1L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
+            assertFalse(plugin.getAPConfig().isAutoPurgePerTable());
+        }
+    }
+
+    @Test
+    public void autoPurge_defaultOffWithOneTable_isPerTable() throws Exception {
+        String config = "AutoPurge:\n  Enabled: true\n  default: off\n  periodicity: 3d\n  Table:\n    auxprotect_main: 60d\n";
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            assertEquals(-1L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
+            assertTrue(plugin.getAPConfig().isAutoPurgePerTable());
         }
     }
 }

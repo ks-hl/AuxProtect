@@ -314,6 +314,27 @@ public class TestMigration {
     }
 
     @Test
+    public void expiredBackups_acceptsOldMillisAndNewDateForms() throws Exception {
+        File directory = MigrationFixtures.newDirectory();
+        File database = new File(directory, "database.db");
+        long day = 86_400_000L;
+        long now = 1_700_000_000_000L;
+        java.time.ZoneId utc = java.time.ZoneOffset.UTC;
+        File oldForm = touch(directory, "database.db.pre-v15-" + (now - 31 * day) + ".bak");
+        File newForm = touch(directory, "database.db.pre-v15-"
+                + dev.heliosares.auxprotect.utils.FileStamp.format(now - 31 * day, utc) + ".bak");
+        File counter = touch(directory, "database.db.pre-v15-"
+                + dev.heliosares.auxprotect.utils.FileStamp.format(now - 31 * day, utc) + "-2.bak");
+        File fresh = touch(directory, "database.db.pre-v15-"
+                + dev.heliosares.auxprotect.utils.FileStamp.format(now - day, utc) + ".bak");
+        touch(directory, "database.db.pre-v15-yesterday.bak");
+
+        assertEquals(List.of(oldForm.getName(), newForm.getName(), counter.getName()).stream().sorted().toList(),
+                names(MigrationBackups.expiredBackups(database, now, 30, utc)).stream().sorted().toList());
+        assertTrue(fresh.isFile());
+    }
+
+    @Test
     public void startupDeletesExpiredPreMigrationBackupsAndKeepsFreshOnes() throws Exception {
         File directory = MigrationFixtures.newDirectory();
         File file = new File(directory, "database.db");

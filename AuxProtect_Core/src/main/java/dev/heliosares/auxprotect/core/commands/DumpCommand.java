@@ -8,6 +8,7 @@ import dev.heliosares.auxprotect.core.Command;
 import dev.heliosares.auxprotect.core.DumpUploader;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
+import dev.heliosares.auxprotect.core.TelemetryBuckets;
 import dev.heliosares.auxprotect.database.Results;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Table;
@@ -64,71 +65,11 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         super(plugin, "dump", APPermission.ADMIN, true, "stats");
     }
 
+    /**
+     * Builds the diagnostic dump; a full dump writes Plugin, Server, Database and Tables sections, then the detail sections.
+     */
     public static String dump(IAuxProtect plugin, boolean simple, boolean chat, boolean config, boolean stats) throws Exception {
         StringBuilder trace = new StringBuilder();
-        if (!stats) {
-            trace.append("Generated: ");
-            try {
-                trace.append(LocalDateTime.now().format(TimeUtil.entryTimeFormat));
-            } catch (DateTimeException e) {
-                trace.append("[ERR:").append(e.getMessage()).append("]");
-            }
-            trace.append(" (").append(System.currentTimeMillis()).append(")\n");
-            trace.append("Connected: ");
-            try {
-                trace.append(LocalDateTime.ofInstant(Instant.ofEpochMilli(plugin.getSqlManager().getTimeConnected()), ZoneId.systemDefault()).format(TimeUtil.entryTimeFormat));
-            } catch (DateTimeException e) {
-                trace.append("[ERR:").append(e.getMessage()).append("]");
-            }
-            trace.append(" (").append(plugin.getSqlManager().getTimeConnected()).append(")\n");
-        }
-        trace.append("Plugin version: ").append(plugin.getPluginVersion()).append(plugin.isPrivate() ? " PRIVATE" : "").append("\n");
-        trace.append("Key: ");
-        if (plugin.getAPConfig().isDonor()) {
-            trace.append("donor.").append(plugin.getAPConfig().getKeyHolder());
-        } else {
-            trace.append("none");
-        }
-        trace.append("\n");
-        trace.append("Language: ").append(Language.getLocale()).append("\n");
-        trace.append("DB version: ").append(plugin.getSqlManager().getVersion()).append("\n");
-        trace.append("Original DB version: ").append(plugin.getSqlManager().getOriginalVersion()).append("\n");
-        if (!stats) {
-            trace.append("Platform: ").append(plugin.getPlatform()).append("\n");
-            trace.append("Server Version: ").append(plugin.getPlatformVersion()).append("\n");
-            trace.append("OS: ").append(System.getProperty("os.name")).append(" ")
-                    .append(System.getProperty("os.version")).append(" (")
-                    .append(System.getProperty("os.arch")).append(")\n");
-            trace.append("Java: ").append(System.getProperty("java.vendor")).append(" ")
-                    .append(System.getProperty("java.version")).append("\n");
-        }
-        trace.append("Queued: ").append(plugin.queueSize()).append("\n");
-        double[] usage = plugin.getSqlManager().getUsageTimeRatios();
-        if (usage != null) {
-            Function<Double, String> format = DumpCommand::formatPercent;
-            trace.append(String.format("Access 5s/1m/5m: %s/%s/%s", format.apply(usage[0]), format.apply(usage[1]), format.apply(usage[2])));
-        }
-        if (!stats) {
-            trace.append("Database type: ").append(plugin.getSqlManager().isMySQL() ? "mysql" : "sqlite").append("\n");
-            if (!plugin.getSqlManager().isMySQL()) {
-                boolean size = false;
-                try {
-                    File sqliteFile = plugin.getSqlManager().getSqliteFile();
-                    if (sqliteFile != null && sqliteFile.exists()) {
-                        long bytes = Files.size(sqliteFile.toPath());
-                        String formatted = bytes < 1024L * 1024L
-                                ? (bytes / 1024L) + "KB"
-                                : String.format(Locale.ROOT, "%.1fMB", bytes / 1024.0 / 1024.0);
-                        trace.append("File size: ").append(formatted).append("\n");
-                        size = true;
-                    }
-                } catch (Exception ignored) {
-                }
-                if (!size) {
-                    trace.append("*No file\n");
-                }
-            }
-        }
 
         // A lock wait is almost always global: a deadlocked writer holds the single write lock, so
         // once one table cannot get the connection the rest cannot either. Mark them busy without
@@ -178,7 +119,115 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
             }
             counts.add(arr);
         }
-        if (!simple && !stats) {
+
+        String latencyLine = null;
+        if (mysql) {
+            latencyLine = "Latency: " + (stalled ? "unavailable" : TelemetryBuckets.latencyLine(plugin.getSqlManager().measureLatency(10, 3000))) + "\n";
+        }
+        String key = plugin.getAPConfig().isDonor() ? "donor." + plugin.getAPConfig().getKeyHolder() : "none";
+        String version = plugin.getPluginVersion() + (plugin.isPrivate() ? " PRIVATE" : "");
+        String database = TelemetryBuckets.databaseServer(mysql, plugin.getSqlManager().getServerVersion()).label();
+        String accessLine = null;
+        double[] usage = plugin.getSqlManager().getUsageTimeRatios();
+        if (usage != null) {
+            Function<Double, String> format = DumpCommand::formatPercent;
+            accessLine = String.format("Access 5s/1m/5m: %s/%s/%s", format.apply(usage[0]), format.apply(usage[1]), format.apply(usage[2]));
+        }
+        StringBuilder rowCount = new StringBuilder("Row count: ").append(mysql ? "~" : "").append(rowTotal);
+        if (busyCount > 0) {
+            rowCount.append(" (").append(busyCount).append(" tables busy)");
+        }
+        if (slowCount > 0) {
+            rowCount.append(" (").append(slowCount).append(" tables slow)");
+        }
+        if (skippedCount > 0) {
+            rowCount.append(" (").append(skippedCount).append(" tables skipped)");
+        }
+        rowCount.append("\n");
+
+        if (stats) {
+            trace.append("Plugin version: ").append(version).append("\n");
+            trace.append("Key: ").append(key).append("\n");
+            trace.append("Language: ").append(Language.getLocale()).append("\n");
+            trace.append("DB version: ").append(plugin.getSqlManager().getVersion()).append("\n");
+            trace.append("Database: ").append(database).append("\n");
+            trace.append("Original DB version: ").append(plugin.getSqlManager().getOriginalVersion()).append("\n");
+            if (latencyLine != null) {
+                trace.append(latencyLine);
+            }
+            trace.append("Queued: ").append(plugin.queueSize()).append("\n");
+            if (accessLine != null) {
+                trace.append(accessLine).append("\n");
+            }
+            trace.append(rowCount);
+            return redactSecrets(trace.toString().replaceAll("[\n ]*$", ""), secretValues(plugin));
+        }
+
+        trace.append("Generated: ");
+        try {
+            trace.append(java.time.ZonedDateTime.now().format(TimeUtil.entryTimeFormat));
+        } catch (DateTimeException e) {
+            trace.append("[ERR:").append(e.getMessage()).append("]");
+        }
+        trace.append(" (").append(System.currentTimeMillis()).append(")\n");
+
+        heading(trace, "Plugin");
+        trace.append("Version: ").append(version).append("\n");
+        trace.append("Key: ").append(key).append("\n");
+        trace.append("Language: ").append(Language.getLocale()).append("\n");
+        trace.append("Connected: ");
+        try {
+            trace.append(Instant.ofEpochMilli(plugin.getSqlManager().getTimeConnected()).atZone(ZoneId.systemDefault()).format(TimeUtil.entryTimeFormat));
+        } catch (DateTimeException e) {
+            trace.append("[ERR:").append(e.getMessage()).append("]");
+        }
+        trace.append(" (").append(plugin.getSqlManager().getTimeConnected()).append(")\n");
+        trace.append("Queued: ").append(plugin.queueSize()).append("\n");
+        if (accessLine != null) {
+            trace.append(accessLine).append("\n");
+        }
+
+        heading(trace, "Server");
+        trace.append("Platform: ").append(plugin.getPlatform()).append("\n");
+        trace.append("Server version: ").append(plugin.getPlatformVersion()).append("\n");
+        trace.append("OS: ").append(System.getProperty("os.name")).append(" ")
+                .append(System.getProperty("os.version")).append(" (")
+                .append(System.getProperty("os.arch")).append(")\n");
+        trace.append("Java: ").append(System.getProperty("java.vendor")).append(" ")
+                .append(javaVersionForDump(System.getProperty("java.version"))).append("\n");
+
+        heading(trace, "Database");
+        trace.append("Database: ").append(database).append("\n");
+        if (!mysql) {
+            boolean size = false;
+            try {
+                File sqliteFile = plugin.getSqlManager().getSqliteFile();
+                if (sqliteFile != null && sqliteFile.exists()) {
+                    long bytes = Files.size(sqliteFile.toPath());
+                    String formatted = bytes < 1024L * 1024L
+                            ? (bytes / 1024L) + "KB"
+                            : String.format(Locale.ROOT, "%.1fMB", bytes / 1024.0 / 1024.0);
+                    trace.append("File size: ").append(formatted).append("\n");
+                    size = true;
+                }
+            } catch (Exception ignored) {
+            }
+            if (!size) {
+                trace.append("*No file\n");
+            }
+        }
+        trace.append("Schema version: ").append(plugin.getSqlManager().getVersion())
+                .append(" (originally ").append(plugin.getSqlManager().getOriginalVersion()).append(")\n");
+        if (latencyLine != null) {
+            trace.append(latencyLine);
+        }
+        trace.append(rowCount);
+        if (chat && simple) {
+            return redactSecrets(trace.toString().replaceAll("[\n ]*$", ""), secretValues(plugin));
+        }
+
+        if (!simple) {
+            heading(trace, "Tables");
             for (String[] arr : counts) {
                 StringBuilder pad = new StringBuilder();
                 int width = arr[0].length() + arr[1].length();
@@ -186,23 +235,8 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
                 trace.append("  ").append(arr[0]).append(pad).append(arr[1]).append("\n");
             }
         }
-        trace.append("Row count: ").append(mysql ? "~" : "").append(rowTotal);
-        if (busyCount > 0) {
-            trace.append(" (").append(busyCount).append(" tables busy)");
-        }
-        if (slowCount > 0) {
-            trace.append(" (").append(slowCount).append(" tables slow)");
-        }
-        if (skippedCount > 0) {
-            trace.append(" (").append(skippedCount).append(" tables skipped)");
-        }
-        trace.append("\n");
-        if ((chat && simple) || stats) {
-            return redactSecrets(trace.toString().replaceAll("[\n ]*$", ""), secretValues(plugin));
-        }
 
         boolean[] stalledRef = {stalled};
-        trace.append("\n");
         if (mysql) {
             appendMysqlTableSizes(trace, plugin, stalledRef);
         }
@@ -211,34 +245,48 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         appendQueues(trace, plugin);
         appendPlugins(trace, plugin);
 
-        trace.append("\n");
-
         if (config) {
+            heading(trace, "config.yml");
             try {
-                trace.append("config.yml:");
-                trace.append(dumpContents(plugin));
+                String contents = dumpContents(plugin);
+                trace.append(contents.startsWith("\n") ? contents.substring(1) : contents);
             } catch (Exception e) {
                 trace.append("Error reading config.yml\n");
             }
         }
 
-        trace.append("\n");
-
-        trace.append("Error Log:\n").append(tailStackLog(plugin.getStackLog())).append("\n\n");
+        heading(trace, "Error log");
+        trace.append(tailStackLog(plugin.getStackLog())).append("\n");
 
         if (!simple) {
-            trace.append("Thread Trace:\n");
+            heading(trace, "Threads");
             trace.append(StackUtil.dumpThreadStack(l -> l.contains("auxprotect")));
-            trace.append("\n\n");
+            trace.append("\n");
         }
 
         File dumpdir = new File(plugin.getDataFolder(), "dump");
         if (!dumpdir.isDirectory() && !dumpdir.mkdirs()) {
             throw new IOException("Could not create dump directory " + dumpdir.getAbsolutePath());
         }
-        File dump = new File(dumpdir, "dump-" + System.currentTimeMillis() + ".txt");
+        File dump = dev.heliosares.auxprotect.utils.FileStamp.unique(dumpdir, "dump-",
+                dev.heliosares.auxprotect.utils.FileStamp.format(System.currentTimeMillis(), ZoneId.systemDefault()), ".txt");
         Files.writeString(dump.toPath(), redactSecrets(trace.toString(), secretValues(plugin)), StandardCharsets.UTF_8);
         return dump.getAbsolutePath();
+    }
+
+    private static void heading(StringBuilder trace, String name) {
+        trace.append("\n== ").append(name).append(" ==\n");
+    }
+
+    /**
+     * Rewrites a four-part Java version so the upload service does not mask it as an IP address.
+     */
+    static String javaVersionForDump(String version) {
+        if (version == null) {
+            return "unknown";
+        }
+        java.util.regex.Matcher m = Pattern.compile("^(\\d+\\.\\d+\\.\\d+)\\.(\\d+)(.*)$").matcher(version);
+        return m.matches() ? m.group(1) + " patch " + m.group(2) + m.group(3) : version;
     }
 
     private static boolean isTimeout(SQLException e) {
@@ -254,7 +302,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void appendSchemaHistory(StringBuilder trace, IAuxProtect plugin, boolean[] stalled) {
-        trace.append("Schema history:\n");
+        heading(trace, "Schema history");
         if (stalled[0]) {
             trace.append("  ").append(BUSY).append("\n");
             return;
@@ -290,7 +338,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void appendIndexes(StringBuilder trace, IAuxProtect plugin, boolean[] stalled) {
-        trace.append("Indexes:\n");
+        heading(trace, "Indexes");
         for (Table table : Table.values()) {
             if (!table.hasAPEntries() || !table.exists(plugin)) {
                 continue;
@@ -341,7 +389,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void appendMysqlTableSizes(StringBuilder trace, IAuxProtect plugin, boolean[] stalled) {
-        trace.append("Table sizes:\n");
+        heading(trace, "Table sizes");
         if (stalled[0]) {
             trace.append("  ").append(BUSY).append("\n");
             return;
@@ -388,7 +436,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void appendQueues(StringBuilder trace, IAuxProtect plugin) {
-        trace.append("Queues:\n");
+        heading(trace, "Queues");
         for (Table table : Table.values()) {
             int size = table.getQueueSize();
             if (size > 0) {
@@ -399,7 +447,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static void appendPlugins(StringBuilder trace, IAuxProtect plugin) {
-        trace.append("Plugins:\n");
+        heading(trace, "Plugins");
         List<String> plugins = new ArrayList<>(plugin.getPluginList());
         Collections.sort(plugins);
         for (String line : plugins) {
@@ -541,7 +589,11 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
                 build.append(dumpContents(plugin, parent + "." + key, depth + 2));
             }
         } else {
-            build.append(plugin.getAPConfig().getConfig().get(parent)).append("\n");
+            Object value = plugin.getAPConfig().getConfig().get(parent);
+            if (value instanceof java.util.Optional<?> optional) {
+                value = optional.orElse(null);
+            }
+            build.append(value == null ? "" : String.valueOf(value)).append("\n");
         }
         return build.toString();
     }

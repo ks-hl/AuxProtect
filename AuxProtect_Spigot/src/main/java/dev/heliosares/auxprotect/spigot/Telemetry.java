@@ -1,9 +1,12 @@
 package dev.heliosares.auxprotect.spigot;
 
 import dev.heliosares.auxprotect.core.IAuxProtect;
+import dev.heliosares.auxprotect.core.Language;
+import dev.heliosares.auxprotect.core.TelemetryBuckets;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.spigot.Metrics;
 
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -13,7 +16,7 @@ public class Telemetry {
     public static void init(AuxProtectSpigot plugin, int pluginId) {
         Metrics metrics = new Metrics(plugin, pluginId);
 
-        metrics.addCustomChart(new Metrics.SingleLineChart("entries", () -> plugin.getSqlManager().getCount()));
+        metrics.addCustomChart(new Metrics.SingleLineChart("entries", () -> (int) Math.min(Integer.MAX_VALUE, plugin.getSqlManager().getCount())));
 
         metrics.addCustomChart(new Metrics.SimplePie("private", () -> {
             if (plugin.isPrivate()) {
@@ -32,6 +35,21 @@ public class Telemetry {
         metrics.addCustomChart(new Metrics.SimplePie("db-original-version", () -> plugin.getSqlManager().getOriginalVersion() + ""));
 
         metrics.addCustomChart(new Metrics.SimplePie("updatechecker", () -> plugin.getAPConfig().shouldCheckForUpdates() ? "Enabled" : "Disabled"));
+
+        metrics.addCustomChart(new Metrics.SimplePie("row-count", () -> TelemetryBuckets.rows(plugin.getSqlManager().getCount(), plugin.getAPConfig().isSkipRowCount())));
+
+        metrics.addCustomChart(new Metrics.DrilldownPie("database-server", () -> {
+            TelemetryBuckets.DatabaseServer s = TelemetryBuckets.databaseServer(plugin.getSqlManager().isMySQL(), plugin.getSqlManager().getServerVersion());
+            return Map.of(s.type(), Map.of(s.version(), 1));
+        }));
+
+        metrics.addCustomChart(new Metrics.SimplePie("indexing", () -> plugin.getAPConfig().isIndexing() ? "Enabled" : "Disabled"));
+
+        metrics.addCustomChart(new Metrics.SimplePie("autopurge-retention", () -> TelemetryBuckets.autoPurge(plugin.getAPConfig().getAutoPurgePeriodicity() > 0, plugin.getAPConfig().getAutoPurgeDefaultInterval(), plugin.getAPConfig().isAutoPurgePerTable())));
+
+        metrics.addCustomChart(new Metrics.SimplePie("language", () -> TelemetryBuckets.language(Language.getLocale())));
+
+        metrics.addCustomChart(new Metrics.SimplePie("mysql-latency", () -> plugin.getSqlManager().isMySQL() ? TelemetryBuckets.latency(plugin.getSqlManager().measureLatency(10, 3000)) : null));
 
         for (Entry<String, Boolean> entry : hooks.entrySet()) {
             metrics.addCustomChart(new Metrics.SimplePie("hook-" + entry.getKey(), () -> entry.getValue() ? "Enabled" : "Disabled"));

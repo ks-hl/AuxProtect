@@ -41,10 +41,12 @@ final class MigrationBackups {
             return;
         }
         File file = sql.getSqliteFile();
-        // The online backup API overwrites an existing destination, so the epoch has to be fine
-        // enough that two attempts in the same second get different names; otherwise the second
-        // start would silently replace the first backup.
-        File backup = new File(file.getAbsolutePath() + ".pre-v" + storedVersion + "-" + System.currentTimeMillis() + ".bak");
+        // The online backup API overwrites an existing destination, so the counter that unique()
+        // adds when a name exists is what keeps a second attempt in the same second from
+        // replacing the first backup.
+        File backup = dev.heliosares.auxprotect.utils.FileStamp.unique(file.getAbsoluteFile().getParentFile(),
+                file.getName() + ".pre-v" + storedVersion + "-",
+                dev.heliosares.auxprotect.utils.FileStamp.format(System.currentTimeMillis(), java.time.ZoneId.systemDefault()), ".bak");
         try {
             writeBackup(connection, backup);
         } catch (SQLException e) {
@@ -86,6 +88,10 @@ final class MigrationBackups {
      * keeps everything; files that are not this database's own backups are never selected.
      */
     static List<File> expiredBackups(File databaseFile, long now, int retentionDays) {
+        return expiredBackups(databaseFile, now, retentionDays, java.time.ZoneId.systemDefault());
+    }
+
+    static List<File> expiredBackups(File databaseFile, long now, int retentionDays, java.time.ZoneId zone) {
         List<File> expired = new ArrayList<>();
         if (retentionDays <= 0) return expired;
         File directory = databaseFile.getAbsoluteFile().getParentFile();
@@ -94,7 +100,7 @@ final class MigrationBackups {
         long cutoff = now - retentionDays * 86_400_000L;
         String prefix = databaseFile.getName() + ".pre-v";
         for (File file : files) {
-            Long written = backupTimestamp(file.getName(), prefix);
+            Long written = backupTimestamp(file.getName(), prefix, zone);
             if (written == null || !file.isFile()) continue;
             if (written < cutoff) expired.add(file);
         }
@@ -102,11 +108,11 @@ final class MigrationBackups {
     }
 
     /**
-     * The epoch millis in a name of the form {@code <database file name>.pre-v<digits>-<millis>.bak},
-     * or null when the name is anything else.
+     * The time in a name of the form {@code <database file name>.pre-v<digits>-<millis>.bak} (earlier
+     * builds) or {@code ...-<yyyy-MM-dd_HH-mm-ss>[-N].bak}, as epoch millis, or null for anything else.
      */
     @Nullable
-    private static Long backupTimestamp(String name, String prefix) {
+    private static Long backupTimestamp(String name, String prefix, java.time.ZoneId zone) {
         String suffix = ".bak";
         if (!name.startsWith(prefix) || !name.endsWith(suffix) || name.length() <= prefix.length() + suffix.length()) {
             return null;
@@ -114,9 +120,11 @@ final class MigrationBackups {
         String middle = name.substring(prefix.length(), name.length() - suffix.length());
         int dash = middle.indexOf('-');
         if (dash <= 0) return null;
-        if (!allDigits(middle.substring(0, dash)) || !allDigits(middle.substring(dash + 1))) return null;
+        String rest = middle.substring(dash + 1);
+        if (!allDigits(middle.substring(0, dash))) return null;
+        if (!allDigits(rest)) return dev.heliosares.auxprotect.utils.FileStamp.parse(rest, zone);
         try {
-            return Long.parseLong(middle.substring(dash + 1));
+            return Long.parseLong(rest);
         } catch (NumberFormatException e) {
             return null;
         }

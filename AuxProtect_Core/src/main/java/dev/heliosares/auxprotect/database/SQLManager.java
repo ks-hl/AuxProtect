@@ -70,7 +70,8 @@ public class SQLManager extends ConnectionManager {
     private final SQLUserManager usermanager;
     @Getter
     private final String tablePrefix;
-    int rowcount;
+    long rowcount;
+    private volatile String serverVersion;
     private MigrationManager migrationmanager;
     private boolean isConnected;
     private boolean isConnectedAndInitDone;
@@ -146,7 +147,14 @@ public class SQLManager extends ConnectionManager {
         return usermanager;
     }
 
-    public int getCount() {
+    /**
+     * Returns the database server's version string as the JDBC driver reports it, or null if unreadable.
+     */
+    public String getServerVersion() {
+        return serverVersion;
+    }
+
+    public long getCount() {
         return rowcount;
     }
 
@@ -203,6 +211,12 @@ public class SQLManager extends ConnectionManager {
     @Override
     public void init(Connection connection) throws SQLException {
         timeConnected = System.currentTimeMillis();
+        try {
+            serverVersion = connection.getMetaData().getDatabaseProductVersion();
+        } catch (SQLException | RuntimeException e) {
+            serverVersion = null;
+            plugin.debug("Unable to read the database server version: " + e.getMessage());
+        }
         plugin.info("Connecting to database...");
 
         if (!isMySQL()) {
@@ -405,11 +419,12 @@ public class SQLManager extends ConnectionManager {
     public String backup(Connection connection) {
         if (isMySQL()) return null;
 
-        File backup = new File(sqliteFile.getParentFile(), "backups/backup-v" + migrationmanager.getVersion() + "-" + System.currentTimeMillis() + ".db");
-
-        if (!backup.getParentFile().exists()) {
-            boolean ignored = backup.getParentFile().mkdirs();
+        File backupsDir = new File(sqliteFile.getParentFile(), "backups");
+        if (!backupsDir.exists()) {
+            boolean ignored = backupsDir.mkdirs();
         }
+        File backup = dev.heliosares.auxprotect.utils.FileStamp.unique(backupsDir, "backup-v" + migrationmanager.getVersion() + "-",
+                dev.heliosares.auxprotect.utils.FileStamp.format(System.currentTimeMillis(), java.time.ZoneId.systemDefault()), ".db");
 
         try {
             MigrationBackups.writeBackup(connection, backup);
@@ -870,7 +885,7 @@ public class SQLManager extends ConnectionManager {
     }
 
     public void count() {
-        int total = 0;
+        long total = 0;
         plugin.info("Counting rows..");
         for (Table table : Table.values()) {
             if (!table.exists(plugin) || !table.hasAPEntries()) {
@@ -891,6 +906,39 @@ public class SQLManager extends ConnectionManager {
 
     public int count(Table table) throws SQLException, BusyException {
         return execute((ConnectionFunction<Integer>) connection -> count(connection, table.toString()), 5000L);
+    }
+
+    /**
+     * Times {@code SELECT 1} round trips, one after another on one connection; never throws.
+     * Returns the samples in nanoseconds taken before {@code limitMillis} ran out, or an empty array when no connection was obtained.
+     */
+    public long[] measureLatency(int samples, long limitMillis) {
+        try {
+            return execute((ConnectionFunction<long[]>) connection -> {
+                long[] taken = new long[Math.max(0, samples)];
+                int n = 0;
+                long first = 0;
+                try (Statement statement = connection.createStatement()) {
+                    statement.setQueryTimeout(3);
+                    for (; n < taken.length; n++) {
+                        long start = System.nanoTime();
+                        if (n == 0) {
+                            first = start;
+                        } else if (start - first >= limitMillis * 1_000_000L) {
+                            break;
+                        }
+                        try (ResultSet rs = statement.executeQuery("SELECT 1")) {
+                            rs.next();
+                        }
+                        taken[n] = System.nanoTime() - start;
+                    }
+                } catch (SQLException ignored) {
+                }
+                return java.util.Arrays.copyOf(taken, n);
+            }, 3000L);
+        } catch (Exception e) {
+            return new long[0];
+        }
     }
 
     /** A dump row count; {@code estimated} marks MySQL's information_schema estimate. */

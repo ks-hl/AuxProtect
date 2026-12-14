@@ -88,6 +88,30 @@ public class TestStep22MariaDb {
     }
 
     @Test
+    public void serverVersion_mariaDb_namesMariaDb() throws Exception {
+        try (TestPlugin plugin = open()) {
+            String version = plugin.getSqlManager().getServerVersion();
+            org.junit.Assert.assertNotNull("version must be read", version);
+            assertTrue("version was " + version, version.toLowerCase(java.util.Locale.ROOT).contains("mariadb"));
+        }
+    }
+
+    @Test
+    public void measureLatency_mariaDb_andDumpLine() throws Exception {
+        try (TestPlugin plugin = open()) {
+            long[] samples = plugin.getSqlManager().measureLatency(10, 3000);
+            assertEquals(10, samples.length);
+            for (long sample : samples) {
+                assertTrue(sample > 0);
+            }
+            String report = dev.heliosares.auxprotect.core.commands.DumpCommand.dump(plugin, false, false, false, true);
+            java.util.List<String> lines = java.util.List.of(report.split("\n"));
+            assertTrue(lines.stream().anyMatch(l -> l.matches("^Latency: median \\d+\\.\\d ms, max \\d+\\.\\d ms \\(10 round trips\\)$")));
+            assertTrue(lines.stream().anyMatch(l -> l.startsWith("Database: MariaDB ")));
+        }
+    }
+
+    @Test
     public void v21WithoutDuplicates_keysTheTableAndKeepsTheRows() throws Exception {
         long time = System.currentTimeMillis() - 1000;
         try (Connection connection = openSchemaConnection()) {

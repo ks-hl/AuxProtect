@@ -215,8 +215,8 @@ public class TestDumpCommand {
             assertTrue("dump took " + elapsedMs + " ms", elapsedMs < 10_000);
             String report = contentsOf(path);
             assertTrue(report.contains("busy (no answer within 3 s)"));
-            assertTrue(report.contains("Plugins:"));
-            assertTrue(report.contains("Thread Trace:"));
+            assertTrue(report.contains("== Plugins =="));
+            assertTrue(report.contains("== Threads =="));
         }
     }
 
@@ -283,28 +283,107 @@ public class TestDumpCommand {
     }
 
     @Test
+    public void dump_times_areFormattedWithoutErrors() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertFalse(report.contains("[ERR:"));
+            String pattern = " \\d{2}-\\S+-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\S+ \\(\\d+\\)$";
+            for (String label : List.of("Generated:", "Connected:")) {
+                assertTrue(label + " line", java.util.regex.Pattern.compile("^" + label + pattern, java.util.regex.Pattern.MULTILINE).matcher(report).find());
+            }
+        }
+    }
+
+    @Test
+    public void dump_accessLine_isOnItsOwnLine() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            for (String report : List.of(contentsOf(DumpCommand.dump(plugin, false, false, false, false)),
+                    DumpCommand.dump(plugin, false, false, false, true))) {
+                for (String line : report.split("\n")) {
+                    if (line.startsWith("Access 5s/1m/5m: ")) {
+                        assertTrue(line, line.matches("^Access 5s/1m/5m: [0-9.%/]+$"));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void dump_configValues_arePrintedWithoutOptional() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "checkforupdates: false\n")) {
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, true, false));
+            assertFalse(report.contains("Optional["));
+            assertTrue(List.of(report.split("\n")).contains("  checkforupdates: false"));
+        }
+    }
+
+    @Test
     public void dump_contents_hasPlatformFilesAndSectionsInOrder() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
 
             assertTrue(report.contains("OS: "));
             assertTrue(report.contains("Java: "));
-            assertTrue(report.contains("Plugins:\n  AuxProtect 1.4-pre1 (enabled)\n  Vault 1.7.3 (enabled)\n"));
-            assertTrue(report.contains("Schema history:"));
+            assertTrue(report.contains("== Plugins ==\n  AuxProtect 1.4-pre1 (enabled)\n  Vault 1.7.3 (enabled)\n"));
             assertTrue(report.contains(" v22"));
-            assertTrue(report.contains("Indexes:"));
-            assertTrue(report.contains("Queues:"));
 
-            String[] sections = {"Platform:", "Database type:", "Row count:", "Schema history:",
-                    "Indexes:", "Queues:", "Plugins:", "Error Log:", "Thread Trace:"};
+            List<String> lines = List.of(report.split("\n"));
+            String[] sections = {"== Plugin ==", "== Server ==", "== Database ==", "== Tables ==", "== Schema history ==",
+                    "== Indexes ==", "== Queues ==", "== Plugins ==", "== Error log ==", "== Threads =="};
             int previous = -1;
             for (String section : sections) {
-                int index = report.indexOf(section);
+                int index = lines.indexOf(section);
                 assertTrue("missing section " + section, index >= 0);
                 assertTrue(section + " is out of order", index > previous);
+                assertEquals(section + " needs an empty line before it", "", lines.get(index - 1));
                 previous = index;
             }
+            assertTrue(report.contains("\nRow count: "));
         }
+    }
+
+    @Test
+    public void dump_full_hasDatabaseAndSchemaLinesAndNoOldLabels() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            List<String> lines = List.of(report.split("\n"));
+            assertTrue(lines.stream().anyMatch(l -> l.startsWith("Database: SQLite 3.")));
+            assertTrue(lines.stream().anyMatch(l -> l.matches("^Schema version: 22 \\(originally \\d+\\)$")));
+            assertTrue(lines.stream().noneMatch(l -> l.startsWith("Database type")));
+            assertTrue(lines.stream().noneMatch(l -> l.startsWith("DB version") || l.startsWith("Plugin version") || l.startsWith("Server Version")));
+        }
+    }
+
+    @Test
+    public void dump_fullDump_fileNameIsDated() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String name = new File(DumpCommand.dump(plugin, false, false, false, false)).getName();
+            assertTrue(name, name.matches("^dump-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}(-\\d+)?\\.txt$"));
+        }
+    }
+
+    @Test
+    public void dump_stats_hasNoHeadingOrEmptyLines() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            String report = DumpCommand.dump(plugin, false, false, false, true);
+            for (String line : report.split("\n", -1)) {
+                assertFalse(line, line.startsWith("=="));
+                assertFalse("empty line in stats dump", line.isEmpty());
+            }
+            assertTrue(List.of(report.split("\n")).stream().anyMatch(l -> l.startsWith("Database: SQLite 3.")));
+            assertTrue(report.contains("Plugin version: "));
+            assertTrue(report.contains("Original DB version: "));
+        }
+    }
+
+    @Test
+    public void javaVersionForDump_vectors() {
+        assertEquals("25.0.5 patch 1", DumpCommand.javaVersionForDump("25.0.5.1"));
+        assertEquals("21.0.8", DumpCommand.javaVersionForDump("21.0.8"));
+        assertEquals("17.0.8 patch 1-ea", DumpCommand.javaVersionForDump("17.0.8.1-ea"));
+        assertEquals("17.0.8 patch 1.2", DumpCommand.javaVersionForDump("17.0.8.1.2"));
+        assertEquals("1.8.0_392", DumpCommand.javaVersionForDump("1.8.0_392"));
+        assertEquals("unknown", DumpCommand.javaVersionForDump(null));
     }
 
     @Test
@@ -371,7 +450,7 @@ public class TestDumpCommand {
 
             String messages = String.join("\n", sender.getMessages());
             assertEquals(1, fake.calls);
-            assertTrue(fake.content.contains("Plugins:"));
+            assertTrue(fake.content.contains("== Plugins =="));
             assertTrue(messages.contains("Uploaded: https://example.invalid/fake-report"));
             assertTrue(messages.contains("dump-"));
         }
