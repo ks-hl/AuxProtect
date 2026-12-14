@@ -13,7 +13,20 @@ public final class TelemetryBuckets {
     private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+)\\.(\\d+)");
     private static final Set<String> LANGUAGES = Set.of("en-us", "de-de", "es-es", "fr-fr", "ja-jp", "pt-br", "pt-pt", "ru-ru", "zh-cn");
 
+    private static final Set<String> LEGACY_HOOKS = Set.of("auctionhouse", "chestshop", "dynamicshop", "economyshopgui", "essentials", "jobs", "playerauctions", "shopguiplus", "towny", "vault");
+
     private TelemetryBuckets() {
+    }
+
+    /**
+     * Returns the bStats chart ID for a hook plugin name as passed to Telemetry.reportHook.
+     * The legacy IDs exist on bstats.org and cannot be renamed without losing data from old servers;
+     * new hooks must get IDs of letters, digits and underscores only.
+     */
+    public static String hookChartId(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (LEGACY_HOOKS.contains(lower)) return "hook-" + lower;
+        return "hook" + name.replaceAll("[^A-Za-z0-9_]", "");
     }
 
     /**

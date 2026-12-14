@@ -472,6 +472,60 @@ public class TestDumpCommand {
         }
     }
 
+    private static long countContaining(java.util.List<String> messages, String needle) {
+        return messages.stream().filter(m -> m.contains(needle)).count();
+    }
+
+    @Test
+    public void dumpUpload_console_success_showsPathOnce() throws Exception {
+        FakeUploader fake = new FakeUploader();
+        DumpCommand.uploader = fake;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            TestPlugin.TestSender sender = consoleSender();
+            command(plugin).onCommand(sender, "dump", new String[]{"dump", "upload"});
+            assertEquals(1, countContaining(sender.getMessages(), "dump-"));
+            assertEquals(1, countContaining(sender.getMessages(), "Uploaded: "));
+        }
+    }
+
+    @Test
+    public void dumpUpload_player_success_sendsOneCopyAndOneOpenUrl() throws Exception {
+        FakeUploader fake = new FakeUploader();
+        fake.url = "https://mclo.gs/abc";
+        DumpCommand.uploader = fake;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            TestPlugin.TestSender sender = new TestPlugin.TestSender(false, UUID.randomUUID(), Set.of());
+            command(plugin).onCommand(sender, "dump", new String[]{"dump", "upload"});
+            assertEquals(1, plugin.getSentMessages().stream()
+                    .filter(m -> m.clickAction() == ClickEvent.Action.COPY_TO_CLIPBOARD).count());
+            assertEquals(1, plugin.getSentMessages().stream()
+                    .filter(m -> m.clickAction() == ClickEvent.Action.OPEN_URL).count());
+        }
+    }
+
+    @Test
+    public void dumpUpload_console_failure_showsPathOnceInFailureMessage() throws Exception {
+        FakeUploader fake = new FakeUploader();
+        fake.failure = new IOException("network down");
+        DumpCommand.uploader = fake;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            TestPlugin.TestSender sender = consoleSender();
+            command(plugin).onCommand(sender, "dump", new String[]{"dump", "upload"});
+            assertEquals(1, countContaining(sender.getMessages(), "dump-"));
+            assertEquals(1, countContaining(sender.getMessages(),
+                    "Upload failed (network down); the dump is saved at "));
+        }
+    }
+
+    @Test
+    public void dump_console_noUpload_showsPathOnce() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            TestPlugin.TestSender sender = consoleSender();
+            command(plugin).onCommand(sender, "dump", new String[]{"dump"});
+            assertEquals(1, countContaining(sender.getMessages(), "dump-"));
+        }
+    }
+
     @Test
     public void upload_withoutArgument_isNeverCalled() throws Exception {
         FakeUploader fake = new FakeUploader();

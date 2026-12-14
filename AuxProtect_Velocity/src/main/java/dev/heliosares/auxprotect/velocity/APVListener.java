@@ -59,11 +59,13 @@ public class APVListener {
 
         final String ip = ip_;
 
-        plugin.runAsync(() -> {
+        final java.util.UUID loginUuid = e.getPlayer().getUniqueId();
+        final String loginName = e.getPlayer().getUsername();
+        plugin.getSqlManager().runWhenReady(() -> {
             try {
-                plugin.getSqlManager().getUserManager().updateUsernameAndIP(e.getPlayer().getUniqueId(), e.getPlayer().getUsername(), ip);
+                plugin.getSqlManager().getUserManager().updateUsernameAndIP(loginUuid, loginName, ip);
             } catch (BusyException ex) {
-                plugin.warning("Database Busy: Unable to update username/ip for " + e.getPlayer().getUsername() + ", this may cause issues with lookups but will resolve when they relog and the database is not busy.");
+                plugin.warning("Database Busy: Unable to update username/ip for " + loginName + ", this may cause issues with lookups but will resolve when they relog and the database is not busy.");
             } catch (SQLException ex) {
                 plugin.print(ex);
             }

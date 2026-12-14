@@ -305,4 +305,30 @@ public class TestTelemetryBuckets {
     public void medianMillis_empty_isMinusOne() {
         assertEquals(-1, TelemetryBuckets.medianMillis(new long[]{}), 0);
     }
+
+    @Test
+    public void hookChartId_legacyHooks_keepHyphenatedLowercaseIds() {
+        String[] names = {"Towny", "ShopGuiPlus", "EconomyShopGUI", "AuctionHouse", "ChestShop", "Essentials", "Jobs", "PlayerAuctions", "DynamicShop"};
+        for (String n : names) {
+            assertEquals(n, "hook-" + n.toLowerCase(java.util.Locale.ROOT), TelemetryBuckets.hookChartId(n));
+        }
+    }
+
+    @Test
+    public void hookChartId_vault_keepsItsLegacyId() {
+        assertEquals("hook-vault", TelemetryBuckets.hookChartId("Vault"));
+    }
+
+    @Test
+    public void hookChartId_newHooks_useCamelCaseIds() {
+        assertEquals("hookCoreProtect", TelemetryBuckets.hookChartId("CoreProtect"));
+        assertEquals("hookExcellentCrates", TelemetryBuckets.hookChartId("ExcellentCrates"));
+    }
+
+    @Test
+    public void hookChartId_unsafeCharacters_areRemoved() {
+        String id = TelemetryBuckets.hookChartId("Some-New.Plugin");
+        assertEquals("hookSomeNewPlugin", id);
+        assertEquals(true, id.matches("^[A-Za-z0-9_]+$"));
+    }
 }

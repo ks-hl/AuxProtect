@@ -127,7 +127,7 @@ public class TownyManager implements Runnable {
             names.put(uid, name);
         };
         if (async) {
-            plugin.getTaskScheduler().runAsync(run);
+            sql.runWhenReady(run);
         } else {
             run.run();
         }

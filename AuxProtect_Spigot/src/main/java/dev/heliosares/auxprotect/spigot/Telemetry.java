@@ -36,23 +36,23 @@ public class Telemetry {
 
         metrics.addCustomChart(new Metrics.SimplePie("updatechecker", () -> plugin.getAPConfig().shouldCheckForUpdates() ? "Enabled" : "Disabled"));
 
-        metrics.addCustomChart(new Metrics.SimplePie("row-count", () -> TelemetryBuckets.rows(plugin.getSqlManager().getCount(), plugin.getAPConfig().isSkipRowCount())));
+        metrics.addCustomChart(new Metrics.SimplePie("rowCount", () -> TelemetryBuckets.rows(plugin.getSqlManager().getCount(), plugin.getAPConfig().isSkipRowCount())));
 
-        metrics.addCustomChart(new Metrics.DrilldownPie("database-server", () -> {
+        metrics.addCustomChart(new Metrics.DrilldownPie("databaseServer", () -> {
             TelemetryBuckets.DatabaseServer s = TelemetryBuckets.databaseServer(plugin.getSqlManager().isMySQL(), plugin.getSqlManager().getServerVersion());
             return Map.of(s.type(), Map.of(s.version(), 1));
         }));
 
         metrics.addCustomChart(new Metrics.SimplePie("indexing", () -> plugin.getAPConfig().isIndexing() ? "Enabled" : "Disabled"));
 
-        metrics.addCustomChart(new Metrics.SimplePie("autopurge-retention", () -> TelemetryBuckets.autoPurge(plugin.getAPConfig().getAutoPurgePeriodicity() > 0, plugin.getAPConfig().getAutoPurgeDefaultInterval(), plugin.getAPConfig().isAutoPurgePerTable())));
+        metrics.addCustomChart(new Metrics.SimplePie("autoPurgeRetention", () -> TelemetryBuckets.autoPurge(plugin.getAPConfig().getAutoPurgePeriodicity() > 0, plugin.getAPConfig().getAutoPurgeDefaultInterval(), plugin.getAPConfig().isAutoPurgePerTable())));
 
         metrics.addCustomChart(new Metrics.SimplePie("language", () -> TelemetryBuckets.language(Language.getLocale())));
 
-        metrics.addCustomChart(new Metrics.SimplePie("mysql-latency", () -> plugin.getSqlManager().isMySQL() ? TelemetryBuckets.latency(plugin.getSqlManager().measureLatency(10, 3000)) : null));
+        metrics.addCustomChart(new Metrics.SimplePie("mysqlLatency", () -> plugin.getSqlManager().isMySQL() ? TelemetryBuckets.latency(plugin.getSqlManager().measureLatency(10, 3000)) : null));
 
         for (Entry<String, Boolean> entry : hooks.entrySet()) {
-            metrics.addCustomChart(new Metrics.SimplePie("hook-" + entry.getKey(), () -> entry.getValue() ? "Enabled" : "Disabled"));
+            metrics.addCustomChart(new Metrics.SimplePie(entry.getKey(), () -> entry.getValue() ? "Enabled" : "Disabled"));
         }
 
     }
@@ -63,6 +63,6 @@ public class Telemetry {
         } else {
             plugin.debug(name + " not hooked");
         }
-        hooks.put(name.toLowerCase(), state);
+        hooks.put(TelemetryBuckets.hookChartId(name), state);
     }
 }

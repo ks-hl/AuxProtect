@@ -626,7 +626,9 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
                 }
             } else {
                 String path = result;
-                sendDumpPath(sender, path);
+                if (!upload) {
+                    sendDumpPath(sender, path);
+                }
                 if (upload) {
                     try {
                         String content = Files.readString(new File(path).toPath(), StandardCharsets.UTF_8);

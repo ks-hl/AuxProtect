@@ -262,12 +262,14 @@ public class PlayerListener implements Listener {
             String target = "";
             if (plugin.getAPConfig().isSessionLogIP()) target = ip;
             logSession(e.getPlayer(), true, target);
-            plugin.getTaskScheduler().runAsync(() -> {
+            final java.util.UUID joinUuid = e.getPlayer().getUniqueId();
+            final String joinName = e.getPlayer().getName();
+            plugin.getSqlManager().runWhenReady(() -> {
                 try {
-                    plugin.getSqlManager().getUserManager().updateUsernameAndIP(e.getPlayer().getUniqueId(),
-                            e.getPlayer().getName(), ip);
+                    plugin.getSqlManager().getUserManager().updateUsernameAndIP(joinUuid,
+                            joinName, ip);
                 } catch (BusyException ex) {
-                    plugin.warning("Database Busy: Unable to update username/ip for " + e.getPlayer().getName() + ", this may cause issues with lookups but will resolve when they relog and the database is not busy.");
+                    plugin.warning("Database Busy: Unable to update username/ip for " + joinName + ", this may cause issues with lookups but will resolve when they relog and the database is not busy.");
                 } catch (SQLException ex) {
                     plugin.print(ex);
                 }
@@ -281,31 +283,33 @@ public class PlayerListener implements Listener {
         apPlayer.logHotbarSlot();
 
         plugin.getTaskScheduler().runAsyncLater(() -> {
-            try {
-                if (plugin.getSqlManager().getUserManager()
-                        .getPendingInventory(plugin.getSqlManager().getUserManager()
-                                .getUID("$" + e.getPlayer().getUniqueId(), false)) == null) {
+            plugin.getSqlManager().runWhenReady(() -> {
+                try {
+                    if (plugin.getSqlManager().getUserManager()
+                            .getPendingInventory(plugin.getSqlManager().getUserManager()
+                                    .getUID("$" + e.getPlayer().getUniqueId(), false)) == null) {
+                        return;
+                    }
+                } catch (SQLException | BusyException e1) {
                     return;
                 }
-            } catch (SQLException | BusyException e1) {
-                return;
-            }
-            // Everything that talks to the player runs on the player's own thread.
-            plugin.getTaskScheduler().runFor(e.getPlayer(), () -> {
-                senderAdapter.sendLang(Language.L.COMMAND__INV__NOTIFY_PLAYER_WAITING);
-                senderAdapter.sendLang(Language.L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM);
-                GenericBuilder message = new GenericBuilder(plugin);
-                message.newLine();
-                message.append("         ");
-                if (e.getPlayer().getUniqueId().getMostSignificantBits() == 0) { // bedrock player
-                    message.append(Language.L.COMMAND__INV__NOTIFY_PLAYER_CLAIM_ALT.translate());
-                } else {
-                    message.append(Language.L.COMMAND__INV__NOTIFY_PLAYER_CLAIM_BUTTON.translate()).event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
-                            .hover(Language.L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
-                }
-                message.newLine();
-                message.send(new SpigotSenderAdapter(plugin, e.getPlayer()));
-                e.getPlayer().playSound(e.getPlayer().getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                // Everything that talks to the player runs on the player's own thread.
+                plugin.getTaskScheduler().runFor(e.getPlayer(), () -> {
+                    senderAdapter.sendLang(Language.L.COMMAND__INV__NOTIFY_PLAYER_WAITING);
+                    senderAdapter.sendLang(Language.L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM);
+                    GenericBuilder message = new GenericBuilder(plugin);
+                    message.newLine();
+                    message.append("         ");
+                    if (e.getPlayer().getUniqueId().getMostSignificantBits() == 0) { // bedrock player
+                        message.append(Language.L.COMMAND__INV__NOTIFY_PLAYER_CLAIM_ALT.translate());
+                    } else {
+                        message.append(Language.L.COMMAND__INV__NOTIFY_PLAYER_CLAIM_BUTTON.translate()).event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
+                                .hover(Language.L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
+                    }
+                    message.newLine();
+                    message.send(new SpigotSenderAdapter(plugin, e.getPlayer()));
+                    e.getPlayer().playSound(e.getPlayer().getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                });
             });
         }, 40);
 

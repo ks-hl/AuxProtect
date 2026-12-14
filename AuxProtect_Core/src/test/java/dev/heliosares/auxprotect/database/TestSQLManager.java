@@ -19,6 +19,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -35,6 +36,61 @@ import static org.junit.Assert.assertTrue;
  * must point SQLite's temporary directory at the data folder and must never fail startup.
  */
 public class TestSQLManager {
+
+    @Test
+    public void runWhenReady_notReady_taskIsNotHandedOverUntilReadyCompletes() {
+        CompletableFuture<Void> ready = new CompletableFuture<>();
+        List<Runnable> async = new ArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        SQLManager.runWhenReady(ready, () -> true, async::add, runs::incrementAndGet);
+        assertTrue(async.isEmpty());
+        ready.complete(null);
+        assertEquals(1, async.size());
+        async.get(0).run();
+        assertEquals(1, runs.get());
+    }
+
+    @Test
+    public void runWhenReady_alreadyReady_taskIsHandedOverImmediately() {
+        List<Runnable> async = new ArrayList<>();
+        SQLManager.runWhenReady(CompletableFuture.completedFuture(null), () -> true, async::add, () -> {});
+        assertEquals(1, async.size());
+    }
+
+    @Test
+    public void runWhenReady_disabledWhenReady_taskIsDropped() {
+        CompletableFuture<Void> ready = new CompletableFuture<>();
+        List<Runnable> async = new ArrayList<>();
+        SQLManager.runWhenReady(ready, () -> false, async::add, () -> {});
+        ready.complete(null);
+        assertTrue(async.isEmpty());
+    }
+
+    @Test
+    public void runWhenReady_neverReady_taskNeverRuns() {
+        CompletableFuture<Void> ready = new CompletableFuture<>();
+        List<Runnable> async = new ArrayList<>();
+        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {});
+        assertTrue(async.isEmpty());
+    }
+
+    @Test
+    public void runWhenReady_failedReady_taskNeverRuns() {
+        CompletableFuture<Void> ready = new CompletableFuture<>();
+        List<Runnable> async = new ArrayList<>();
+        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {});
+        ready.completeExceptionally(new SQLException("x"));
+        assertTrue(async.isEmpty());
+    }
+
+    @Test
+    public void runWhenReady_asyncThrows_doesNotEscape() {
+        CompletableFuture<Void> ready = new CompletableFuture<>();
+        SQLManager.runWhenReady(ready, () -> true, r -> {
+            throw new IllegalStateException("boom");
+        }, () -> {});
+        ready.complete(null);
+    }
 
     @Test
     public void tickBeforeTheManagerIsReadyDoesNothing() throws Exception {

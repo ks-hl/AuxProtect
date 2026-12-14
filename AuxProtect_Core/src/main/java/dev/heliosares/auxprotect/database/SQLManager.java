@@ -36,9 +36,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public class SQLManager extends ConnectionManager {
     public static final int MAX_LOOKUP_SIZE = 500000;
@@ -166,6 +169,20 @@ public class SQLManager extends ConnectionManager {
     /** Whether {@link #init(Connection)} finished, so the tables the pump writes to exist. */
     public boolean isConnectedAndInitDone() {
         return isConnected && isConnectedAndInitDone;
+    }
+
+    /**
+     * Runs the task off the main thread once the database is ready, immediately if it already is.
+     * The task never runs if the database fails to start or the plugin is disabled by then.
+     */
+    public void runWhenReady(Runnable task) {
+        runWhenReady(whenInitialized(), plugin::isEnabled, plugin::runAsync, task);
+    }
+
+    static void runWhenReady(CompletionStage<Void> ready, BooleanSupplier enabled, Consumer<Runnable> async, Runnable task) {
+        ready.thenRun(() -> {
+            if (enabled.getAsBoolean()) async.accept(task);
+        });
     }
 
     /** Whether a transfer is running; logging is paused for its duration. */

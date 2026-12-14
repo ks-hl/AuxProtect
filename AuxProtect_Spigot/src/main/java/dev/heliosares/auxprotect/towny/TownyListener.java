@@ -66,30 +66,32 @@ public class TownyListener implements Listener {
     }
 
     private void handleDeleted(String name, boolean nation) {
-        int uid;
-        try {
-            uid = plugin.getTownyManager().getIDFromName(name, true);
-        } catch (SQLException | BusyException e) {
-            plugin.print(e);
-            return;
-        }
+        plugin.getSqlManager().runWhenReady(() -> {
+            int uid;
+            try {
+                uid = plugin.getTownyManager().getIDFromName(name, true);
+            } catch (SQLException | BusyException e) {
+                plugin.print(e);
+                return;
+            }
 
-        if (uid <= 0) {
-            plugin.info("Unknown town/nation " + name);
-            return;
-        }
-        String uuid = null;
-        try {
-            uuid = plugin.getSqlManager().getUserManager().getUUIDFromUID(uid);
-        } catch (SQLException | BusyException ignored) {
-            //Unlikely
-        }
-        if (uuid == null) {
-            plugin.info("Unknown town/nation " + name + " with uid " + uid);
-            return;
-        }
-        plugin.add(
-                new TownyEntry("#server", nation ? EntryAction.NATIONDELETE : EntryAction.TOWNDELETE, false, uuid, ""));
+            if (uid <= 0) {
+                plugin.info("Unknown town/nation " + name);
+                return;
+            }
+            String uuid = null;
+            try {
+                uuid = plugin.getSqlManager().getUserManager().getUUIDFromUID(uid);
+            } catch (SQLException | BusyException ignored) {
+                //Unlikely
+            }
+            if (uuid == null) {
+                plugin.info("Unknown town/nation " + name + " with uid " + uid);
+                return;
+            }
+            plugin.add(
+                    new TownyEntry("#server", nation ? EntryAction.NATIONDELETE : EntryAction.TOWNDELETE, false, uuid, ""));
+        });
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
