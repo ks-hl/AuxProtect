@@ -363,7 +363,9 @@ public final class MigrationFixtures {
     }
 
     private static Connection open(File file) throws SQLException {
-        return DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.setSynchronous(org.sqlite.SQLiteConfig.SynchronousMode.OFF);
+        return config.createConnection("jdbc:sqlite:" + file.getAbsolutePath());
     }
 
     private static void execute(Connection connection, String sql, Object... args) throws SQLException {

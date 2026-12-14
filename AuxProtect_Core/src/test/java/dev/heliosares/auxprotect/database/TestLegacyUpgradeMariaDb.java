@@ -1,7 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
 import ch.vorburger.mariadb4j.DB;
-import ch.vorburger.mariadb4j.DBConfigurationBuilder;
 import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -32,28 +31,24 @@ public class TestLegacyUpgradeMariaDb {
     private static final String USER = "root";
     private static final String PASS = "";
 
+    private static EmbeddedMariaDb.Handle handle;
     private static DB db;
     private static String hostAndPort;
 
     @BeforeClass
     public static void startServer() throws Exception {
-        DBConfigurationBuilder config = DBConfigurationBuilder.newBuilder();
-        config.setPort(0);
-        config.addArg("--skip-grant-tables");
-        config.addArg("--skip-name-resolve");
-        config.addArg("--performance-schema=off");
-        config.addArg("--skip-log-bin");
-        db = DB.newEmbeddedDB(config.build());
-        db.start();
-        hostAndPort = "localhost:" + config.getPort();
+        handle = EmbeddedMariaDb.start();
+        db = handle.db;
+        hostAndPort = "localhost:" + handle.port;
     }
 
     @AfterClass
     public static void stopServer() throws Exception {
         try {
-            if (db != null) db.stop();
+            EmbeddedMariaDb.stop(handle);
         } finally {
             db = null;
+            handle = null;
         }
     }
 

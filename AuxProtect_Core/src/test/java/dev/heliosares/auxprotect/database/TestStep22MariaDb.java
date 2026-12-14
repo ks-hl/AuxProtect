@@ -1,7 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
 import ch.vorburger.mariadb4j.DB;
-import ch.vorburger.mariadb4j.DBConfigurationBuilder;
 import dev.heliosares.auxprotect.core.Parameters;
 import dev.heliosares.auxprotect.database.migrations.MigrationContext;
 import dev.heliosares.auxprotect.database.migrations.Step22InvDiffKey;
@@ -43,29 +42,25 @@ public class TestStep22MariaDb {
     /** Every line the plugin logged, so a test can assert on the migration messages. */
     private static final List<String> LOG = Collections.synchronizedList(new ArrayList<>());
 
+    private static EmbeddedMariaDb.Handle handle;
     private static DB db;
     private static String hostAndPort;
 
     @BeforeClass
     public static void startServer() throws Exception {
-        DBConfigurationBuilder config = DBConfigurationBuilder.newBuilder();
-        config.setPort(0); // auto-pick a free port
-        config.addArg("--skip-grant-tables");       // skip auth overhead
-        config.addArg("--skip-name-resolve");        // no DNS lookups
-        config.addArg("--performance-schema=off");   // significant memory/time savings
-        config.addArg("--skip-log-bin");             // no binary logging
-        db = DB.newEmbeddedDB(config.build());
-        db.start();
-        hostAndPort = "localhost:" + config.getPort();
+        handle = EmbeddedMariaDb.start();
+        db = handle.db;
+        hostAndPort = "localhost:" + handle.port;
         System.out.println("Started embedded MariaDB on " + hostAndPort);
     }
 
     @AfterClass
     public static void stopServer() throws Exception {
         try {
-            if (db != null) db.stop();
+            EmbeddedMariaDb.stop(handle);
         } finally {
             db = null;
+            handle = null;
         }
     }
 

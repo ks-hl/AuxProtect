@@ -46,7 +46,9 @@ public class TestTableCopier {
 
     private Connection open(String name) throws SQLException {
         File file = new File(folder.getRoot(), name);
-        return DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.setSynchronous(org.sqlite.SQLiteConfig.SynchronousMode.OFF);
+        return config.createConnection("jdbc:sqlite:" + file.getAbsolutePath());
     }
 
     private static void createTables(Connection connection, String prefix, boolean withFuture) throws SQLException {

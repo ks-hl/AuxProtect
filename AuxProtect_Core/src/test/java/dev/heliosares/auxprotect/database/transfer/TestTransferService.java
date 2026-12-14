@@ -357,7 +357,9 @@ public class TestTransferService {
     }
 
     private static Connection open(File file) throws SQLException {
-        return DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.setSynchronous(org.sqlite.SQLiteConfig.SynchronousMode.OFF);
+        return config.createConnection("jdbc:sqlite:" + file.getAbsolutePath());
     }
 
     /** Rows in main, commands, chat and inventory through the plugin's own insert path. */

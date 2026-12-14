@@ -79,5 +79,7 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Test classes run 4 at a time; pass -DforkCount=1 to run them one by one. -->
+        <forkCount>4</forkCount>
     </properties>
 </project>
