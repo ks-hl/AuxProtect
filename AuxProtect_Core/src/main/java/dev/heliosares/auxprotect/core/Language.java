@@ -166,6 +166,7 @@ public class Language {
         COMMAND__AP__TRANSFER_TABLE("table", "rows"),
         COMMAND__AP__TRANSFER_DONE("action", "file", "tables", "rows"),
         COMMAND__AP__TRANSFER_SKIPPED("tables"),
+        COMMAND__AP__TRANSFER_MERGED("count"),
         COMMAND__AP__TRANSFER_BADNAME,
         COMMAND__AP__TRANSFER_BUSY,
         COMMAND__AP__TRANSFER_NOTCONNECTED,

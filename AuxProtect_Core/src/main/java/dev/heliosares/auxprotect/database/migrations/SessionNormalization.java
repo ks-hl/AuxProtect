@@ -10,13 +10,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Part of step 20. Historical session rows carry the address in data (bare or behind an "IP: "
  * prefix) while new rows put it in target_id; without this an IP lookup silently misses everything
- * logged before the upgrade. The guard keeps a second run a no-op.
+ * logged before the upgrade. Non-address data (such as Velocity's CANCELLED) is left in data. The guard
+ * keeps a second run a no-op.
  */
 public final class SessionNormalization {
+    private static final Pattern IPV4 = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
+    private static final Pattern IPV6 = Pattern.compile("^\\[?[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%[A-Za-z0-9_.-]+)?\\]?$");
 
     public void run(MigrationContext ctx) throws SQLException {
         SQLManager sql = ctx.getSql();
@@ -50,7 +54,7 @@ public final class SessionNormalization {
                         : entry.getValue().trim();
                 if (address.isEmpty()) {
                     unusable.add(entry.getKey());
-                } else {
+                } else if (IPV4.matcher(address).matches() || IPV6.matcher(address).matches()) {
                     byAddress.computeIfAbsent(address, k -> new ArrayList<>()).add(entry.getKey());
                 }
             }

@@ -251,6 +251,9 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                                 sender.sendLang(Language.L.COMMAND__AP__TRANSFER_SKIPPED,
                                         String.join(", ", result.getSkipped()));
                             }
+                            if (result.getMerged() > 0) {
+                                sender.sendLang(Language.L.COMMAND__AP__TRANSFER_MERGED, result.getMerged());
+                            }
                         }
                         case NOT_MYSQL -> sender.sendLang(Language.L.TRANSFER_MYSQLONLY);
                         case NOT_CONNECTED -> sender.sendLang(Language.L.COMMAND__AP__TRANSFER_NOTCONNECTED);

@@ -23,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Moves the whole database between the live (MySQL) database and a SQLite file.
@@ -73,9 +75,11 @@ public class TransferService {
         private final List<String> skipped;
         private final int fileVersion;
         private final String detail;
+        private final int merged;
 
         private TransferResult(Status status, Map<String, Long> rows, List<String> skipped, int fileVersion,
-                               String detail) {
+                               String detail, int merged) {
+            this.merged = merged;
             this.status = status;
             this.rows = Collections.unmodifiableMap(rows);
             this.skipped = Collections.unmodifiableList(skipped);
@@ -84,15 +88,15 @@ public class TransferService {
         }
 
         private static TransferResult of(Status status, String detail) {
-            return new TransferResult(status, new LinkedHashMap<>(), new ArrayList<>(), 0, detail);
+            return new TransferResult(status, new LinkedHashMap<>(), new ArrayList<>(), 0, detail, 0);
         }
 
-        private static TransferResult ok(Map<String, Long> rows, List<String> skipped) {
-            return new TransferResult(Status.OK, rows, skipped, 0, null);
+        private static TransferResult ok(Map<String, Long> rows, List<String> skipped, int merged) {
+            return new TransferResult(Status.OK, rows, skipped, 0, null, merged);
         }
 
         private static TransferResult versionMismatch(int found) {
-            return new TransferResult(Status.VERSION_MISMATCH, new LinkedHashMap<>(), new ArrayList<>(), found, null);
+            return new TransferResult(Status.VERSION_MISMATCH, new LinkedHashMap<>(), new ArrayList<>(), found, null, 0);
         }
 
         private static TransferResult failed(Throwable e) {
@@ -115,6 +119,11 @@ public class TransferService {
         /** Base names of tables that do not exist on the destination platform. */
         public List<String> getSkipped() {
             return skipped;
+        }
+
+        /** How many uids an import merged into another because the destination treats them as equal. */
+        public int getMerged() {
+            return merged;
         }
 
         public int getFileVersion() {
@@ -174,7 +183,7 @@ public class TransferService {
                         from, sourcePrefix, to, "", BATCH_SIZE, listener));
             }
             moveIntoPlace(temp, target);
-            return TransferResult.ok(rows, skipped);
+            return TransferResult.ok(rows, skipped, 0);
         } catch (Throwable e) {
             deleteQuietly(temp);
             return TransferResult.failed(e);
@@ -215,6 +224,7 @@ public class TransferService {
             List<String> skipped = new ArrayList<>();
             TableCopier.ProgressListener listener = listener(skipped);
             Map<String, Long> rows;
+            AtomicInteger mergedHolder = new AtomicInteger();
             try (Connection from = openSqlite(source)) {
                 int version = readFileVersion(from);
                 if (version < 0) {
@@ -231,9 +241,26 @@ public class TransferService {
                 }
                 try {
                     rows = sql.execute((ConnectionFunction<Map<String, Long>>) connection -> {
-                        TableCopier.dropAll(connection, prefix);
-                        sql.recreateSchema(connection);
-                        return TableCopier.copyAll(from, "", connection, prefix, BATCH_SIZE, listener);
+                        UidImport uids = UidImport.stage(from, connection, prefix, listener);
+                        mergedHolder.set(uids.mergedCount());
+                        try {
+                            TableCopier.dropAll(connection, prefix);
+                            sql.recreateSchema(connection);
+                            long uidRows = uids.copyInto(connection, TransferNames.actualName("auxprotect_uids", prefix));
+                            if (uids.hasStaging()) {
+                                listener.table("auxprotect_uids", uidRows);
+                            }
+                            Map<String, Long> copied = TableCopier.copyAll(from, "", connection, prefix, BATCH_SIZE,
+                                    listener, Set.of("auxprotect_uids"), uids.merges());
+                            Map<String, Long> all = new LinkedHashMap<>();
+                            if (uids.hasStaging()) {
+                                all.put("auxprotect_uids", uidRows);
+                            }
+                            all.putAll(copied);
+                            return all;
+                        } finally {
+                            uids.dropStaging(connection);
+                        }
                     }, TRANSFER_TIMEOUT_MS);
                 } finally {
                     // The queued entries carry uids of the data that was just replaced, and every
@@ -247,7 +274,7 @@ public class TransferService {
                     sql.discardPendingEntries();
                 }
             }
-            return TransferResult.ok(rows, skipped);
+            return TransferResult.ok(rows, skipped, mergedHolder.get());
         } catch (Throwable e) {
             return TransferResult.failed(e);
         } finally {
@@ -280,6 +307,11 @@ public class TransferService {
             @Override
             public void skipped(String baseName) {
                 skipped.add(baseName);
+            }
+
+            @Override
+            public void info(String line) {
+                plugin.info(line);
             }
         };
     }

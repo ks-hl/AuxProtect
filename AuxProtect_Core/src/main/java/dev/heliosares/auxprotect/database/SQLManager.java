@@ -48,7 +48,7 @@ public class SQLManager extends ConnectionManager {
     /** Column label of the inline position payload, identical in SQLite and MySQL. */
     static final String INLINE_BLOB_LABEL = "ablob";
     /** Column width of the uid table, matching the uid manager's own construction. */
-    private static final int UID_VARCHAR_LENGTH = 200;
+    public static final int UID_VARCHAR_LENGTH = 200;
     private static SQLManager instance;
     /**
      * The manager {@link #getInstance()} answers with on this thread only. It is set while an empty

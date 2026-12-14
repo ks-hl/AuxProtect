@@ -34,6 +34,7 @@ command:
     transfer-table: '  <table>: <rows> linhas'
     transfer-done: 'Operação <action> de <file> concluída: <rows> linhas em <tables> tabelas.'
     transfer-skipped: 'Tabelas ignoradas por não existirem nesta plataforma: <tables>'
+    transfer-merged: '<count> nomes foram fundidos porque o MySQL os trata como iguais; consulte a consola.'
     transfer-badname: 'Nome de ficheiro inválido. Usa apenas letras, números, ''.'', ''-'' e ''_''; os ficheiros ficam em plugins/AuxProtect/database/.'
     transfer-busy: 'Já está em curso outra importação/exportação.'
     transfer-notconnected: 'A base de dados não está ligada.'

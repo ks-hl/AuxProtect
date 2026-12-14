@@ -36,6 +36,9 @@ public final class TableCopier {
     /** Seconds a streaming MySQL/MariaDB source may spend sending one result set to a paused client. */
     static final int STREAMING_WRITE_TIMEOUT_SECONDS = 3600;
 
+    /** Tables whose key contains the uid, so merged uids can clash there. */
+    private static final Set<String> KEYED_BY_UID = Set.of("auxprotect_userdata_pendinv", "auxprotect_invdiff");
+
     private TableCopier() {
     }
 
@@ -44,6 +47,10 @@ public final class TableCopier {
         void table(String baseName, long rows);
 
         void skipped(String baseName);
+
+        /** A line of information for the operator, such as a merged uid. */
+        default void info(String line) {
+        }
 
         ProgressListener NONE = new ProgressListener() {
             @Override
@@ -115,6 +122,17 @@ public final class TableCopier {
      */
     public static Map<String, Long> copyAll(Connection src, String srcPrefix, Connection dst, String dstPrefix,
                                             int batchSize, ProgressListener listener) throws SQLException {
+        return copyAll(src, srcPrefix, dst, dstPrefix, batchSize, listener, Set.of(), Map.of());
+    }
+
+    /**
+     * Copies like the shorter overload, leaving out the tables in skipBaseNames and translating uid ids.
+     *
+     * @param uidMap source uid id to the id that replaces it in the uid, target_id and target_id2 columns
+     */
+    public static Map<String, Long> copyAll(Connection src, String srcPrefix, Connection dst, String dstPrefix,
+                                            int batchSize, ProgressListener listener, Set<String> skipBaseNames,
+                                            Map<Integer, Integer> uidMap) throws SQLException {
         if (listener == null) {
             listener = ProgressListener.NONE;
         }
@@ -124,13 +142,16 @@ public final class TableCopier {
         for (String source : listTables(src, srcPrefix)) {
             requireSafeIdentifier(source);
             String base = TransferNames.baseName(source, srcPrefix);
+            if (skipBaseNames.contains(base)) {
+                continue;
+            }
             String target = TransferNames.actualName(base, dstPrefix);
             if (!containsIgnoreCase(destinationTables, target)) {
                 listener.skipped(base);
                 continue;
             }
             requireSafeIdentifier(target);
-            rows.put(base, copyTable(src, source, dst, target, base, batch, listener));
+            rows.put(base, copyTable(src, source, dst, target, base, batch, listener, uidMap));
         }
         return rows;
     }
@@ -172,8 +193,68 @@ public final class TableCopier {
         return lower.contains("mysql") || lower.contains("mariadb");
     }
 
+    /**
+     * Writes one row whose uid was merged into another. A clash with the surviving uid's row is
+     * resolved by the same rule as the live uid merge: pending inventory keeps the newer time (a tie
+     * keeps the existing row) and invdiff keeps the existing row.
+     *
+     * @return whether the row was written
+     */
+    private static boolean writeMergedRow(Connection dst, String target, String base, PreparedStatement statement,
+                                          Object[] values, List<Boolean> binaryColumns, int uidIndex, int timeIndex,
+                                          int sourceId, ProgressListener listener) throws SQLException {
+        int survivor = ((Number) values[uidIndex - 1]).intValue();
+        try {
+            bindRow(statement, values, binaryColumns);
+            statement.executeUpdate();
+            return true;
+        } catch (SQLException e) {
+            String state = e.getSQLState();
+            if (state == null || !state.startsWith("23")) {
+                throw e;
+            }
+        }
+        boolean replace = false;
+        if (base.equals("auxprotect_userdata_pendinv") && timeIndex > 0) {
+            try (PreparedStatement find = dst.prepareStatement("SELECT time FROM " + target + " WHERE uid=?")) {
+                find.setInt(1, survivor);
+                try (ResultSet existing = find.executeQuery()) {
+                    Object time = values[timeIndex - 1];
+                    replace = existing.next() && time instanceof Number
+                            && ((Number) time).longValue() > existing.getLong(1);
+                }
+            }
+        }
+        if (replace) {
+            try (PreparedStatement delete = dst.prepareStatement("DELETE FROM " + target + " WHERE uid=?")) {
+                delete.setInt(1, survivor);
+                delete.executeUpdate();
+            }
+            bindRow(statement, values, binaryColumns);
+            statement.executeUpdate();
+            return true;
+        }
+        listener.info("Dropped a " + base + " row of uid " + sourceId + " merged into uid " + survivor
+                + ": a row for uid " + survivor + " already exists.");
+        return false;
+    }
+
+    private static void bindRow(PreparedStatement statement, Object[] values, List<Boolean> binaryColumns)
+            throws SQLException {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == null && binaryColumns.get(i)) {
+                statement.setNull(i + 1, Types.BINARY);
+            } else if (values[i] instanceof byte[]) {
+                statement.setBytes(i + 1, (byte[]) values[i]);
+            } else {
+                statement.setObject(i + 1, values[i]);
+            }
+        }
+    }
+
     private static long copyTable(Connection src, String source, Connection dst, String target,
-                                  String base, int batchSize, ProgressListener listener) throws SQLException {
+                                  String base, int batchSize, ProgressListener listener,
+                                  Map<Integer, Integer> uidMap) throws SQLException {
         boolean destinationAutoCommit = dst.getAutoCommit();
         dst.setAutoCommit(false);
         boolean raised = streamsRows(src) && setNetWriteTimeout(src, String.valueOf(STREAMING_WRITE_TIMEOUT_SECONDS), base);
@@ -181,6 +262,9 @@ public final class TableCopier {
             Set<String> destinationColumns = destinationColumns(dst, target);
             List<String> columnNames = new ArrayList<>();
             List<Boolean> binaryColumns = new ArrayList<>();
+            List<Boolean> uidColumns = new ArrayList<>();
+            int uidIndex = -1;
+            int timeIndex = -1;
 
             long rows = 0;
             try (Statement select = createSourceStatement(src, batchSize)) {
@@ -196,6 +280,11 @@ public final class TableCopier {
                         }
                         columnNames.add(name);
                         binaryColumns.add(isBinary(meta.getColumnType(i)));
+                        String lowerName = name.toLowerCase(Locale.ROOT);
+                        if (lowerName.equals("uid")) uidIndex = i;
+                        if (lowerName.equals("time")) timeIndex = i;
+                        uidColumns.add(!uidMap.isEmpty() && (lowerName.equals("uid")
+                                || lowerName.equals("target_id") || lowerName.equals("target_id2")));
                     }
 
                     try (Statement clear = dst.createStatement()) {
@@ -212,9 +301,29 @@ public final class TableCopier {
                     }
                     insert.append(')');
 
+                    boolean perRow = !uidMap.isEmpty() && uidIndex > 0 && KEYED_BY_UID.contains(base);
+                    List<Object[]> deferred = new ArrayList<>();
+                    List<Integer> deferredSources = new ArrayList<>();
                     try (PreparedStatement statement = dst.prepareStatement(insert.toString())) {
                         int pending = 0;
                         while (rs.next()) {
+                            if (perRow) {
+                                Object sourceUid = rs.getObject(uidIndex);
+                                if (sourceUid instanceof Number && uidMap.containsKey(((Number) sourceUid).intValue())) {
+                                    Object[] values = new Object[columnCount];
+                                    for (int i = 1; i <= columnCount; i++) {
+                                        if (binaryColumns.get(i - 1)) {
+                                            values[i - 1] = rs.getBytes(i);
+                                        } else {
+                                            values[i - 1] = rs.getObject(i);
+                                        }
+                                    }
+                                    deferredSources.add(((Number) sourceUid).intValue());
+                                    values[uidIndex - 1] = uidMap.get(((Number) sourceUid).intValue());
+                                    deferred.add(values);
+                                    continue;
+                                }
+                            }
                             for (int i = 1; i <= columnCount; i++) {
                                 if (binaryColumns.get(i - 1)) {
                                     byte[] bytes = rs.getBytes(i);
@@ -222,6 +331,15 @@ public final class TableCopier {
                                         statement.setNull(i, Types.BINARY);
                                     } else {
                                         statement.setBytes(i, bytes);
+                                    }
+                                } else if (uidColumns.get(i - 1)) {
+                                    Object value = rs.getObject(i);
+                                    Integer mapped = value instanceof Number
+                                            ? uidMap.get(((Number) value).intValue()) : null;
+                                    if (mapped != null) {
+                                        statement.setInt(i, mapped);
+                                    } else {
+                                        statement.setObject(i, value);
                                     }
                                 } else {
                                     statement.setObject(i, rs.getObject(i));
@@ -238,6 +356,12 @@ public final class TableCopier {
                         }
                         if (pending > 0) {
                             statement.executeBatch();
+                        }
+                        for (int row = 0; row < deferred.size(); row++) {
+                            if (writeMergedRow(dst, target, base, statement, deferred.get(row), binaryColumns,
+                                    uidIndex, timeIndex, deferredSources.get(row), listener)) {
+                                rows++;
+                            }
                         }
                     }
                 }

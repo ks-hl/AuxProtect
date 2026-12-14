@@ -30,10 +30,18 @@ public class TestSessionNormalization {
             try (Connection connection = open(file)) {
                 Map<Long, String> resolved = resolvedAddresses(connection);
                 // The clean fixture already has one normalised session row.
-                assertEquals(3, resolved.size());
+                assertEquals(4, resolved.size());
+                assertEquals("::1", resolved.get(MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 503));
+                assertEquals("CANCELLED", string(connection, "SELECT data FROM auxprotect_main WHERE time="
+                        + (MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 502)));
+                assertEquals(1, count(connection, "SELECT COUNT(*) FROM auxprotect_main WHERE time="
+                        + (MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 502)
+                        + " AND (target_id IS NULL OR target_id<=0)"));
+                assertEquals("CANCELLED must not become a uid", 0, count(connection,
+                        "SELECT COUNT(*) FROM auxprotect_uids WHERE value='CANCELLED'"));
                 assertEquals(BARE, resolved.get(MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 500));
                 assertEquals(PREFIXED, resolved.get(MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 501));
-                assertEquals("data must be emptied", 0, count(connection,
+                assertEquals("only the non-address data may remain", 1, count(connection,
                         "SELECT COUNT(*) FROM auxprotect_main WHERE action_id=5 AND data IS NOT NULL AND target_id IS NULL"));
             }
         }
@@ -42,8 +50,8 @@ public class TestSessionNormalization {
         // owns the AuxProtect API instance at a time.
         try (TestPlugin again = TestMigration.open(file)) {
             try (Connection connection = open(file)) {
-                assertEquals(3, resolvedAddresses(connection).size());
-                assertEquals("no rows may be added", 6, count(connection, "SELECT COUNT(*) FROM auxprotect_main"));
+                assertEquals(4, resolvedAddresses(connection).size());
+                assertEquals("no rows may be added", 8, count(connection, "SELECT COUNT(*) FROM auxprotect_main"));
             }
         }
     }
@@ -90,13 +98,19 @@ public class TestSessionNormalization {
         }
     }
 
+    private static String string(Connection connection, String sql) throws SQLException {
+        try (var statement = connection.createStatement(); ResultSet rs = statement.executeQuery(sql)) {
+            return rs.next() ? rs.getString(1) : null;
+        }
+    }
+
     private static void insertSessions(File file) throws SQLException {
         try (Connection connection = open(file)) {
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < 4; i++) {
                 try (var statement = connection.prepareStatement("INSERT INTO auxprotect_main "
                         + "(time, uid, action_id, world_id, x, y, z, target_id, data) VALUES (?, 1, 5, 0, 0, 0, 0, NULL, ?)")) {
                     statement.setLong(1, MigrationFixtures.INVDIFF_TIME * Snowflake.COUNTER_FACTOR + 500 + i);
-                    statement.setString(2, i == 0 ? BARE : "IP: " + PREFIXED);
+                    statement.setString(2, i == 0 ? BARE : i == 1 ? "IP: " + PREFIXED : i == 2 ? "CANCELLED" : "IP: ::1");
                     statement.executeUpdate();
                 }
             }
