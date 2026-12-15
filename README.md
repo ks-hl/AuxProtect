@@ -18,13 +18,13 @@ Building needs JDK 25 (`mvn clean package`). The plugin itself runs on Java 17 o
   <dependency>
       <groupId>com.github.ks-hl.AuxProtect</groupId>
       <artifactId>AuxProtect_Core</artifactId>
-      <version>1.4-pre.1</version>
+      <version>2.0</version>
       <scope>provided</scope>
   </dependency>
   <dependency>
       <groupId>com.github.ks-hl.AuxProtect</groupId>
       <artifactId>AuxProtect_Spigot</artifactId>
-      <version>1.4-pre.1</version>
+      <version>2.0</version>
       <scope>provided</scope>
   </dependency>
 ```
@@ -32,8 +32,8 @@ Building needs JDK 25 (`mvn clean package`). The plugin itself runs on Java 17 o
 ```
 maven { url 'https://jitpack.io' }
 
-compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Core:1.4-pre.1'
-compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Spigot:1.4-pre.1'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Core:2.0'
+compileOnly 'com.github.ks-hl.AuxProtect:AuxProtect_Spigot:2.0'
 ```
 
 ## Contributors
