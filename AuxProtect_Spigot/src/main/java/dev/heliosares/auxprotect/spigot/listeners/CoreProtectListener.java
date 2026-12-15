@@ -91,7 +91,9 @@ public class CoreProtectListener implements Listener {
         };
     }
 
-    /** Resolves a name to its label, calling back with null when the name is unknown; may run async. */
+    /**
+     * Resolves a name to its label, calling back with null when the name is unknown; may run async.
+     */
     interface NameResolver {
         void resolve(String name, Consumer<String> callback);
     }

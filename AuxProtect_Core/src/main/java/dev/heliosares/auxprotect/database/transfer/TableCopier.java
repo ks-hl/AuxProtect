@@ -31,28 +31,40 @@ import java.util.regex.Pattern;
  */
 public final class TableCopier {
     public static final int DEFAULT_BATCH_SIZE = 5000;
-    /** Table names come from metadata, so they are untrusted input for identifier interpolation. */
+    /**
+     * Table names come from metadata, so they are untrusted input for identifier interpolation.
+     */
     private static final Pattern SAFE_IDENTIFIER = Pattern.compile("^[A-Za-z0-9_]+$");
-    /** Seconds a streaming MySQL/MariaDB source may spend sending one result set to a paused client. */
+    /**
+     * Seconds a streaming MySQL/MariaDB source may spend sending one result set to a paused client.
+     */
     static final int STREAMING_WRITE_TIMEOUT_SECONDS = 3600;
 
-    /** Tables whose key contains the uid, so merged uids can clash there. */
+    /**
+     * Tables whose key contains the uid, so merged uids can clash there.
+     */
     private static final Set<String> KEYED_BY_UID = Set.of("auxprotect_userdata_pendinv", "auxprotect_invdiff");
 
     private TableCopier() {
     }
 
-    /** Notified once per copied batch and once at the end of each table, plus once per skipped table. */
+    /**
+     * Notified once per copied batch and once at the end of each table, plus once per skipped table.
+     */
     public interface ProgressListener {
         void table(String baseName, long rows);
 
         void skipped(String baseName);
 
-        /** Called once when a table has been copied and committed, with its final row count. */
+        /**
+         * Called once when a table has been copied and committed, with its final row count.
+         */
         default void tableDone(String baseName, long rows) {
         }
 
-        /** A line of information for the operator, such as a merged uid. */
+        /**
+         * A line of information for the operator, such as a merged uid.
+         */
         default void info(String line) {
         }
 
@@ -109,7 +121,9 @@ public final class TableCopier {
         return false;
     }
 
-    /** Drops every AuxProtect table of the connection. The migration lock table is never touched. */
+    /**
+     * Drops every AuxProtect table of the connection. The migration lock table is never touched.
+     */
     public static void dropAll(Connection connection, String prefix) throws SQLException {
         for (String table : listTables(connection, prefix)) {
             requireSafeIdentifier(table);
@@ -417,7 +431,9 @@ public final class TableCopier {
         }
     }
 
-    /** Sets the session write timeout on a streaming source; returns false when the server refuses. */
+    /**
+     * Sets the session write timeout on a streaming source; returns false when the server refuses.
+     */
     private static boolean setNetWriteTimeout(Connection src, String value, String base) {
         try (Statement statement = src.createStatement()) {
             statement.execute("SET SESSION net_write_timeout = " + value);

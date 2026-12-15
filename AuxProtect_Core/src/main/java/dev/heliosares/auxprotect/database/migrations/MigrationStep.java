@@ -11,29 +11,41 @@ import java.sql.SQLException;
  */
 public interface MigrationStep {
 
-    /** The schema version this step migrates to. */
+    /**
+     * The schema version this step migrates to.
+     */
     int version();
 
-    /** Whether this step has to run at all; a step that is no longer wanted can answer false. */
+    /**
+     * Whether this step has to run at all; a step that is no longer wanted can answer false.
+     */
     default boolean necessary() {
         return true;
     }
 
-    /** Whether {@link #preTable(MigrationContext)} has work to do. */
+    /**
+     * Whether {@link #preTable(MigrationContext)} has work to do.
+     */
     default boolean hasPreTable() {
         return false;
     }
 
-    /** Whether {@link #postTable(MigrationContext)} has work to do. */
+    /**
+     * Whether {@link #postTable(MigrationContext)} has work to do.
+     */
     default boolean hasPostTable() {
         return false;
     }
 
-    /** Runs before the schema is created, while only the existing tables are available. */
+    /**
+     * Runs before the schema is created, while only the existing tables are available.
+     */
     default void preTable(MigrationContext ctx) throws SQLException {
     }
 
-    /** Runs after the schema is created, when every table and column exists. */
+    /**
+     * Runs after the schema is created, when every table and column exists.
+     */
     default void postTable(MigrationContext ctx) throws SQLException {
     }
 }

@@ -19,7 +19,6 @@ import dev.heliosares.auxprotect.database.Results;
 import dev.heliosares.auxprotect.database.SingleItemEntry;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.database.Table;
-import dev.kshl.kshlib.exceptions.BusyException;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.PlatformException;
@@ -32,6 +31,7 @@ import dev.heliosares.auxprotect.utils.InvSerialization.PlayerInventoryRecord;
 import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.Pane.Type;
 import dev.heliosares.auxprotect.utils.TimeUtil;
+import dev.kshl.kshlib.exceptions.BusyException;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -168,49 +168,49 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                     }
                     plugin.getTaskScheduler().runFor(player, player::closeInventory);
                     plugin.runAsync(() -> {
-                    byte[] recover;
-                    try {
-                        recover = InvSerialization.toByteArray(output);
-                    } catch (Exception e1) {
-                        plugin.warning("Error serializing inventory recovery");
-                        plugin.print(e1);
-                        player.sendMessage(Language.translate(L.ERROR));
-                        return;
-                    }
-                    try {
-                        int targetUid = plugin.getSqlManager().getUserManager().getUID("$" + target.getUniqueId(), true);
-                        if (!plugin.getSqlManager().getUserManager().addPendingInventory(targetUid, recover)) {
-                            player.sendMessage(L.COMMAND__INV__PENDING_EXISTS.translate(targetName));
+                        byte[] recover;
+                        try {
+                            recover = InvSerialization.toByteArray(output);
+                        } catch (Exception e1) {
+                            plugin.warning("Error serializing inventory recovery");
+                            plugin.print(e1);
+                            player.sendMessage(Language.translate(L.ERROR));
                             return;
                         }
-                        update(plugin, player, snowflake);
-                    } catch (Exception e) {
-                        plugin.print(e);
-                        player.sendMessage(L.ERROR.translate());
-                        return;
-                    }
-                    assert target.getName() != null;
-                    plugin.broadcast(L.COMMAND__INV__RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
-                    player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
-                    if (targetO != null) {
-                        plugin.getTaskScheduler().runFor(targetO, () -> {
-                            targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
-                            targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM.translate());
-                            GenericBuilder message = new GenericBuilder(plugin);
-                            message.newLine();
-                            message.append("         ");
-                            message.append("[" + L.COMMAND__CLAIMINV__CLAIM_BUTTON__LABEL.translate() + "]")
-                                    .color(GenericTextColor.GREEN)
-                                    .event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
-                                    .hover(L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
-                            message.newLine();
-                            message.send(new SpigotSenderAdapter(plugin, targetO));
-                            targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
-                        });
-                    }
+                        try {
+                            int targetUid = plugin.getSqlManager().getUserManager().getUID("$" + target.getUniqueId(), true);
+                            if (!plugin.getSqlManager().getUserManager().addPendingInventory(targetUid, recover)) {
+                                player.sendMessage(L.COMMAND__INV__PENDING_EXISTS.translate(targetName));
+                                return;
+                            }
+                            update(plugin, player, snowflake);
+                        } catch (Exception e) {
+                            plugin.print(e);
+                            player.sendMessage(L.ERROR.translate());
+                            return;
+                        }
+                        assert target.getName() != null;
+                        plugin.broadcast(L.COMMAND__INV__RECOVERED.translate(player.getName(), targetName, Language.getOptionalS(targetName), ago), APPermission.INV_NOTIFY);
+                        player.sendMessage(L.COMMAND__INV__SUCCESS.translate(targetName, Language.getOptionalS(targetName)));
+                        if (targetO != null) {
+                            plugin.getTaskScheduler().runFor(targetO, () -> {
+                                targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER.translate(player.getName(), TimeUtil.millisToString(System.currentTimeMillis() - when)));
+                                targetO.sendMessage(L.COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM.translate());
+                                GenericBuilder message = new GenericBuilder(plugin);
+                                message.newLine();
+                                message.append("         ");
+                                message.append("[" + L.COMMAND__CLAIMINV__CLAIM_BUTTON__LABEL.translate() + "]")
+                                        .color(GenericTextColor.GREEN)
+                                        .event(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/claiminv"))
+                                        .hover(L.COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER.translate());
+                                message.newLine();
+                                message.send(new SpigotSenderAdapter(plugin, targetO));
+                                targetO.playSound(targetO.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                            });
+                        }
 
-                    plugin.getTaskScheduler().runFor(player, () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false,
-                            player.getLocation(), AuxProtectSpigot.getLabel(target), "regular")));
+                        plugin.getTaskScheduler().runFor(player, () -> plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RECOVER, false,
+                                player.getLocation(), AuxProtectSpigot.getLabel(target), "regular")));
                     });
                 }, L.INV_RECOVER_MENU__BUTTON__RECOVER__LABEL.translate(), L.INV_RECOVER_MENU__BUTTON__RECOVER__HOVER.translateList());
             }
@@ -266,7 +266,9 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
 
     public static final DateTimeFormatter ratedByDateFormatter = DateTimeFormatter.ofPattern("ddMMMyy HHmm");
 
-    /** Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row. */
+    /**
+     * Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row.
+     */
     private static void update(IAuxProtect plugin, Player staff, long snowflake) throws SQLException, BusyException {
         if (snowflake <= 0) return;
         int rows = plugin.getSqlManager().executeReturnRows(

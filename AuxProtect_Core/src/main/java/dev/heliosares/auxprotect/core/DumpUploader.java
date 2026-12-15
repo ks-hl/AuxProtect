@@ -11,7 +11,9 @@ import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Uploads a redacted dump to mclo.gs; replaceable so tests never reach the network. */
+/**
+ * Uploads a redacted dump to mclo.gs; replaceable so tests never reach the network.
+ */
 public interface DumpUploader {
     /**
      * Uploads the report and returns its public URL.
@@ -20,7 +22,9 @@ public interface DumpUploader {
      */
     String upload(String content) throws IOException;
 
-    /** The production uploader: a form POST to mclo.gs with bounded connect and request times. */
+    /**
+     * The production uploader: a form POST to mclo.gs with bounded connect and request times.
+     */
     final class McloGsUploader implements DumpUploader {
         private static final URI ENDPOINT = URI.create("https://api.mclo.gs/1/log");
         private static final Pattern SUCCESS = Pattern.compile("\"success\"\\s*:\\s*(true|false)");

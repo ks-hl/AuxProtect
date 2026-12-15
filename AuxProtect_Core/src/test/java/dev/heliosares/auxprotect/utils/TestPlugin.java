@@ -5,7 +5,11 @@ import dev.heliosares.auxprotect.adapters.message.GenericComponent;
 import dev.heliosares.auxprotect.adapters.message.MessageBuilder;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.api.AuxProtectAPI;
-import dev.heliosares.auxprotect.core.*;
+import dev.heliosares.auxprotect.core.APConfig;
+import dev.heliosares.auxprotect.core.APPermission;
+import dev.heliosares.auxprotect.core.APPlayer;
+import dev.heliosares.auxprotect.core.IAuxProtect;
+import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.database.DatabaseRunnable;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.SQLManager;
@@ -39,7 +43,9 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         this(hostAndPort, database, prefix, sqliteFile, user, pass, "");
     }
 
-    /** Writes {@code extraConfig} after the default config, so a test can switch on support keys. */
+    /**
+     * Writes {@code extraConfig} after the default config, so a test can switch on support keys.
+     */
     public TestPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass, String extraConfig) throws ClassNotFoundException, SQLException, BusyException, IOException {
         dataFolder = Files.createTempDirectory("auxprotect-test-").toFile();
         SQLManager createdSql = null;
@@ -74,17 +80,23 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         }
     }
 
-    /** Flushes the async entry queue so tests can assert without sleeping. */
+    /**
+     * Flushes the async entry queue so tests can assert without sleeping.
+     */
     public void drain() {
         dbRunnable.run(false);
     }
 
-    /** Runs the shutdown flush (forced) once. */
+    /**
+     * Runs the shutdown flush (forced) once.
+     */
     public void drainForShutdown() {
         dbRunnable.run(true);
     }
 
-    /** Stops the periodic queue drain so a test can inspect the queue without racing it. */
+    /**
+     * Stops the periodic queue drain so a test can inspect the queue without racing it.
+     */
     public void pauseQueue() {
         executor.shutdownNow();
     }
@@ -235,7 +247,9 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         return stackLog;
     }
 
-    /** Replaces the stack log the dump prints, so a test can control its length. */
+    /**
+     * Replaces the stack log the dump prints, so a test can control its length.
+     */
     public void setStackLog(String stackLog) {
         this.stackLog = stackLog;
     }
@@ -285,12 +299,16 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
         return messageBuilder;
     }
 
-    /** Every component line sent through the message builder, in order. */
+    /**
+     * Every component line sent through the message builder, in order.
+     */
     public List<SentMessage> getSentMessages() {
         return messageBuilder.messages;
     }
 
-    /** One sent component line with the click event its last clicked component carries. */
+    /**
+     * One sent component line with the click event its last clicked component carries.
+     */
     public record SentMessage(String text, ClickEvent.Action clickAction, String clickValue) {
     }
 
@@ -361,7 +379,9 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
             this.permissions = permissions;
         }
 
-        /** Every message this sender was sent, in order. */
+        /**
+         * Every message this sender was sent, in order.
+         */
         public List<String> getMessages() {
             return messages;
         }

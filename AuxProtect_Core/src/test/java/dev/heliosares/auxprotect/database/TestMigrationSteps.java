@@ -141,7 +141,7 @@ public class TestMigrationSteps {
         MigrationManager.extraActions.put(23, new MigrationManager.MigrationAction(true,
                 () -> {
                 }, () -> {
-                }));
+        }));
         try (TestPlugin ignored = TestMigration.open(file)) {
             assertEquals(23, TestMigration.readVersion(file));
         }
@@ -179,9 +179,9 @@ public class TestMigrationSteps {
         MigrationManager.targetOverride = 22;
         MigrationManager.extraActions.put(22, new MigrationManager.MigrationAction(true,
                 () -> events.add("pre22"), () -> {
-                    events.add("post22");
-                    throw new SQLException("injected");
-                }));
+            events.add("post22");
+            throw new SQLException("injected");
+        }));
 
         assertThrows(SQLException.class, () -> TestMigration.open(file));
 
@@ -307,7 +307,9 @@ public class TestMigrationSteps {
         }
     }
 
-    /** The primary key columns of auxprotect_invdiff, in key order. */
+    /**
+     * The primary key columns of auxprotect_invdiff, in key order.
+     */
     private static List<String> primaryKeyColumns(Connection connection) throws SQLException {
         List<String> columns = new ArrayList<>();
         try (var statement = connection.createStatement();
@@ -320,7 +322,9 @@ public class TestMigrationSteps {
         return columns;
     }
 
-    /** The slots auxprotect_invdiff holds, in order. */
+    /**
+     * The slots auxprotect_invdiff holds, in order.
+     */
     private static List<Integer> slots(Connection connection) throws SQLException {
         List<Integer> slots = new ArrayList<>();
         try (var statement = connection.createStatement();
@@ -332,19 +336,25 @@ public class TestMigrationSteps {
         return slots;
     }
 
-    /** Every pre-migration backup beside {@code file}, whatever version it was taken from. */
+    /**
+     * Every pre-migration backup beside {@code file}, whatever version it was taken from.
+     */
     private static File[] preMigrationBackups(File file) {
         return file.getParentFile().listFiles((dir, name) ->
                 name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
     }
 
-    /** The pre-migration backups {@code file} took while stored at {@code version}. */
+    /**
+     * The pre-migration backups {@code file} took while stored at {@code version}.
+     */
     private static File[] backupsOf(File file, int version) {
         return file.getParentFile().listFiles((dir, name) ->
                 name.startsWith(file.getName() + ".pre-v" + version + "-") && name.endsWith(".bak"));
     }
 
-    /** The last {@code count} version rows in insertion order. */
+    /**
+     * The last {@code count} version rows in insertion order.
+     */
     private static List<Integer> lastVersions(Connection connection, int count) throws SQLException {
         List<Integer> versions = new ArrayList<>();
         try (var statement = connection.createStatement();

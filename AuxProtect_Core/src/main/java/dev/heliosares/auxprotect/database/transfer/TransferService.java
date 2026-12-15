@@ -37,9 +37,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * on MySQL) and has to be rerun with {@code -confirm}.
  */
 public class TransferService {
-    /** Rows per insert batch; also the listener granularity. */
+    /**
+     * Rows per insert batch; also the listener granularity.
+     */
     private static final int BATCH_SIZE = TableCopier.DEFAULT_BATCH_SIZE;
-    /** A whole database copy may take a while; the connection is held for up to ten minutes. */
+    /**
+     * A whole database copy may take a while; the connection is held for up to ten minutes.
+     */
     private static final long TRANSFER_TIMEOUT_MS = 10L * 60L * 1000L;
 
     private final IAuxProtect plugin;
@@ -68,7 +72,9 @@ public class TransferService {
         FAILED
     }
 
-    /** Outcome of a transfer; message wording lives in the command layer. */
+    /**
+     * Outcome of a transfer; message wording lives in the command layer.
+     */
     public static final class TransferResult {
         private final Status status;
         private final Map<String, Long> rows;
@@ -111,17 +117,23 @@ public class TransferService {
             return status;
         }
 
-        /** Base table name to rows copied, in the order the tables were listed. */
+        /**
+         * Base table name to rows copied, in the order the tables were listed.
+         */
         public Map<String, Long> getRows() {
             return rows;
         }
 
-        /** Base names of tables that do not exist on the destination platform. */
+        /**
+         * Base names of tables that do not exist on the destination platform.
+         */
         public List<String> getSkipped() {
             return skipped;
         }
 
-        /** How many uids an import merged into another because the destination treats them as equal. */
+        /**
+         * How many uids an import merged into another because the destination treats them as equal.
+         */
         public int getMerged() {
             return merged;
         }
@@ -143,12 +155,16 @@ public class TransferService {
         }
     }
 
-    /** Writes the whole live database into a SQLite file under plugins/AuxProtect/database. */
+    /**
+     * Writes the whole live database into a SQLite file under plugins/AuxProtect/database.
+     */
     public TransferResult export(String fileName, boolean confirm) {
         return export(fileName, confirm, null);
     }
 
-    /** Like the two-argument export, reporting row progress to the sink when it is not null. */
+    /**
+     * Like the two-argument export, reporting row progress to the sink when it is not null.
+     */
     public TransferResult export(String fileName, boolean confirm, TransferProgress.Sink sink) {
         File directory = databaseDirectory();
         File target;
@@ -219,7 +235,9 @@ public class TransferService {
         return importFile(fileName, confirm, null);
     }
 
-    /** Like the two-argument import, reporting row progress to the sink when it is not null. */
+    /**
+     * Like the two-argument import, reporting row progress to the sink when it is not null.
+     */
     public TransferResult importFile(String fileName, boolean confirm, TransferProgress.Sink sink) {
         File directory = databaseDirectory();
         File source;
@@ -312,7 +330,9 @@ public class TransferService {
         }
     }
 
-    /** Checks both directions share, in the order the round prescribes. */
+    /**
+     * Checks both directions share, in the order the round prescribes.
+     */
     private TransferResult precheck(SQLManager sql) {
         if (requireMySQL && !sql.isMySQL()) {
             return TransferResult.of(Status.NOT_MYSQL, null);

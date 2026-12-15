@@ -1,6 +1,5 @@
 package dev.heliosares.auxprotect.database;
 
-import dev.heliosares.auxprotect.spigot.listeners.JobsListener;
 import org.bukkit.Location;
 
 public class JobsEntry extends SpigotDbEntry {

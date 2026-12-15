@@ -23,13 +23,19 @@ public final class InvDiffReconstruction {
     private InvDiffReconstruction() {
     }
 
-    /** A single diff row, as read from the database. */
+    /**
+     * A single diff row, as read from the database.
+     */
     public record DiffRow(int slot, Integer qty, Integer damage, byte[] blob) {
     }
 
-    /** The state a slot ends up in. A null qty means "leave the item's own amount alone". */
+    /**
+     * The state a slot ends up in. A null qty means "leave the item's own amount alone".
+     */
     public record SlotState(Integer qty, Integer damage, byte[] blob) {
-        /** A quantity of zero (or less) means the slot was emptied. */
+        /**
+         * A quantity of zero (or less) means the slot was emptied.
+         */
         public boolean emptied() {
             return qty != null && qty <= 0;
         }
@@ -69,7 +75,9 @@ public final class InvDiffReconstruction {
         return states;
     }
 
-    /** The item's amount to use: the diff's quantity when it has one, otherwise its own amount. */
+    /**
+     * The item's amount to use: the diff's quantity when it has one, otherwise its own amount.
+     */
     public static int resolveAmount(Integer qty, int ownAmount) {
         return qty == null ? ownAmount : qty;
     }

@@ -1,7 +1,5 @@
 package dev.heliosares.auxprotect.velocity;
 
-import dev.heliosares.auxprotect.utils.CommandRedaction;
-import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
@@ -10,8 +8,10 @@ import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.utils.CommandRedaction;
 import dev.heliosares.auxprotect.velocity.events.APCommandLoggedEvent;
 import dev.kshl.kshlib.exceptions.BusyException;
 

@@ -2,6 +2,7 @@ package dev.heliosares.auxprotect.utils;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;

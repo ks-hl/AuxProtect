@@ -1,7 +1,5 @@
 package dev.heliosares.auxprotect.spigot.listeners;
 
-import java.util.Collection;
-import dev.heliosares.auxprotect.utils.CommandRedaction;
 import dev.heliosares.auxprotect.adapters.message.ClickEvent;
 import dev.heliosares.auxprotect.adapters.message.GenericBuilder;
 import dev.heliosares.auxprotect.adapters.message.GenericTextColor;
@@ -16,6 +14,7 @@ import dev.heliosares.auxprotect.database.SingleItemEntry;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.spigot.APPlayerSpigot;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import dev.heliosares.auxprotect.utils.CommandRedaction;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import dev.kshl.kshlib.exceptions.BusyException;
@@ -37,10 +36,10 @@ import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
-import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerAnimationType;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -62,6 +61,7 @@ import org.bukkit.potion.PotionType;
 
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
@@ -429,7 +429,9 @@ public class PlayerListener implements Listener {
                 e.getRespawnLocation(), "", ""));
     }
 
-    /** The COMMAND entry for a command a player is about to run; arguments of hidden labels are replaced by ***. */
+    /**
+     * The COMMAND entry for a command a player is about to run; arguments of hidden labels are replaced by ***.
+     */
     static DbEntry commandEntry(Player player, String message, Collection<String> hidden) {
         return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.COMMAND, false,
                 player.getLocation(), CommandRedaction.redact(message, hidden), "");

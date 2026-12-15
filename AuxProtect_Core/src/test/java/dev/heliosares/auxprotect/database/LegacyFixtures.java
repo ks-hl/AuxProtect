@@ -9,12 +9,16 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Loads the real old-layout databases (and their two-hop reference results) from the test resources. */
+/**
+ * Loads the real old-layout databases (and their two-hop reference results) from the test resources.
+ */
 public final class LegacyFixtures {
     private LegacyFixtures() {
     }
 
-    /** Copies the SQLite fixture {@code /legacy/sqlite/<name>.db} into the directory and returns the copy. */
+    /**
+     * Copies the SQLite fixture {@code /legacy/sqlite/<name>.db} into the directory and returns the copy.
+     */
     public static File sqlite(String name, File directory) throws IOException {
         File out = new File(directory, name + ".db");
         try (InputStream in = LegacyFixtures.class.getResourceAsStream("/legacy/sqlite/" + name + ".db")) {
@@ -24,7 +28,9 @@ public final class LegacyFixtures {
         return out;
     }
 
-    /** Returns the SQL statements (one per line) of {@code /legacy/mysql/<name>.sql}. */
+    /**
+     * Returns the SQL statements (one per line) of {@code /legacy/mysql/<name>.sql}.
+     */
     public static List<String> mysql(String name) throws IOException {
         try (InputStream in = LegacyFixtures.class.getResourceAsStream("/legacy/mysql/" + name + ".sql")) {
             if (in == null) throw new IOException("Missing fixture " + name);

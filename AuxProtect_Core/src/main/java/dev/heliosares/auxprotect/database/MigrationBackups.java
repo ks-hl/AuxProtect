@@ -19,7 +19,9 @@ final class MigrationBackups {
     private final Connection connection;
     private final IAuxProtect plugin;
     private final int target;
-    /** The backup this start wrote, if any; pruning never removes it. */
+    /**
+     * The backup this start wrote, if any; pruning never removes it.
+     */
     @Nullable
     private File lastBackup;
 

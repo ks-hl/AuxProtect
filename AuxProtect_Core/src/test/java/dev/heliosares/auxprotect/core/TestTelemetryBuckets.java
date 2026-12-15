@@ -1,8 +1,8 @@
 package dev.heliosares.auxprotect.core;
 
-import static org.junit.Assert.assertEquals;
-
 import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
 
 public class TestTelemetryBuckets {
     private static final long D = 86_400_000L;
@@ -69,7 +69,7 @@ public class TestTelemetryBuckets {
 
     @Test
     public void autoPurge_vector0() {
-        assertEquals("autoPurge", "Off", TelemetryBuckets.autoPurge(false, 180*D, false));
+        assertEquals("autoPurge", "Off", TelemetryBuckets.autoPurge(false, 180 * D, false));
     }
 
     @Test
@@ -89,62 +89,62 @@ public class TestTelemetryBuckets {
 
     @Test
     public void autoPurge_vector4() {
-        assertEquals("autoPurge", "Under 30d", TelemetryBuckets.autoPurge(true, 14*D, false));
+        assertEquals("autoPurge", "Under 30d", TelemetryBuckets.autoPurge(true, 14 * D, false));
     }
 
     @Test
     public void autoPurge_vector5() {
-        assertEquals("autoPurge", "Under 30d", TelemetryBuckets.autoPurge(true, 29*D, false));
+        assertEquals("autoPurge", "Under 30d", TelemetryBuckets.autoPurge(true, 29 * D, false));
     }
 
     @Test
     public void autoPurge_vector6() {
-        assertEquals("autoPurge", "30-89d", TelemetryBuckets.autoPurge(true, 30*D, false));
+        assertEquals("autoPurge", "30-89d", TelemetryBuckets.autoPurge(true, 30 * D, false));
     }
 
     @Test
     public void autoPurge_vector7() {
-        assertEquals("autoPurge", "30-89d", TelemetryBuckets.autoPurge(true, 89*D, false));
+        assertEquals("autoPurge", "30-89d", TelemetryBuckets.autoPurge(true, 89 * D, false));
     }
 
     @Test
     public void autoPurge_vector8() {
-        assertEquals("autoPurge", "90-179d", TelemetryBuckets.autoPurge(true, 90*D, false));
+        assertEquals("autoPurge", "90-179d", TelemetryBuckets.autoPurge(true, 90 * D, false));
     }
 
     @Test
     public void autoPurge_vector9() {
-        assertEquals("autoPurge", "90-179d", TelemetryBuckets.autoPurge(true, 179*D, false));
+        assertEquals("autoPurge", "90-179d", TelemetryBuckets.autoPurge(true, 179 * D, false));
     }
 
     @Test
     public void autoPurge_vector10() {
-        assertEquals("autoPurge", "180d", TelemetryBuckets.autoPurge(true, 180*D, false));
+        assertEquals("autoPurge", "180d", TelemetryBuckets.autoPurge(true, 180 * D, false));
     }
 
     @Test
     public void autoPurge_vector11() {
-        assertEquals("autoPurge", "180d", TelemetryBuckets.autoPurge(true, 180*D + 3_600_000L, false));
+        assertEquals("autoPurge", "180d", TelemetryBuckets.autoPurge(true, 180 * D + 3_600_000L, false));
     }
 
     @Test
     public void autoPurge_vector12() {
-        assertEquals("autoPurge", "181-364d", TelemetryBuckets.autoPurge(true, 181*D, false));
+        assertEquals("autoPurge", "181-364d", TelemetryBuckets.autoPurge(true, 181 * D, false));
     }
 
     @Test
     public void autoPurge_vector13() {
-        assertEquals("autoPurge", "181-364d", TelemetryBuckets.autoPurge(true, 364*D, false));
+        assertEquals("autoPurge", "181-364d", TelemetryBuckets.autoPurge(true, 364 * D, false));
     }
 
     @Test
     public void autoPurge_vector14() {
-        assertEquals("autoPurge", "365d or more", TelemetryBuckets.autoPurge(true, 365*D, false));
+        assertEquals("autoPurge", "365d or more", TelemetryBuckets.autoPurge(true, 365 * D, false));
     }
 
     @Test
     public void autoPurge_vector15() {
-        assertEquals("autoPurge", "365d or more", TelemetryBuckets.autoPurge(true, 3650*D, false));
+        assertEquals("autoPurge", "365d or more", TelemetryBuckets.autoPurge(true, 3650 * D, false));
     }
 
     @Test

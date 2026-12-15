@@ -16,7 +16,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -314,7 +313,9 @@ public class TestTransferService {
         }
     }
 
-    /** A database exported from a populated plugin, copied out of the folder the plugin deletes. */
+    /**
+     * A database exported from a populated plugin, copied out of the folder the plugin deletes.
+     */
     private record Sample(File file, int sourceUid) {
     }
 
@@ -362,7 +363,9 @@ public class TestTransferService {
         return config.createConnection("jdbc:sqlite:" + file.getAbsolutePath());
     }
 
-    /** Rows in main, commands, chat and inventory through the plugin's own insert path. */
+    /**
+     * Rows in main, commands, chat and inventory through the plugin's own insert path.
+     */
     private static void populate(TestPlugin plugin, File live) throws Exception {
         plugin.add(new DbEntry(USER_ONE, EntryAction.SESSION, false, "target", "hello"));
         plugin.add(new DbEntry(USER_ONE, EntryAction.COMMAND, false, "/home", null));

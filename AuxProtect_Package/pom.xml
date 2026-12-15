@@ -61,7 +61,6 @@
                                 <includes>
                                     <include>dev.heliosares:**</include>
 
-                                    <include>org.json:json</include>
                                     <include>org.yaml:snakeyaml</include>
                                     <include>dev.kshl:KshLib-Open</include>
                                 </includes>

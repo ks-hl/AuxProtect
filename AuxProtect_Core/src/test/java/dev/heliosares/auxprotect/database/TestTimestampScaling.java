@@ -8,7 +8,9 @@ import java.sql.Connection;
 
 import static org.junit.Assert.assertEquals;
 
-/** Timestamps are scaled exactly once, into the snowflake domain everything else uses. */
+/**
+ * Timestamps are scaled exactly once, into the snowflake domain everything else uses.
+ */
 public class TestTimestampScaling {
 
     @Test

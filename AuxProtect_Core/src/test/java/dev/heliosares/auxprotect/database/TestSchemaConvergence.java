@@ -27,7 +27,9 @@ import static org.junit.Assert.assertFalse;
  */
 public class TestSchemaConvergence {
 
-    /** Non-AP tables the migration must leave in the same shape as a fresh install. */
+    /**
+     * Non-AP tables the migration must leave in the same shape as a fresh install.
+     */
     private static final Set<String> EXTRA_TABLES = Set.of("auxprotect_uids", "auxprotect_migration_tasks",
             "auxprotect_invdiff");
 

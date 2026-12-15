@@ -34,7 +34,9 @@ public final class Step22InvDiffKey implements MigrationStep {
                 + " qty INT, blobid BIGINT, damage INT, PRIMARY KEY (uid, time, slot))";
     }
 
-    /** The name of the non-unique (time, uid) index the purge relies on. */
+    /**
+     * The name of the non-unique (time, uid) index the purge relies on.
+     */
     public static String indexName(String table) {
         return "idx_" + table + INDEX_SUFFIX;
     }
@@ -78,7 +80,9 @@ public final class Step22InvDiffKey implements MigrationStep {
         ctx.getPlugin().info(message.toString());
     }
 
-    /** Whether the table already has a primary key, whatever its columns are. */
+    /**
+     * Whether the table already has a primary key, whatever its columns are.
+     */
     private static boolean hasPrimaryKey(Connection connection, String table) throws SQLException {
         try (ResultSet rs = connection.getMetaData().getPrimaryKeys(connection.getCatalog(), null, table)) {
             return rs.next();

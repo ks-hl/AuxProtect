@@ -13,7 +13,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/** Argument parsing for the transfer commands, and that their messages are shipped in en-us. */
+/**
+ * Argument parsing for the transfer commands, and that their messages are shipped in en-us.
+ */
 public class TestTransferCommandParser {
 
     @Test

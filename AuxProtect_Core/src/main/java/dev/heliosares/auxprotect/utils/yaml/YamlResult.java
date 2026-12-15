@@ -65,6 +65,7 @@ public record YamlResult<E>(String key, Optional<E> value, Optional<Object> rawV
     public <T> YamlResult<T> map(Function<E, T> mapper, String expectedType) {
         return new YamlResult<>(key(), value().map(mapper), rawValue(), expectedType);
     }
+
     public <T> YamlResult<T> flatMap(Function<E, Optional<T>> mapper, String expectedType) {
         return new YamlResult<>(key(), value().flatMap(mapper), rawValue(), expectedType);
     }

@@ -12,10 +12,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
 
-/** Compares a directly upgraded database with a two-hop reference through plain JDBC. */
+/**
+ * Compares a directly upgraded database with a two-hop reference through plain JDBC.
+ */
 public final class LegacyCompare {
     private static final List<String> ENTRY = List.of("main", "spam", "position", "inventory", "commands", "chat",
             "longterm", "transactions", "towny", "api", "abandoned", "xray", "invdiff");
@@ -24,7 +25,9 @@ public final class LegacyCompare {
     private LegacyCompare() {
     }
 
-    /** Returns the human-readable differences between the two databases; an empty list means equal. */
+    /**
+     * Returns the human-readable differences between the two databases; an empty list means equal.
+     */
     public static List<String> differences(Connection direct, Connection reference, String prefix, int keptShopRows,
                                            int extraTransactions) throws SQLException {
         List<String> out = new ArrayList<>();
@@ -118,7 +121,9 @@ public final class LegacyCompare {
         }
     }
 
-    /** Lower-cased column labels, or null when the table does not exist. */
+    /**
+     * Lower-cased column labels, or null when the table does not exist.
+     */
     private static List<String> columns(Connection c, String table) {
         try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM " + table + " LIMIT 0")) {
             ResultSetMetaData md = rs.getMetaData();

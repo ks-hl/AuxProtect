@@ -37,7 +37,9 @@ public class Language {
         reload();
     }
 
-    /** Test-only: forgets everything load() stored so other tests run with no language loaded. */
+    /**
+     * Test-only: forgets everything load() stored so other tests run with no language loaded.
+     */
     static void unloadForTests() {
         plugin = null;
         lang = null;
@@ -52,7 +54,9 @@ public class Language {
         warnedKeys.clear();
     }
 
-    /** Loads an in-memory config from the stream, or returns null when the resource does not exist. */
+    /**
+     * Loads an in-memory config from the stream, or returns null when the resource does not exist.
+     */
     @Nullable
     private static YamlConfig loadMemory(@Nullable InputStream in) throws IOException {
         if (in == null) return null;
@@ -383,7 +387,9 @@ public class Language {
         }
     }
 
-    /** Warns once per key per load that English text was used, unless the locale is en-us. */
+    /**
+     * Warns once per key per load that English text was used, unless the locale is en-us.
+     */
     private static void warnEnglish(String name) {
         if (plugin == null || "en-us".equals(getLocale())) return;
         if (warnedKeys.add(name)) {
