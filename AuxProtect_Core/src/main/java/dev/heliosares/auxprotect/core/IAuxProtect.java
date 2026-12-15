@@ -1,12 +1,15 @@
 package dev.heliosares.auxprotect.core;
 
+import dev.heliosares.auxprotect.adapters.message.GenericBuilder;
+import dev.heliosares.auxprotect.adapters.message.MessageBuilder;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.SQLManager;
+import jakarta.annotation.Nullable;
 
-import javax.annotation.Nullable;
 import java.io.File;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -42,10 +45,10 @@ public interface IAuxProtect {
 
     String getCommandAlias();
 
-    SenderAdapter getConsoleSender();
+    SenderAdapter<?, ?> getConsoleSender();
 
     @Nullable
-    SenderAdapter getSenderAdapter(String name);
+    SenderAdapter<?, ?> getSenderAdapter(String name);
 
     boolean isShuttingDown();
 
@@ -57,10 +60,14 @@ public interface IAuxProtect {
 
     String getPluginVersion();
 
+    /** Installed plugins as {@code name version (enabled|disabled)} lines. */
+    List<String> getPluginList();
+
     @Nullable
-    APPlayer<?> getAPPlayer(SenderAdapter sender);
+    APPlayer<?> getAPPlayer(SenderAdapter<?, ?> sender);
 
     String formatMoney(double amount);
+
     int queueSize();
 
     String getStackLog();
@@ -72,4 +79,16 @@ public interface IAuxProtect {
     void addRemoveEntryListener(Consumer<DbEntry> consumer, boolean add);
 
     void broadcast(String msg, APPermission node);
+
+    boolean doesWorldExist(String world);
+
+    Set<String> getWorlds();
+
+    boolean isPrimaryThread();
+
+    MessageBuilder getMessageBuilder();
+    Set<String> getEntityTypes();
+    Set<String> getItemTypes();
+    boolean isPrivate();
+    void setDefaultChatLogging(boolean enabled);
 }

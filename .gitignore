@@ -1,7 +1,7 @@
 **/target/
 /test_run/
 .idea*
-*.iml
+**/*.iml
 .classpath
 .project
 *.bat
@@ -9,3 +9,4 @@ test_run/
 dependency-reduced-pom.xml
 /AuxProtect_Private
 /AuxProtect_Private*
+.flattened-pom.xml

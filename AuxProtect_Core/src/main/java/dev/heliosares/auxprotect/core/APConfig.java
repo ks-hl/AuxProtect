@@ -1,83 +1,149 @@
 package dev.heliosares.auxprotect.core;
 
-import dev.heliosares.auxprotect.adapters.config.ConfigAdapter;
+import java.util.List;
+import java.util.Optional;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
 import dev.heliosares.auxprotect.utils.TimeUtil;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
+import lombok.Getter;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Scanner;
+import java.util.function.Supplier;
 
 public class APConfig {
 
     private IAuxProtect plugin;
+    @Getter
     private boolean inventoryOnWorldChange;
     private boolean checkforupdates;
+    @Getter
     private long posInterval;
+    @Getter
     private long inventoryInterval;
+    @Getter
     private long inventoryDiffInterval;
+    @Getter
     private long moneyInterval;
+    @Getter
     private long townBankInterval;
+    @Getter
     private long nationBankInterval;
+    @Getter
     private boolean overrideCommands;
     private boolean logIncrementalPosition;
     private boolean disableVacuum;
+    @Getter
     private boolean consoleSQL;
+    @Getter
     private boolean sessionLogIP;
+    @Getter
     private boolean skipRowCount;
+    @Getter
+    private int migrationBackupRetentionDays;
+    @Getter
+    private boolean skipMigrationBackup;
+    @Getter
+    private boolean migrationFreeSpaceCheck;
+    @Getter
+    private List<String> hiddenCommandArguments;
     private KeyUtil key;
-    private ConfigAdapter config;
+    @Getter
+    private YamlConfig config;
+    @Getter
     private int debug;
     private boolean mysql;
+    @Getter
     private String host;
+    @Getter
     private String port;
+    @Getter
     private String user;
+    @Getter
     private String pass;
+    @Getter
     private String database;
     private String tablePrefix;
+    @Getter
     private long autoPurgePeriodicity;
+    /**
+     * The parsed AutoPurge.default retention in milliseconds, -1 when it is off or invalid.
+     */
+    @Getter
+    private long autoPurgeDefaultInterval;
+    /**
+     * Whether AutoPurge is enabled, the default retention is off, and at least one table has its own retention.
+     * The lookups table's built-in 90d retention does not count: it applies even when the owner set no table.
+     */
+    @Getter
+    private boolean autoPurgePerTable;
+    @Getter
     private boolean demoMode;
+    @Getter
     private boolean sanitizeUnicode;
+    @Getter
+    private boolean indexing;
+    @Getter
+    private boolean migrateDataNormalization;
 
-    public void load(IAuxProtect plugin, ConfigAdapter config) throws IOException {
+    /**
+     * Reads a value as text, also when the file holds a number or boolean (such as a numeric password).
+     */
+    static Optional<String> text(YamlConfig config, String key) {
+        return config.get(key)
+                .filter(o -> o instanceof String || o instanceof Number || o instanceof Boolean)
+                .map(String::valueOf);
+    }
+
+    public void load(IAuxProtect plugin, File file, Supplier<InputStream> streamSupplier) throws IOException {
         this.plugin = plugin;
-        this.config = config;
+        this.config = new YamlConfig(file, streamSupplier);
         reload();
     }
 
     public void reload() throws IOException {
         config.load();
         loadKey(plugin);
-        this.debug = config.getInt("debug", 0);
-        checkforupdates = config.getBoolean("checkforupdates", true);
-        mysql = config.getBoolean("MySQL.use", false);
+        this.debug = config.getInt("debug").orElse(0);
+        checkforupdates = config.getBoolean("checkforupdates").orElse(true);
+        mysql = config.getBoolean("MySQL.use").orElse(false);
         if (mysql) {
-            user = config.getString("MySQL.username", "");
-            pass = config.getString("MySQL.password", "");
-            host = config.getString("MySQL.host", "localhost");
-            port = config.getString("MySQL.port", "3306");
-            database = config.getString("MySQL.database", "database");
-            tablePrefix = config.getString("MySQL.table-prefix");
+            user = text(config, "MySQL.username").orElse("");
+            pass = text(config, "MySQL.password").orElse("");
+            host = text(config, "MySQL.host").orElse("localhost");
+            port = text(config, "MySQL.port").orElse("3306");
+            database = text(config, "MySQL.database").orElse("database");
+            tablePrefix = text(config, "MySQL.table-prefix").orElse("");
         } else {
-            disableVacuum = config.getBoolean("disablevacuum", false);
+            disableVacuum = config.getBoolean("disablevacuum").orElse(false);
         }
-        consoleSQL = config.getBoolean("ConsoleSQLCommands", false);
-        if (config.getPlatform() == PlatformType.SPIGOT) {
-            overrideCommands = config.getBoolean("OverrideCommands");
-            inventoryOnWorldChange = config.getBoolean("Actions.inventory.WorldChange", false);
-            posInterval = config.getLong("Actions.pos.Interval", 10000);
-            inventoryInterval = config.getLong("Actions.inventory.Interval", 3600000);
-            inventoryDiffInterval = config.getLong("Actions.inventory.Diff-Interval", 0);
-            moneyInterval = config.getLong("Actions.money.Interval", 60000);
-            townBankInterval = config.getLong("Actions.townbank.Interval", 5000);
-            nationBankInterval = config.getLong("Actions.nationbank.Interval", 5000);
-            logIncrementalPosition = config.getBoolean("Actions.pos.Incremental", false);
+        consoleSQL = config.getBoolean("ConsoleSQLCommands").orElse(false);
+        if (plugin.getPlatform().getLevel() == PlatformType.Level.SERVER) {
+            overrideCommands = config.getBoolean("OverrideCommands").orElse(false);
+            inventoryOnWorldChange = config.getBoolean("Actions.inventory.WorldChange").orElse(false);
+            posInterval = config.getLong("Actions.pos.Interval").orElse(10000L);
+            inventoryInterval = config.getLong("Actions.inventory.Interval").orElse(3600000L);
+            inventoryDiffInterval = config.getLong("Actions.inventory.Diff-Interval").orElse(0L);
+            moneyInterval = config.getLong("Actions.money.Interval").orElse(60000L);
+            // The shipped keys are townbalance/nationbalance; townbank/nationbank are the old names.
+            townBankInterval = config.getLong("Actions.townbalance.Interval")
+                    .or(() -> config.getLong("Actions.townbank.Interval")).orElse(5000L);
+            nationBankInterval = config.getLong("Actions.nationbalance.Interval")
+                    .or(() -> config.getLong("Actions.nationbank.Interval")).orElse(5000L);
+            logIncrementalPosition = config.getBoolean("Actions.pos.Incremental").orElse(false);
         }
-        sanitizeUnicode = config.getBoolean("SanitizeUnicode");
-        sessionLogIP = config.getBoolean("Actions.session.LogIP", true);
-        skipRowCount = config.getBoolean("SkipRowCount", false);
+        sanitizeUnicode = config.getBoolean("SanitizeUnicode").orElse(false);
+        sessionLogIP = config.getBoolean("Actions.session.LogIP").orElse(true);
+        hiddenCommandArguments = config.getStringList("Actions.command.Hide-Arguments")
+                .orElse(List.of("login", "l", "log", "register", "reg", "changepassword", "changepass", "cp", "unregister"));
+        skipRowCount = config.getBoolean("SkipRowCount").orElse(false);
+        migrationBackupRetentionDays = config.getInt("MigrationBackupRetentionDays").orElse(30);
+        skipMigrationBackup = config.getBoolean("SkipMigrationBackup").orElse(false);
+        migrationFreeSpaceCheck = config.getBoolean("MigrationFreeSpaceCheck").orElse(true);
         for (EntryAction action : EntryAction.values()) {
             if (!action.exists()) {
                 action.setEnabled(false);
@@ -87,34 +153,47 @@ public class APConfig {
                 action.setEnabled(true);
                 continue;
             }
-            boolean enabled = config.getBoolean("Actions." + action.toString().toLowerCase() + ".Enabled", true);
-            boolean priority = config.getBoolean("Actions." + action.toString().toLowerCase() + ".LowestPriority",
-                    false);
+            boolean enabled = config.getBoolean("Actions." + action.toString().toLowerCase() + ".Enabled").orElse(true);
+            boolean priority = config.getBoolean("Actions." + action.toString().toLowerCase() + ".LowestPriority").orElse(false);
             action.setEnabled(enabled);
             action.setLowestpriority(priority);
             config.set("Actions." + action.toString().toLowerCase() + ".Enabled", enabled);
         }
 
-        if (config.getBoolean("AutoPurge.Enabled")) {
-            autoPurgePeriodicity = TimeUtil.stringToMillis(config.getString("AutoPurge.periodicity"));
+        autoPurgePeriodicity = 0;
+        if (config.getBoolean("AutoPurge.Enabled").orElse(false)) {
+            autoPurgePeriodicity = TimeUtil.stringToMillis(text(config, "AutoPurge.periodicity").orElse(""));
         }
-        long autopurgeinterval = getAutoPurgeInterval("default", -1);
+        long autopurgeinterval = getAutoPurgeInterval("default", -1, "default");
+        autoPurgeDefaultInterval = autopurgeinterval;
+        autoPurgePerTable = false;
         for (Table table : Table.values()) {
             if (table.exists(plugin) && table.canPurge()) {
-                long purge = getAutoPurgeInterval("Table." + table.getName(), autopurgeinterval);
+                long purge = getAutoPurgeInterval("Table." + table.getName(), autopurgeinterval,
+                        table == Table.AUXPROTECT_LOOKUPS ? "90d" : "default");
+                if (getAutoPurgePeriodicity() > 0 && autopurgeinterval <= 0 && purge > 0
+                        && table != Table.AUXPROTECT_LOOKUPS) {
+                    autoPurgePerTable = true;
+                }
                 if (getAutoPurgePeriodicity() > 0) { // Checking here instead of at the beginning allows defaults to be set at first
                     // run
                     table.setAutoPurgeInterval(purge);
                 }
             }
         }
-        demoMode = config.getBoolean("demomode", false);
+        demoMode = config.getBoolean("demomode").orElse(false);
+        indexing = config.getBoolean("Indexing").orElse(false);
+        migrateDataNormalization = config.getBoolean("MigrateDataNormalization").orElse(false);
         config.save();
     }
 
-    private long getAutoPurgeInterval(String table, long autopurgeinterval) {
-        String interval = config.getString("AutoPurge." + table);
-        if (interval == null) interval = "default";
+    /**
+     * The purge interval for one config key, written back as {@code missingDefault} when the key is
+     * absent so the shipped value is visible in config.yml.
+     */
+    private long getAutoPurgeInterval(String table, long autopurgeinterval, String missingDefault) {
+        String interval = text(config, "AutoPurge." + table).orElse(null);
+        if (interval == null) interval = missingDefault;
         config.set("AutoPurge." + table, interval);
         if (interval.equalsIgnoreCase("off") || interval.equals("-1") || interval.equals("0")) {
             return -1;
@@ -150,10 +229,6 @@ public class APConfig {
                 plugin.info("Invalid donor key");
                 return;
             }
-            if (isPrivate()) {
-                plugin.info("Private key!");
-                return;
-            }
             if (isDonor()) {
                 plugin.info("Valid donor key!");
                 return;
@@ -162,42 +237,8 @@ public class APConfig {
         plugin.info("No donor key");
     }
 
-    public boolean isInventoryOnWorldChange() {
-        return inventoryOnWorldChange;
-    }
-
     public boolean shouldCheckForUpdates() {
         return checkforupdates;
-    }
-
-    public long getPosInterval() {
-        return posInterval;
-    }
-
-    public long getInventoryInterval() {
-        return inventoryInterval;
-    }
-
-    public long getInventoryDiffInterval() {
-        return inventoryDiffInterval;
-    }
-
-    public long getMoneyInterval() {
-        return moneyInterval;
-    }
-
-    public long getTownBankInterval() {
-        return townBankInterval;
-    }
-
-    public long getNationBankInterval() {
-        return nationBankInterval;
-    }
-
-    public boolean isPrivate() {
-        if (key == null)
-            return false;
-        return key.isPrivate();
     }
 
     public boolean isDonor() {
@@ -210,42 +251,10 @@ public class APConfig {
         return key.getKeyHolder();
     }
 
-    public boolean isOverrideCommands() {
-        return overrideCommands;
-    }
-
-    public ConfigAdapter getConfig() {
-        return config;
-    }
-
-    public int getDebug() {
-        return debug;
-    }
-
     public void setDebug(int debug) throws IOException {
         this.debug = debug;
         config.set("debug", debug);
         config.save();
-    }
-
-    public String getHost() {
-        return host;
-    }
-
-    public String getPort() {
-        return port;
-    }
-
-    public String getUser() {
-        return user;
-    }
-
-    public String getPass() {
-        return pass;
-    }
-
-    public String getDatabase() {
-        return database;
     }
 
     public boolean isMySQL() {
@@ -259,10 +268,6 @@ public class APConfig {
         return tablePrefix;
     }
 
-    public long getAutoPurgePeriodicity() {
-        return autoPurgePeriodicity;
-    }
-
     public boolean doLogIncrementalPosition() {
         return logIncrementalPosition;
     }
@@ -271,23 +276,4 @@ public class APConfig {
         return disableVacuum;
     }
 
-    public boolean isDemoMode() {
-        return demoMode;
-    }
-
-    public boolean isSessionLogIP() {
-        return sessionLogIP;
-    }
-
-    public boolean isSanitizeUnicode() {
-        return sanitizeUnicode;
-    }
-
-    public boolean isSkipRowCount() {
-        return skipRowCount;
-    }
-
-    public boolean isConsoleSQL() {
-        return consoleSQL;
-    }
 }

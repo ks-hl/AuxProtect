@@ -1,6 +1,5 @@
 package dev.heliosares.auxprotect.api;
 
-import dev.heliosares.auxprotect.bungee.AuxProtectBungee;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
@@ -8,23 +7,25 @@ import dev.heliosares.auxprotect.database.LookupManager;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.exceptions.AlreadyExistsException;
 import dev.heliosares.auxprotect.exceptions.BusyException;
-import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
-import dev.heliosares.auxprotect.utils.SQLConsumer;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.sql.SQLException;
 import java.util.function.Consumer;
 
+/**
+ * Static API entry point for AuxProtect. On Spigot the same instance is also available from
+ * Bukkit's ServicesManager as {@link IAuxProtect}.
+ */
 @SuppressWarnings("unused")
 public final class AuxProtectAPI {
 
-    private static IAuxProtect instance;
+    private static volatile IAuxProtect instance;
 
     /**
      * Returns the instance of {@link IAuxProtect} for the given platform.
      *
-     * @return The IAuxProtect instance, can be {@link AuxProtectSpigot} or {@link AuxProtectBungee}
+     * @return The IAuxProtect instance, dependent on the platform
      */
     @Nonnull
     public static IAuxProtect getInstance() {
@@ -33,14 +34,26 @@ public final class AuxProtectAPI {
         throw new RuntimeException("AuxProtect not initialized");
     }
 
-    public static void setInstance(IAuxProtect plugin) {
-        if (instance != null && !(plugin instanceof AuxProtectSpigot) && !(plugin instanceof AuxProtectBungee)) {
+    /**
+     * Sets the API instance. Internal; called by AuxProtect's own entry points only.
+     *
+     * @param plugin The plugin instance to expose through the API.
+     */
+    public static synchronized void setInstance(IAuxProtect plugin) {
+        if (instance != null) {
             throw new IllegalStateException("Instance already set");
         }
         if (!plugin.getClass().getPackageName().startsWith("dev.heliosares.auxprotect.")) {
             throw new IllegalArgumentException("Can not set instance of plugin with non-AuxProtect instance");
         }
         instance = plugin;
+    }
+
+    /** Clears the API instance only when called by the plugin that currently owns it. */
+    public static void clearInstance(IAuxProtect plugin) {
+        if (instance == plugin) {
+            instance = null;
+        }
     }
 
     /**
@@ -53,8 +66,7 @@ public final class AuxProtectAPI {
     }
 
     /**
-     * Gets the {@link SQLManager}. This can be used to do various SQL operations. Use {@link SQLManager#execute(SQLConsumer, long)} or similar method.
-     * {@link SQLConsumer} is a {@link FunctionalInterface}
+     * Gets the {@link SQLManager}. This can be used to do various SQL operations.
      */
     public static SQLManager getSQLManager() {
         return getInstance().getSqlManager();
@@ -85,6 +97,7 @@ public final class AuxProtectAPI {
         getInstance().addRemoveEntryListener(consumer, false);
     }
 
+    /** Logs an informational message through the plugin, or to stdout when unset. */
     public static void info(String msg) {
         try {
             getInstance().info(msg);
@@ -94,6 +107,7 @@ public final class AuxProtectAPI {
         System.out.println(msg);
     }
 
+    /** Logs a debug message through the plugin, or to stdout when unset. */
     public static void debug(String msg) {
         try {
             getInstance().debug(msg);
@@ -103,6 +117,7 @@ public final class AuxProtectAPI {
         System.out.println(msg);
     }
 
+    /** Logs a debug message at the given verbosity through the plugin, or to stdout when unset. */
     public static void debug(String msg, int verb) {
         try {
             getInstance().debug(msg, verb);
@@ -112,6 +127,7 @@ public final class AuxProtectAPI {
         System.out.println("[DEBUG " + verb + "] " + msg);
     }
 
+    /** Logs a warning through the plugin, or to stderr when unset. */
     public static void warning(String msg) {
         try {
             getInstance().warning(msg);
@@ -121,6 +137,7 @@ public final class AuxProtectAPI {
         System.err.println(msg);
     }
 
+    /** Prints a throwable through the plugin, or to stderr when unset. */
     public static void print(Throwable throwable) {
         try {
             getInstance().print(throwable);
@@ -157,6 +174,10 @@ public final class AuxProtectAPI {
      */
 
     public static synchronized EntryAction createAction(@Nonnull String plugin, @Nonnull String key, @Nonnull String ntext, @Nullable String ptext) throws AlreadyExistsException, SQLException, BusyException {
-        return getSQLManager().createAction(plugin, key, ntext, ptext);
+        try {
+            return getSQLManager().createAction(plugin, key, ntext, ptext);
+        } catch (dev.kshl.kshlib.exceptions.BusyException e) {
+            throw BusyException.wrap(e);
+        }
     }
 }

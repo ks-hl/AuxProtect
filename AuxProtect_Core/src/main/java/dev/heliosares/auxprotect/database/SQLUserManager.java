@@ -1,17 +1,27 @@
 package dev.heliosares.auxprotect.database;
 
 import dev.heliosares.auxprotect.core.IAuxProtect;
-import dev.heliosares.auxprotect.exceptions.BusyException;
 import dev.heliosares.auxprotect.utils.BidiMapCache;
+import dev.kshl.kshlib.exceptions.BusyException;
 
-import java.sql.*;
-import java.util.*;
-import java.util.concurrent.CompletableFuture;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class SQLUserManager {
     private final IAuxProtect plugin;
     private final SQLManager sql;
-    private final BidiMapCache<Integer, String> uuids = new BidiMapCache<>(300000L, 300000L, true);
     private final BidiMapCache<Integer, String> usernames = new BidiMapCache<>(300000L, 300000L, true);
 
     public SQLUserManager(IAuxProtect plugin, SQLManager sql) {
@@ -20,51 +30,51 @@ public class SQLUserManager {
     }
 
     public void updateUsernameAndIP(UUID uuid, String name, String ip) throws SQLException, BusyException {
-        final int uid = this.getUIDFromUUID("$" + uuid, true, true);
+        Objects.requireNonNull(uuid, "UUID cannot be null");
+        Objects.requireNonNull(name, "Username cannot be null");
+        Objects.requireNonNull(ip, "IP cannot be null");
+
+        final int uid = this.getUID("$" + uuid, true);
         if (uid <= 0) {
             return;
         }
         usernames.put(uid, name);
-        sql.execute(connection -> {
-            String newestusername = null;
-            long newestusernametime = 0;
-            boolean newip = true;
-            String stmt = "SELECT * FROM " + Table.AUXPROTECT_LONGTERM + " WHERE uid=?;";
-            plugin.debug(stmt, 3);
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt)) {
-                pstmt.setInt(1, uid);
-                try (ResultSet results = pstmt.executeQuery()) {
-                    while (results.next()) {
-                        String target = results.getString("target");
-                        if (target == null) {
-                            continue;
-                        }
-                        long time = results.getLong("time");
-                        int action_id = results.getInt("action_id");
-                        if (action_id == EntryAction.IP.id) {
-                            if (target.equals(ip)) {
-                                newip = false;
-                            }
-                        } else if (action_id == EntryAction.USERNAME.id) {
-                            if (time > newestusernametime) {
-                                newestusername = target;
-                                newestusernametime = time;
-                            }
-                        }
-                    }
+        sql.executeTransaction(connection -> {
+            if (EntryAction.IP.isEnabled()) {
+                int ipID = getUID(connection, ip, true);
+                // Record the address only when this player has none for it yet. The query is scoped to
+                // the player: another player's row must not suppress this one's.
+                if (!sql.query(connection, "SELECT 1 FROM " + Table.AUXPROTECT_LONGTERM
+                        + " WHERE target_id=? AND uid=? AND action_id=?", ResultSet::next, ipID, uid, EntryAction.IP.id)) {
+                    plugin.add(new DbEntry("$" + uuid, EntryAction.IP, false, ip, ""));
                 }
             }
-            if (newip) {
-                plugin.add(new DbEntry("$" + uuid, EntryAction.IP, false, ip, ""));
-            }
-            if (!name.equalsIgnoreCase(newestusername)) {
-                plugin.debug("New username: " + name + " for " + newestusername);
+            String stmt = String.format("""
+                    SELECT value
+                    FROM %s
+                    LEFT JOIN %s AS u
+                        ON u.id=target_id
+                    WHERE
+                        uid=?
+                        AND action_id=?
+                    ORDER BY time DESC
+                    LIMIT 1
+                    """, Table.AUXPROTECT_LONGTERM, Table.AUXPROTECT_UIDS);
+            // A player with no username row at all still has to have the name recorded, so an
+            // absent row means "insert".
+            if (sql.query(connection, stmt, rs -> !rs.next() || !name.equalsIgnoreCase(rs.getString(1)), uid, EntryAction.USERNAME.id)) {
                 plugin.add(new DbEntry("$" + uuid, EntryAction.USERNAME, false, name, ""));
             }
         }, 300000L);
     }
 
-    public String getUsernameFromUID(int uid, boolean wait) throws SQLException, BusyException {
+    public String getUsernameFromUID(int uid) throws SQLException, BusyException {
+        return sql.execute(connection -> {
+            return getUsernameFromUID(connection, uid);
+        }, 3000L);
+    }
+
+    public String getUsernameFromUID(Connection connection, int uid) throws SQLException {
         if (uid < 0) {
             return null;
         }
@@ -74,161 +84,128 @@ public class SQLUserManager {
         if (usernames.containsKey(uid)) {
             return usernames.get(uid);
         }
-        /*
-         * if (plugin.isBungee()) { return uuid; } else { OfflinePlayer player =
-         * Bukkit.getOfflinePlayer(UUID.fromString(uuid.substring(1))); if (player !=
-         * null) { usernames.put(uuid, player.getName()); return player.getName
-         */
 
-        String stmt = "SELECT * FROM " + Table.AUXPROTECT_LONGTERM
-                + " WHERE action_id=? AND uid=?\nORDER BY time DESC\nLIMIT 1;";
-        plugin.debug(stmt, 3);
-        return sql.executeReturn(connection -> {
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt)) {
-                pstmt.setInt(1, EntryAction.USERNAME.id);
-                pstmt.setInt(2, uid);
-                try (ResultSet results = pstmt.executeQuery()) {
-                    if (results.next()) {
-                        String username = results.getString("target");
-                        plugin.debug("Resolved UID " + uid + " to " + username, 5);
-                        if (username != null) {
-                            usernames.put(uid, username);
-                            return username;
-                        }
-                    }
-                }
+        return sql.query(connection, String.format("""
+                SELECT value FROM %s
+                LEFT JOIN %s AS u ON u.id=target_id
+                WHERE
+                    action_id=?
+                    AND uid=?
+                ORDER BY time DESC
+                LIMIT 1
+                """, Table.AUXPROTECT_LONGTERM, Table.AUXPROTECT_UIDS), rs -> {
+            if (!rs.next()) return null;
+
+            String username = rs.getString(1);
+            plugin.debug("Resolved UID " + uid + " to " + username, 2);
+            if (username != null) {
+                usernames.put(uid, username);
             }
-            return null;
-        }, wait ? 300000L : 3000L, String.class);
+            return username;
+        }, EntryAction.USERNAME.id, uid);
     }
 
-    public HashMap<Long, String> getUsernamesFromUID(int uid, boolean wait) throws SQLException, BusyException {
-        HashMap<Long, String> out = new HashMap<>();
-        String stmt = "SELECT * FROM " + Table.AUXPROTECT_LONGTERM + " WHERE action_id=? AND uid=?;";
-        plugin.debug(stmt, 3);
-        sql.execute(connection -> {
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt)) {
-                pstmt.setInt(1, EntryAction.USERNAME.id);
-                pstmt.setInt(2, uid);
-                try (ResultSet results = pstmt.executeQuery()) {
-                    while (results.next()) {
-                        long time = results.getLong("time");
-                        String username = results.getString("target");
-                        if (username != null) {
-                            out.put(time, username);
-                        }
-                    }
+    public long getJoinTime(int uid) throws SQLException, BusyException {
+        return sql.query("SELECT MIN(time) FROM " + Table.AUXPROTECT_LONGTERM + " WHERE uid=?", rs -> {
+            if (!rs.next()) return 0L;
+            return rs.getLong(1);
+        }, 3000L, uid) / Snowflake.COUNTER_FACTOR;
+    }
+
+    /**
+     * Resolves the earliest logged time for many uids at once, in grouped queries of bounded size.
+     *
+     * @return uid to join time in milliseconds, the same unit as {@link #getJoinTime(int)}; a uid
+     * with no rows is absent
+     */
+    public Map<Integer, Long> getJoinTimes(Collection<Integer> uids) throws SQLException, BusyException {
+        Map<Integer, Long> out = new HashMap<>();
+        if (uids == null || uids.isEmpty()) return out;
+        List<Integer> all = new ArrayList<>(uids);
+        for (int start = 0; start < all.size(); start += 500) {
+            List<Integer> chunk = all.subList(start, Math.min(start + 500, all.size()));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            String query = "SELECT uid, MIN(time) FROM " + Table.AUXPROTECT_LONGTERM
+                    + " WHERE uid IN (" + placeholders + ") GROUP BY uid";
+            sql.query(query, rs -> {
+                while (rs.next()) {
+                    out.put(rs.getInt(1), rs.getLong(2) / Snowflake.COUNTER_FACTOR);
                 }
-            }
-        }, wait ? 300000L : 3000L);
+                return null;
+            }, 3000L, chunk.toArray());
+        }
         return out;
     }
 
-    public int getUIDFromUsername(String username, boolean wait) throws SQLException, BusyException {
-        if (username == null) {
-            return -1;
-        }
-        if (usernames.containsValue(username)) {
-            return usernames.getKey(username);
-        }
-        String stmt = "SELECT * FROM " + Table.AUXPROTECT_LONGTERM
-                + " WHERE action_id=? AND target_hash=?\nORDER BY time DESC\nLIMIT 1;";
-        plugin.debug(stmt, 3);
-
-        return sql.executeReturn(connection -> {
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt)) {
-                pstmt.setInt(1, EntryAction.USERNAME.id);
-                pstmt.setInt(2, username.toLowerCase().hashCode());
-                try (ResultSet results = pstmt.executeQuery()) {
-                    while (results.next()) {
-                        String username_ = results.getString("target");
-                        if (username_ == null || !username_.equalsIgnoreCase(username)) continue;
-                        int uid = results.getInt("uid");
-                        if (uid > 0) {
-                            plugin.debug("Resolved username " + username_ + " to UID " + uid, 5);
-                            usernames.put(uid, username_);
-                            return uid;
-                        }
-                    }
-                }
-            }
-            plugin.debug("Unknown UID for " + username, 3);
-            return -1;
-        }, wait ? 300000L : 3000L, Integer.class);
+    public int getUID(String value, boolean insert) throws SQLException, BusyException {
+        if (value == null || value.equalsIgnoreCase("#null")) return -1;
+        if (value.isBlank()) return 0;
+        return sql.getUidManager().getIDOpt(value, insert).orElse(-1);
     }
 
-    public int getUIDFromUUID(String uuid, boolean wait) throws SQLException, BusyException {
-        return getUIDFromUUID(uuid, false, wait);
+    public int getUID(Connection connection, String value, boolean insert) throws SQLException {
+        if (value == null || value.equalsIgnoreCase("#null")) return -1;
+        if (value.isBlank()) return 0;
+        return sql.getUidManager().getIDOpt(connection, value, insert).orElse(-1);
     }
 
-    public int getUIDFromUUID(String uuid, boolean insert, boolean wait) throws SQLException, BusyException {
-        if (uuid == null || uuid.equalsIgnoreCase("#null")) {
-            return -1;
-        }
-        if (uuid.isEmpty()) {
-            return 0;
-        }
-        uuid = uuid.toLowerCase();
-        if (uuids.containsValue(uuid)) {
-            return uuids.getKey(uuid);
-        }
-
-        String stmt = "SELECT * FROM " + Table.AUXPROTECT_UIDS + " WHERE hash=?;";
-        plugin.debug(stmt, 3);
-        final String stmt_ = stmt;
-        final String uuid_ = uuid;
-
-        CompletableFuture<Integer> uidHolder = new CompletableFuture<>();
-        sql.execute(connection -> {
-            try (PreparedStatement pstmt = connection.prepareStatement(stmt_)) {
-                pstmt.setInt(1, uuid_.hashCode());
-                try (ResultSet results = pstmt.executeQuery()) {
-                    while (results.next()) {
-                        if (!results.getString("uuid").equals(uuid_)) continue;
-                        int uid = results.getInt("uid");
-                        uuids.put(uid, uuid_);
-                        uidHolder.complete(uid);
-                    }
-                }
-            }
-        }, wait ? 300000L : 3000L);
-        if (uidHolder.isDone()) return uidHolder.getNow(-1);
-
-        if (insert) {
-            stmt = "INSERT INTO " + Table.AUXPROTECT_UIDS + " (uuid,hash) VALUES (?,?)";
-            int uid = sql.executeReturnGenerated(stmt, uuid_, uuid_.hashCode());
-            uuids.put(uid, uuid_);
-            plugin.debug("New UUID: " + uuid_ + ":" + uid, 1);
-            sql.incrementRows();
-            return uid;
-        }
-        return -1;
+    public int getUIDFromUsernameID(int nameID) throws SQLException, BusyException {
+        if (nameID <= 0) return -1;
+        return sql.query("SELECT uid FROM " + Table.AUXPROTECT_LONGTERM + " WHERE target_id=? AND action_id=? ORDER BY time DESC LIMIT 1", rs -> {
+            if (!rs.next()) return -1;
+            return rs.getInt("uid");
+        }, 3000L, nameID, EntryAction.USERNAME.id);
     }
 
-    public String getUUIDFromUID(int uid, boolean wait) throws SQLException, BusyException {
+    /**
+     * Resolves a username, a bare uuid string, or a "$uuid" string to a player uid.
+     *
+     * @param name the username or uuid to resolve
+     * @return the player uid, or -1 when the name does not resolve to a player
+     */
+    public int getUIDFromUsername(String name) throws SQLException, BusyException {
+        if (name == null || name.isBlank()) return -1;
+        if (name.startsWith("$")) return getUID(name, false);
+        try {
+            return getUID("$" + UUID.fromString(name), false);
+        } catch (IllegalArgumentException ignored) {
+            // Not a uuid, fall through to the username lookup.
+        }
+        int nameID = getUID(name, false);
+        if (nameID <= 0) {
+            // Nothing matches exactly: retry ignoring capitals (lookups only).
+            return sql.query("SELECT l.uid FROM " + Table.AUXPROTECT_LONGTERM + " l JOIN "
+                    + sql.getUidManager().getTableName() + " n ON n.id = l.target_id"
+                    + " WHERE lower(n.value)=lower(?) AND l.action_id=? ORDER BY l.time DESC LIMIT 1", rs -> {
+                if (!rs.next()) return -1;
+                return rs.getInt("uid");
+            }, 3000L, name, EntryAction.USERNAME.id);
+        }
+        return getUIDFromUsernameID(nameID);
+    }
+
+    /**
+     * Finds every uid-table id whose value equals the given one ignoring capitals.
+     *
+     * @param value the name to match; empty result for null, blank, or values starting with $ or #
+     */
+    public List<Integer> getUIDsIgnoringCase(String value) throws SQLException, BusyException {
+        if (value == null || value.isBlank() || value.startsWith("$") || value.startsWith("#")) return List.of();
+        return sql.query("SELECT id FROM " + sql.getUidManager().getTableName() + " WHERE lower(value)=lower(?)", rs -> {
+            List<Integer> ids = new ArrayList<>();
+            while (rs.next()) ids.add(rs.getInt("id"));
+            return ids;
+        }, 3000L, value);
+    }
+
+    public String getUUIDFromUID(int uid) throws SQLException, BusyException {
         if (uid < 0) {
             return "#null";
         }
         if (uid == 0) {
             return "";
         }
-        if (uuids.containsKey(uid)) {
-            return uuids.get(uid);
-        }
-        return sql.executeReturn(connection -> {
-            try (Statement statement = connection.createStatement()) {
-                String stmt = "SELECT * FROM " + Table.AUXPROTECT_UIDS + " WHERE uid=" + uid;
-                plugin.debug(stmt, 3);
-                try (ResultSet results = statement.executeQuery(stmt)) {
-                    if (results.next()) {
-                        String uuid = results.getString("uuid");
-                        uuids.put(uid, uuid);
-                        return uuid;
-                    }
-                }
-            }
-            return null;
-        }, wait ? 300000L : 3000L, String.class);
+        return sql.getUidManager().getValueOpt(uid).orElse(null);
     }
 
     public Collection<String> getCachedUsernames() {
@@ -239,18 +216,10 @@ public class SQLUserManager {
         if (uid <= 0) {
             return null;
         }
-        return sql.executeReturn(connection -> {
-            try (PreparedStatement stmt = connection
-                    .prepareStatement("SELECT * FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?")) {
-                stmt.setInt(1, uid);
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        return sql.getBlob(rs, "pending");
-                    }
-                }
-            }
-            return null;
-        }, 3000L, byte[].class);
+        return sql.query("SELECT pending FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", rs -> {
+            if (!rs.next()) return null;
+            return sql.getBlob(rs, "pending");
+        }, 3000L, uid);
     }
 
     public void setPendingInventory(int uid, byte[] blob) throws SQLException, BusyException {
@@ -258,40 +227,78 @@ public class SQLUserManager {
             throw new IllegalArgumentException();
         }
         long time = System.currentTimeMillis();
-        if (blob == null) {
-            sql.execute("DELETE FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", 300000L, uid);
-        } else {
-            try {
-                sql.execute(
-                        "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?)",
-                        300000L, time, uid, blob);
-            } catch (SQLException ignored) {
-                sql.execute("UPDATE " + Table.AUXPROTECT_USERDATA_PENDINV + " SET time=?,pending=? WHERE uid=?",
-                        300000L, time, blob, uid);
+
+        sql.executeTransaction(connection -> {
+            if (blob == null) {
+                sql.execute(connection, "DELETE FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", uid);
+            } else {
+                try {
+                    sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?)", time, uid, blob);
+                } catch (SQLException e) {
+                    if (!sql.isConstraintViolation(e)) throw e;
+                    sql.execute(connection, "UPDATE " + Table.AUXPROTECT_USERDATA_PENDINV + " SET time=?,pending=? WHERE uid=?", time, blob, uid);
+                }
             }
+        }, 30000L);
+    }
+
+    /**
+     * Stores a pending inventory only when the player has none; returns false, storing nothing, when one is unclaimed.
+     */
+    public boolean addPendingInventory(int uid, byte[] blob) throws SQLException, BusyException {
+        if (uid <= 0 || blob == null) {
+            throw new IllegalArgumentException();
         }
+        long time = System.currentTimeMillis();
+        AtomicBoolean added = new AtomicBoolean();
+        sql.executeTransaction(connection -> {
+            try {
+                sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?)", time, uid, blob);
+                added.set(true);
+            } catch (SQLException e) {
+                if (!sql.isConstraintViolation(e)) throw e;
+            }
+        }, 30000L);
+        return added.get();
+    }
+
+    /**
+     * Reads and deletes the player's pending inventory in one transaction, so only one caller can claim it; returns null when there is none.
+     */
+    public byte[] takePendingInventory(int uid) throws SQLException, BusyException {
+        if (uid <= 0) {
+            return null;
+        }
+        AtomicReference<byte[]> result = new AtomicReference<>();
+        sql.executeTransaction(connection -> {
+            byte[] blob;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT pending FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?")) {
+                statement.setInt(1, uid);
+                try (ResultSet rs = statement.executeQuery()) {
+                    if (!rs.next()) return;
+                    blob = sql.getBlob(rs, "pending");
+                }
+            }
+            int rows = sql.executeReturnRows(connection,
+                    "DELETE FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", uid);
+            if (rows == 1) {
+                result.set(blob);
+            }
+        }, 30000L);
+        return result.get();
     }
 
     protected void cleanup() {
         usernames.cleanup();
-        uuids.cleanup();
+    }
+
+    /** Drops cached uid to username mappings after the uids table was replaced. */
+    void clearCache() {
+        usernames.clear();
     }
 
     public void init(Connection connection) throws SQLException {
-        String stmt = "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_UIDS;
-        if (sql.isMySQL()) {
-            stmt += " (uid INTEGER AUTO_INCREMENT, uuid varchar(200) UNIQUE, hash INT, PRIMARY KEY (uid));";
-        } else {
-            stmt += " (uuid TEXT UNIQUE, uid INTEGER PRIMARY KEY AUTOINCREMENT, hash INT);";
-        }
-        plugin.debug(stmt, 3);
-        sql.execute(stmt, connection);
-        sql.execute("CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_USERDATA_PENDINV
-                + " (time BIGINT, uid INTEGER PRIMARY KEY, pending MEDIUMBLOB)", connection);
-    }
-
-    public void clearCache() {
-        usernames.clear();
-        uuids.clear();
+        sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_USERDATA_PENDINV + " (time BIGINT, uid INTEGER PRIMARY KEY, pending MEDIUMBLOB)");
     }
 }

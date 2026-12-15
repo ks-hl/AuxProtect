@@ -1,81 +1,134 @@
 package dev.heliosares.auxprotect.core;
 
-import dev.heliosares.auxprotect.adapters.config.ConfigAdapter;
+import dev.heliosares.auxprotect.adapters.message.ColorTranslator;
 import dev.heliosares.auxprotect.api.AuxProtectAPI;
-import dev.heliosares.auxprotect.utils.ColorTranslate;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
+import jakarta.annotation.Nullable;
 
-import javax.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public class Language {
-    private static Supplier<ConfigAdapter> langSupplier;
-    private static Supplier<ConfigAdapter> langDefaultSupplier;
+    private static File langFile;
+    private static Supplier<InputStream> jarCopy;
+    private static Supplier<InputStream> englishCopy;
     private static IAuxProtect plugin;
-    private static ConfigAdapter lang;
+    private static YamlConfig lang;
+    private static YamlConfig defaultLang;
+    private static YamlConfig english;
+    private static final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
     private static String c1;
     private static String c2;
     private static String c3;
 
-    public static void load(IAuxProtect plugin, Supplier<ConfigAdapter> langSupplier, Supplier<ConfigAdapter> englishLangSupplier) throws IOException {
+    public static void load(IAuxProtect plugin, File langFile, Supplier<InputStream> jarCopy, Supplier<InputStream> englishCopy) throws IOException {
         Language.plugin = plugin;
-        Language.langSupplier = langSupplier;
-        Language.langDefaultSupplier = englishLangSupplier;
+        Language.langFile = langFile;
+        Language.jarCopy = jarCopy;
+        Language.englishCopy = englishCopy;
         reload();
     }
 
+    /** Test-only: forgets everything load() stored so other tests run with no language loaded. */
+    static void unloadForTests() {
+        plugin = null;
+        lang = null;
+        defaultLang = null;
+        english = null;
+        langFile = null;
+        jarCopy = null;
+        englishCopy = null;
+        c1 = null;
+        c2 = null;
+        c3 = null;
+        warnedKeys.clear();
+    }
+
+    /** Loads an in-memory config from the stream, or returns null when the resource does not exist. */
+    @Nullable
+    private static YamlConfig loadMemory(@Nullable InputStream in) throws IOException {
+        if (in == null) return null;
+        try (in) {
+            YamlConfig config = new YamlConfig(null, () -> in);
+            config.load();
+            return config;
+        }
+    }
+
     public static void reload() throws IOException {
-        lang = langSupplier.get();
-        lang.load();
+        warnedKeys.clear();
+        english = loadMemory(englishCopy.get());
+        defaultLang = loadMemory(jarCopy.get());
 
-        int resourceVersion = lang.getDefaults().getInt("version");
-        int fileVersion = lang.getInt("version");
-
-        if (resourceVersion > 0 && resourceVersion > fileVersion) {
-            AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
-            File newFile;
-            int i = 0;
-            do {
-                newFile = new File(lang.getFile().getParentFile(),
-                        "old/" + lang.getFile().getName().replace(".yml", "." + fileVersion + (i++ > 0 ? "." + i : "") + ".yml"));
-            } while (newFile.exists());
-            lang.save(newFile);
-            lang.reset();
+        if (langFile.exists() || defaultLang != null) {
+            lang = new YamlConfig(langFile, jarCopy);
             lang.load();
+        } else {
+            lang = null;
+            plugin.warning("Language file lang/" + langFile.getName() + " not found. Using English.");
         }
 
-        if (lang != null) {
-            c1 = "&" + lang.getString("color.p");
-            c2 = "&" + lang.getString("color.s");
-            c3 = "&" + lang.getString("color.t");
+        if (lang != null && defaultLang != null) {
+            int resourceVersion = defaultLang.getInt("version").orElse(0);
+            int fileVersion = lang.getInt("version").orElse(0);
 
-            boolean modified = false;
-            ConfigAdapter englishLang = null;
+            if (resourceVersion > 0 && resourceVersion > fileVersion) {
+                String baseName = langFile.getName().replaceFirst("\\.yml$", "");
+                String backupName = baseName + "." + fileVersion + ".yml";
+                boolean saved = false;
+                try {
+                    File oldDir = new File(langFile.getAbsoluteFile().getParentFile(), "old");
+                    Files.createDirectories(oldDir.toPath());
+                    Files.copy(langFile.toPath(), new File(oldDir, backupName).toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                    saved = true;
+                    plugin.info("Saved your old language file as lang/old/" + backupName);
+                } catch (IOException e) {
+                    plugin.warning("Could not save a copy of the old language file: " + e.getMessage());
+                }
+                if (saved) {
+                    AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
+                    lang.delete();
+                    lang.load();
+                }
+            }
+        }
+
+        YamlConfig colors = lang != null ? lang : english;
+        if (colors != null) {
+            c1 = "&" + APConfig.text(colors, "color.p").orElse("");
+            c2 = "&" + APConfig.text(colors, "color.s").orElse("");
+            c3 = "&" + APConfig.text(colors, "color.t").orElse("");
+        }
+
+        if (lang != null && defaultLang != null) {
             for (L l : L.values()) {
-                Object line = lang.get(l.name);
-                if (line == null || line instanceof String str && str.isEmpty()) {
-                    if (englishLang == null) {
-                        englishLang = langDefaultSupplier.get();
-                        englishLang.load();
-                    }
-                    lang.set(l.name, englishLang.get(l.name));
-                    modified = true;
+                if (lang.get(l.name).filter(o ->
+                        o instanceof String str && !str.isEmpty() ||
+                                o instanceof Collection<?> c && !c.isEmpty() ||
+                                o instanceof YamlConfig.DataMap dataMap && !dataMap.isEmpty()
+                ).isEmpty()) {
+                    if (defaultLang.get(l.name).isEmpty()) continue; // English fills this at runtime only
+                    lang.set(l.name, defaultLang.get(l.name).orElse(null));
                     plugin.warning("Lang file does not contain " + l.name);
                 }
             }
-            if (modified) lang.save();
+            if (lang.hasUnsavedChanges()) lang.save();
         }
-
     }
 
     public static String getLocale() {
-        try {
-            return lang.getFile().getName().split("\\.")[0];
-        } catch (Exception e) {
-            return null;
-        }
+        if (langFile == null) return null;
+        String name = langFile.getName();
+        return name.endsWith(".yml") ? name.substring(0, name.length() - 4) : name.split("\\.")[0];
     }
 
     public static String translate(L l, Object... format) {
@@ -90,7 +143,7 @@ public class Language {
         if (c3 != null)
             s = s.replace("&t", c3);
         s = s.replace("$prefix", plugin.getCommandAlias());
-        return ColorTranslate.cc(s);
+        return ColorTranslator.translateAlternateColorCodes(s);
     }
 
     public enum L {
@@ -99,10 +152,26 @@ public class Language {
         BACKUP_SQLITEONLY,
         COMMAND__AP__BACKUP_CREATED("file"),
         COMMAND__AP__DEVELOPED_BY,
+        COMMAND__AP__EXPORT_EXISTS("file", "command"),
         COMMAND__AP__HELP,
+        COMMAND__AP__IMPORT_EXISTS("command"),
+        COMMAND__AP__IMPORT_MISSING("file"),
+        COMMAND__AP__IMPORT_NOTDB,
+        COMMAND__AP__IMPORT_VERSION("found", "expected"),
         COMMAND__AP__CONFIG_RELOADED,
         COMMAND__AP__LANG_RELOADED("locale"),
         COMMAND__AP__LANG_NOT_FOUND("file"),
+        COMMAND__AP__TRANSFER_USAGE("usage"),
+        COMMAND__AP__TRANSFER_STARTED("action", "file"),
+        COMMAND__AP__TRANSFER_TABLE("table", "rows"),
+        COMMAND__AP__TRANSFER_DONE("action", "file", "tables", "rows"),
+        COMMAND__AP__TRANSFER_SKIPPED("tables"),
+        COMMAND__AP__TRANSFER_MERGED("count"),
+        COMMAND__AP__TRANSFER_PROGRESS("action", "done", "total", "percent", "table"),
+        COMMAND__AP__TRANSFER_BADNAME,
+        COMMAND__AP__TRANSFER_BUSY,
+        COMMAND__AP__TRANSFER_NOTCONNECTED,
+        COMMAND__AP__TRANSFER_FAILED("detail"),
         COMMAND__CLAIMINV__CANCELLED,
         COMMAND__CLAIMINV__CANCELLED_OTHER("target", "optional_s"),
         COMMAND__CLAIMINV__CLAIM_BUTTON__HOVER,
@@ -120,6 +189,7 @@ public class Language {
         COMMAND__INV__NOTIFY_PLAYER_CLAIM_ALT,
         COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM,
         COMMAND__INV__NOTIFY_PLAYER_WAITING,
+        COMMAND__INV__PENDING_EXISTS("target"),
         COMMAND__INV__RECOVERED("admin", "target", "optional_s", "time"),
         COMMAND__INV__SUCCESS("target", "optional_s"),
         COMMAND__LOOKUP__ACTION_NEGATE,
@@ -155,10 +225,14 @@ public class Language {
         COMMAND__PURGE__SKIPAUTO("time"),
         COMMAND__PURGE__TABLE,
         COMMAND__PURGE__TIME,
-        COMMAND__PURGE__UIDS,
         COMMAND__PURGE__VACUUM,
         COMMAND__SAVEINV__SUCCESS("target", "optional_s", "time"),
         COMMAND__SAVEINV__TOOSOON,
+        COMMAND__TIME__CLICK_TO_COPY,
+        COMMAND__TIME__EPOCH_TIME,
+        COMMAND__TIME__FORMATTED,
+        COMMAND__TIME__RELATIVE,
+        COMMAND__TIME__RELATIVE_EXPANDED,
         COMMAND__TIME__SERVER_TIME,
         DATABASE_BUSY,
         ERROR,
@@ -198,9 +272,11 @@ public class Language {
         RESULTS__PAGE__LAST,
         RESULTS__REDACTED,
         RESULTS__TIME("time"),
+        RESULTS__TIME_FROM_NOW("time"),
         RESULTS__TIME_NOW,
         RESULTS__VIEW,
         RESULTS__VIEW_INV,
+        TRANSFER_MYSQLONLY,
         UNKNOWN_SUBCOMMAND,
         UPDATE("current_version", "new_version"),
         XRAY_ALREADY_RATED,
@@ -215,7 +291,7 @@ public class Language {
         public final String name;
         private final String[] format;
 
-        L(@Nullable String... format) {
+        L(String... format) {
             this.format = format;
             this.name = super.toString().replace("__", ".").replace("_", "-").toLowerCase();
             if (format != null) for (String line : format) {
@@ -236,13 +312,20 @@ public class Language {
 
         public String translateSubcategory(String subcategory, @Nullable Object... format) {
             String message = null;
+            String name = this.name;
+            if (subcategory != null && !subcategory.isEmpty()) {
+                name += "." + subcategory.toLowerCase();
+            }
             try {
-                String name = this.name;
-                if (subcategory != null && !subcategory.isEmpty()) {
-                    name += "." + subcategory.toLowerCase();
+                if (lang != null) {
+                    message = APConfig.text(lang, name).orElse(null);
                 }
-                if (lang != null && !lang.isNull()) {
-                    message = lang.getString(name);
+                if (message == null && defaultLang != null) {
+                    message = APConfig.text(defaultLang, name).orElse(null);
+                }
+                if (message == null && english != null) {
+                    message = APConfig.text(english, name).orElse(null);
+                    if (message != null) warnEnglish(name);
                 }
                 if (message == null) throw new IllegalArgumentException("Message not found: " + name);
                 message = convert(message);
@@ -282,14 +365,29 @@ public class Language {
             if (subcategory != null && !subcategory.isEmpty()) {
                 name += "." + subcategory.toLowerCase();
             }
-            if (lang != null && !lang.isNull()) {
-                message = lang.getStringList(name);
+            if (lang != null) {
+                message = lang.getStringList(name).orElse(null);
+            }
+            if ((message == null || message.isEmpty()) && defaultLang != null) {
+                message = defaultLang.getStringList(name).orElse(null);
+            }
+            if ((message == null || message.isEmpty()) && english != null) {
+                message = english.getStringList(name).orElse(null);
+                if (message != null && !message.isEmpty()) warnEnglish(name);
             }
 
             if (message == null || message.isEmpty()) {
                 return null;
             }
             return message.stream().map(Language::convert).toList();
+        }
+    }
+
+    /** Warns once per key per load that English text was used, unless the locale is en-us. */
+    private static void warnEnglish(String name) {
+        if (plugin == null || "en-us".equals(getLocale())) return;
+        if (warnedKeys.add(name)) {
+            plugin.warning("Lang file " + getLocale() + " has no '" + name + "'; using English.");
         }
     }
 

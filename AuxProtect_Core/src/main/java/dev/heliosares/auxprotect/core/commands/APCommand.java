@@ -5,54 +5,52 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.Command;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
-import dev.heliosares.auxprotect.core.PlatformType;
+import dev.heliosares.auxprotect.database.MigrationManager;
+import dev.heliosares.auxprotect.database.SQLManager;
+import dev.heliosares.auxprotect.database.transfer.TransferCommandParser;
+import dev.heliosares.auxprotect.database.transfer.TransferProgress;
+import dev.heliosares.auxprotect.database.transfer.TransferService;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.PlatformException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
+import dev.kshl.kshlib.function.ConnectionFunction;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-public class APCommand extends Command {
+public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
-    private final ArrayList<Command> commands;
+    protected final Map<String, Command<S, P, SA>> commands = new HashMap<>();
 
-    {
-        commands = new ArrayList<>();
-        commands.add(new LookupCommand(plugin));
-        commands.add(new PurgeCommand(plugin));
-        commands.add(new HelpCommand(plugin, Collections.unmodifiableList(commands)));
-        commands.add(new SQLCommand(plugin));
-        commands.add(new TimeCommand(plugin));
-        commands.add(new DumpCommand(plugin));
-        commands.add(new PlaytimeCommand(plugin));
-        if (plugin.getPlatform() == PlatformType.SPIGOT) {
-            commands.add(new TpCommand(plugin).setTabComplete(false));
-            commands.add(new InvCommand(plugin).setTabComplete(false));
-            commands.add(new InventoryCommand(plugin));
-            commands.add(new ActivityCommand(plugin));
-            commands.add(new MoneyCommand(plugin));
-            commands.add(new SaveInvCommand(plugin));
-            if (plugin.getAPConfig().isPrivate()) {
-                commands.add(new RetentionCommand(plugin));
-                commands.add(new XrayCommand(plugin));
-            }
-        }
-    }
-
-    public APCommand(IAuxProtect plugin, String label, String... aliases) {
+    public APCommand(P plugin, String label, String... aliases) {
         super(plugin, label, APPermission.NONE, false, aliases);
+
+        add(new LookupCommand<>(plugin));
+        add(new PurgeCommand<>(plugin));
+        add(new HelpCommand<>(plugin, Collections.unmodifiableCollection(commands.values())));
+        add(new SQLCommand<>(plugin));
+        add(new TimeCommand<>(plugin));
+        add(new DumpCommand<>(plugin));
+        add(new PlaytimeCommand<>(plugin));
     }
 
-    public static List<String> tabCompletePlayerAndTime(IAuxProtect plugin, SenderAdapter sender, String[] args) {
+    public void add(Command<S, P, SA> command) {
+        commands.put(command.getLabel(), command);
+    }
+
+    public static List<String> tabCompletePlayerAndTime(IAuxProtect plugin, SenderAdapter<?, ?> sender, String[] args) {
         if (args.length == 2) {
             return new ArrayList<>(allPlayers(plugin, true));
         } else if (args.length == 3) {
@@ -84,10 +82,10 @@ public class APCommand extends Command {
     }
 
     @Override
-    public void onCommand(SenderAdapter sender, String label, String[] args) {
+    public void onCommand(SA sender, String label, String[] args) {
         if (args.length > 0) {
             boolean match = false;
-            for (Command c : commands) {
+            for (Command<S, P, SA> c : commands.values()) {
                 if (!c.exists() || !c.matches(args[0])) {
                     continue;
                 }
@@ -197,14 +195,85 @@ public class APCommand extends Command {
                     return;
                 }
                 plugin.runAsync(() -> {
-                    String backup;
+                    String backup = null;
                     try {
-                        backup = plugin.getSqlManager().executeReturn(connection -> plugin.getSqlManager().backup(), 30000L, String.class);
+                        backup = plugin.getSqlManager().execute((ConnectionFunction<String>) connection -> plugin.getSqlManager().backup(connection), 30000L);
                     } catch (Exception e) {
                         plugin.print(e);
+                    }
+                    if (backup == null) {
+                        sender.sendMessageRaw("&cBackup failed; see the console for the reason.");
                         return;
                     }
-                    if (backup != null) sender.sendLang(Language.L.COMMAND__AP__BACKUP_CREATED, backup);
+                    sender.sendLang(Language.L.COMMAND__AP__BACKUP_CREATED, backup);
+                });
+                return;
+            } else if (args[0].equalsIgnoreCase("export") || args[0].equalsIgnoreCase("import")) {
+                boolean importing = args[0].equalsIgnoreCase("import");
+                if (!APPermission.SQL.hasPermission(sender) || !sender.isConsole()) {
+                    sender.sendLang(Language.L.NO_PERMISSION);
+                    return;
+                }
+                SQLManager sql = plugin.getSqlManager();
+                if (sql == null || !sql.isMySQL()) {
+                    sender.sendLang(Language.L.TRANSFER_MYSQLONLY);
+                    return;
+                }
+                String subcommand = args[0].toLowerCase();
+                String usage = "/" + plugin.getCommandAlias() + " " + subcommand + " <filename> [-confirm]";
+                TransferCommandParser.Parsed parsed = TransferCommandParser.parse(args);
+                if (!parsed.ok()) {
+                    sender.sendLang(Language.L.COMMAND__AP__TRANSFER_USAGE, usage);
+                    return;
+                }
+                String command = "/" + plugin.getCommandAlias() + " " + subcommand + " " + parsed.file() + " -confirm";
+                String action = subcommand;
+                plugin.runAsync(() -> {
+                    sender.sendLang(Language.L.COMMAND__AP__TRANSFER_STARTED, action, parsed.file());
+                    TransferService.TransferResult result;
+                    try {
+                        TransferService service = new TransferService(plugin, true);
+                        TransferProgress.Sink sink = (done, total, percent, table) -> sender.sendLang(
+                                Language.L.COMMAND__AP__TRANSFER_PROGRESS, importing ? "Import" : "Export",
+                                String.format(Locale.ROOT, "%,d", done), String.format(Locale.ROOT, "%,d", total),
+                                percent, table);
+                        result = importing
+                                ? service.importFile(parsed.file(), parsed.confirm(), sink)
+                                : service.export(parsed.file(), parsed.confirm(), sink);
+                    } catch (Throwable e) {
+                        plugin.print(e);
+                        sender.sendLang(Language.L.COMMAND__AP__TRANSFER_FAILED,
+                                e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                        return;
+                    }
+                    switch (result.getStatus()) {
+                        case OK -> {
+                            for (Map.Entry<String, Long> row : result.getRows().entrySet()) {
+                                sender.sendLang(Language.L.COMMAND__AP__TRANSFER_TABLE, row.getKey(), row.getValue());
+                            }
+                            sender.sendLang(Language.L.COMMAND__AP__TRANSFER_DONE, action, parsed.file(),
+                                    result.getRows().size(), result.getTotalRows());
+                            if (!result.getSkipped().isEmpty()) {
+                                sender.sendLang(Language.L.COMMAND__AP__TRANSFER_SKIPPED,
+                                        String.join(", ", result.getSkipped()));
+                            }
+                            if (result.getMerged() > 0) {
+                                sender.sendLang(Language.L.COMMAND__AP__TRANSFER_MERGED, result.getMerged());
+                            }
+                        }
+                        case NOT_MYSQL -> sender.sendLang(Language.L.TRANSFER_MYSQLONLY);
+                        case NOT_CONNECTED -> sender.sendLang(Language.L.COMMAND__AP__TRANSFER_NOTCONNECTED);
+                        case BUSY -> sender.sendLang(Language.L.COMMAND__AP__TRANSFER_BUSY);
+                        case BAD_NAME -> sender.sendLang(Language.L.COMMAND__AP__TRANSFER_BADNAME);
+                        case FILE_EXISTS -> sender.sendLang(Language.L.COMMAND__AP__EXPORT_EXISTS,
+                                parsed.file(), command);
+                        case FILE_MISSING -> sender.sendLang(Language.L.COMMAND__AP__IMPORT_MISSING, parsed.file());
+                        case NOT_AUXPROTECT_DB -> sender.sendLang(Language.L.COMMAND__AP__IMPORT_NOTDB);
+                        case VERSION_MISMATCH -> sender.sendLang(Language.L.COMMAND__AP__IMPORT_VERSION,
+                                result.getFileVersion(), MigrationManager.TARGET_DB_VERSION);
+                        case DATA_EXISTS -> sender.sendLang(Language.L.COMMAND__AP__IMPORT_EXISTS, command);
+                        case FAILED -> sender.sendLang(Language.L.COMMAND__AP__TRANSFER_FAILED, result.getDetail());
+                    }
                 });
                 return;
             } else {
@@ -218,7 +287,7 @@ public class APCommand extends Command {
         }
     }
 
-    private void sendInfo(SenderAdapter sender) {
+    private void sendInfo(SA sender) {
         sender.sendMessageRaw("&9AuxProtect"
                 + (APPermission.ADMIN.hasPermission(sender) ? (" &7v" + plugin.getPluginVersion()) : ""));
         sender.sendMessageRaw("&7" + Language.L.COMMAND__AP__DEVELOPED_BY.translate() + " &9Heliosares");
@@ -233,7 +302,7 @@ public class APCommand extends Command {
     }
 
     @Override
-    public List<String> onTabComplete(SenderAdapter sender, String label, String[] args) {
+    public List<String> onTabComplete(SA sender, String label, String[] args) {
         List<String> out = new ArrayList<>();
         String currentArg = args[args.length - 1];
 
@@ -248,9 +317,31 @@ public class APCommand extends Command {
                     out.add("sqlu");
                 }
             }
+            if (APPermission.SQL.hasPermission(sender) && sender.isConsole()) {
+                out.add("export");
+                out.add("import");
+            }
         }
 
-        for (Command c : commands) {
+        if (args.length >= 2 && args.length <= 3
+                && (args[0].equalsIgnoreCase("export") || args[0].equalsIgnoreCase("import"))
+                && APPermission.SQL.hasPermission(sender) && sender.isConsole()) {
+            if (args.length == 3) {
+                out.add("-confirm");
+            } else if (args[0].equalsIgnoreCase("import")) {
+                File[] files = new File(plugin.getDataFolder(), "database").listFiles();
+                if (files != null) {
+                    for (File file : files) {
+                        String name = file.getName();
+                        if (file.isFile() && (name.endsWith(".db") || name.endsWith(".sqlite"))) {
+                            out.add(name);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (Command<S, P, SA> c : commands.values()) {
             if (!c.exists() || (!c.matches(args[0]) && args.length > 1) || !c.doTabComplete()) {
                 continue;
             }
