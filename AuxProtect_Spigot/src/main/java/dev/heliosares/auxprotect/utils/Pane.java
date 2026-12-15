@@ -1,5 +1,7 @@
 package dev.heliosares.auxprotect.utils;
 
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -7,8 +9,6 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -57,7 +57,9 @@ public class Pane implements InventoryHolder {
         openPanes.clear();
     }
 
-    /** Whether the holder is a pane of this type that has not been closed or cancelled. */
+    /**
+     * Whether the holder is a pane of this type that has not been closed or cancelled.
+     */
     public static boolean isOpen(InventoryHolder holder, Type type) {
         return holder instanceof Pane pane && pane.type == type && !pane.isCancelled();
     }
@@ -135,7 +137,9 @@ public class Pane implements InventoryHolder {
         openPanes.remove(this);
     }
 
-    /** Makes a closed or cancelled pane live again, for a menu reopened after a sub-menu. */
+    /**
+     * Makes a closed or cancelled pane live again, for a menu reopened after a sub-menu.
+     */
     public void reopen() {
         cancelled = false;
         openPanes.add(this);

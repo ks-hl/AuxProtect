@@ -6,7 +6,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** Covers version ordering and the development build test. */
+/**
+ * Covers version ordering and the development build test.
+ */
 public class TestUpdateChecker {
 
     private static int cmp(String a, String b) {

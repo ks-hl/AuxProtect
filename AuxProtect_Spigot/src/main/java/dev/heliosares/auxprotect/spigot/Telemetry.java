@@ -3,8 +3,6 @@ package dev.heliosares.auxprotect.spigot;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.TelemetryBuckets;
-import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
-import dev.heliosares.auxprotect.spigot.Metrics;
 
 import java.util.Map;
 import java.util.Map.Entry;

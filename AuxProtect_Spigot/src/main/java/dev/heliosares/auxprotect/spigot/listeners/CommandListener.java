@@ -35,7 +35,9 @@ public class CommandListener implements Listener {
         }
     }
 
-    /** Runs an overridden command: records one COMMAND row, ticks activity and dispatches the arguments. */
+    /**
+     * Runs an overridden command: records one COMMAND row, ticks activity and dispatches the arguments.
+     */
     static boolean handleOverride(Player player, String message, Collection<String> hidden, Consumer<DbEntry> log, Runnable addActivity,
                                   CommandRunner ap, CommandRunner claiminv) {
         String label = labelOf(message);
@@ -56,7 +58,9 @@ public class CommandListener implements Listener {
         return true;
     }
 
-    /** Runs one overridden command through the dispatcher that owns it. */
+    /**
+     * Runs one overridden command through the dispatcher that owns it.
+     */
     interface CommandRunner {
         void run(Player player, String label, String[] args);
     }

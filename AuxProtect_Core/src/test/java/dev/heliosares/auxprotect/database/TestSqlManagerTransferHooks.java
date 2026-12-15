@@ -139,7 +139,9 @@ public class TestSqlManagerTransferHooks {
         }
     }
 
-    /** A live manager on a prefixed SQLite database whose first extra info line blocks. */
+    /**
+     * A live manager on a prefixed SQLite database whose first extra info line blocks.
+     */
     private static class BlockingPlugin extends TestPlugin {
         private final CountDownLatch reached = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
@@ -282,7 +284,9 @@ public class TestSqlManagerTransferHooks {
         }
     }
 
-    /** Column names and declared types, to prove the recreated DDL does not drift. */
+    /**
+     * Column names and declared types, to prove the recreated DDL does not drift.
+     */
     private static List<String> columns(Connection connection, String table) throws SQLException {
         List<String> out = new java.util.ArrayList<>();
         try (Statement statement = connection.createStatement();

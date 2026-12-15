@@ -2,7 +2,6 @@ package dev.heliosares.auxprotect.spigot.listeners;
 
 import com.olziedev.playerauctions.api.events.auction.PlayerAuctionBuyEvent;
 import com.olziedev.playerauctions.api.events.auction.PlayerAuctionSellEvent;
-import dev.heliosares.auxprotect.api.AuxProtectAPI;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SingleItemEntry;

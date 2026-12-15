@@ -65,7 +65,9 @@ public class LookupManager {
         return out;
     }
 
-    /** The SELECT {@link #lookup(Parameters)} runs for a request, without the legacy expansion. */
+    /**
+     * The SELECT {@link #lookup(Parameters)} runs for a request, without the legacy expansion.
+     */
     private String lookupStatement(Parameters param, String[] sqlstmts) {
         String stmt = "SELECT * FROM " + param.getTable().toString();
         if (!param.getActions().isEmpty() && plugin.getAPConfig().isIndexing()) {
@@ -86,7 +88,9 @@ public class LookupManager {
         return stmt;
     }
 
-    /** The COUNT {@link #count(Parameters...)} runs for one request, without the legacy expansion. */
+    /**
+     * The COUNT {@link #count(Parameters...)} runs for one request, without the legacy expansion.
+     */
     private String countStatement(Parameters param, String[] sqlstmts) {
         String stmt = sql.getCountStmt() + param.getTable().toString();
         if (sqlstmts[0].length() > 1) {
@@ -162,7 +166,9 @@ public class LookupManager {
         return legacyUsername(param) != null;
     }
 
-    /** The single named actor of the lookup, whatever characters the name has. */
+    /**
+     * The single named actor of the lookup, whatever characters the name has.
+     */
     private static String legacyUsername(Parameters param) {
         if (param.getUsers().size() != 1) return null;
         String user = param.getUsers().iterator().next();
@@ -376,7 +382,9 @@ public class LookupManager {
         loaders.add(loader);
     }
 
-    /** The action of rows in a table that has no action_id column, or -1 when the table has one. */
+    /**
+     * The action of rows in a table that has no action_id column, or -1 when the table has one.
+     */
     static int defaultActionId(Table table) {
         if (table == Table.AUXPROTECT_COMMANDS) return EntryAction.COMMAND.id;
         if (table == Table.AUXPROTECT_CHAT) return EntryAction.CHAT.id;

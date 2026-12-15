@@ -293,7 +293,9 @@ public class SQLUserManager {
         usernames.cleanup();
     }
 
-    /** Drops cached uid to username mappings after the uids table was replaced. */
+    /**
+     * Drops cached uid to username mappings after the uids table was replaced.
+     */
     void clearCache() {
         usernames.clear();
     }

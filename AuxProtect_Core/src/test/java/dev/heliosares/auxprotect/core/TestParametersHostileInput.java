@@ -14,7 +14,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.fail;
 
-/** Feeds hostile text through every lookup key; it may only ever reach the database as a bound value. */
+/**
+ * Feeds hostile text through every lookup key; it may only ever reach the database as a bound value.
+ */
 public class TestParametersHostileInput {
 
     private static final String[] PAYLOADS = {
@@ -33,7 +35,9 @@ public class TestParametersHostileInput {
         plugin.drain();
     }
 
-    /** Returns the rows found, or null when the input was refused while parsing. */
+    /**
+     * Returns the rows found, or null when the input was refused while parsing.
+     */
     private static List<DbEntry> run(TestPlugin plugin, String... args) throws Exception {
         Parameters parameters;
         try {

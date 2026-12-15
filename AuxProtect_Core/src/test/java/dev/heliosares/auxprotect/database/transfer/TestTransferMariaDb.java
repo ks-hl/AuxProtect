@@ -30,7 +30,9 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-/** Imports a SQLite file into an embedded MariaDB server, where uid values compare case-insensitively. */
+/**
+ * Imports a SQLite file into an embedded MariaDB server, where uid values compare case-insensitively.
+ */
 public class TestTransferMariaDb {
     private static final String USER = "root";
     private static final String PASS = "";
@@ -61,7 +63,9 @@ public class TestTransferMariaDb {
         }
     }
 
-    /** Records every info line so a test can assert on the merge messages. */
+    /**
+     * Records every info line so a test can assert on the merge messages.
+     */
     private static final class LoggingPlugin extends TestPlugin {
         LoggingPlugin(String schema) throws Exception {
             super(hostAndPort, schema, null, null, USER, PASS);
@@ -335,7 +339,9 @@ public class TestTransferMariaDb {
         void edit(Connection connection) throws SQLException;
     }
 
-    /** A SQLite AuxProtect file with empty uids, then edited with plain JDBC. */
+    /**
+     * A SQLite AuxProtect file with empty uids, then edited with plain JDBC.
+     */
     private File buildSource(SourceEdit edit) throws Exception {
         File file = new File(folder.newFolder().getAbsolutePath(), "source.db");
         try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
@@ -386,7 +392,9 @@ public class TestTransferMariaDb {
         }
     }
 
-    /** Imports a source with the given edit into a fresh schema and returns the uids table, logging into LOG. */
+    /**
+     * Imports a source with the given edit into a fresh schema and returns the uids table, logging into LOG.
+     */
     private Map<Integer, String> importAndReadUids(String schema, SourceEdit edit, int expectedMerged)
             throws Exception {
         File source = buildSource(edit);

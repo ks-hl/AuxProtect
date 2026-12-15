@@ -99,7 +99,9 @@ public class BlobManager {
         }
     }
 
-    /** Drops cached blobs after the tables they came from were replaced. */
+    /**
+     * Drops cached blobs after the tables they came from were replaced.
+     */
     void clearCache() {
         synchronized (cache) {
             cache.clear();

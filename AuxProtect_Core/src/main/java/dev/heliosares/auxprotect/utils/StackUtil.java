@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.utils;
 
 import jakarta.annotation.Nonnull;
+
 import java.util.Arrays;
 import java.util.Map.Entry;
 import java.util.function.Predicate;

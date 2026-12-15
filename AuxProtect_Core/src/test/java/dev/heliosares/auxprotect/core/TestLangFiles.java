@@ -31,7 +31,9 @@ import static org.junit.Assert.fail;
  */
 public class TestLangFiles {
     private static final Pattern PLACEHOLDER = Pattern.compile("<[a-z_]+>");
-    /** The English plural "'s" helper; other languages may leave it out. */
+    /**
+     * The English plural "'s" helper; other languages may leave it out.
+     */
     private static final String OPTIONAL_S = "<optional_s>";
 
     private static File langDir() throws Exception {
@@ -54,7 +56,9 @@ public class TestLangFiles {
         }
     }
 
-    /** Flattens nested maps into dotted keys; a list or a scalar is a leaf. */
+    /**
+     * Flattens nested maps into dotted keys; a list or a scalar is a leaf.
+     */
     private static void flatten(String prefix, Map<?, ?> map, Map<String, Object> out) {
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             String key = prefix + String.valueOf(entry.getKey());

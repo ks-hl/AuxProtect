@@ -117,7 +117,9 @@ class TestCommandListener {
         assertTrue(recording.claiminvCalls.isEmpty());
     }
 
-    /** Records what the extracted override path logs, counts and runs. */
+    /**
+     * Records what the extracted override path logs, counts and runs.
+     */
     private static final class Recording {
         private final List<DbEntry> entries = new ArrayList<>();
         private final List<Call> apCalls = new ArrayList<>();
@@ -132,7 +134,9 @@ class TestCommandListener {
         }
     }
 
-    /** One recorded command run: the label and the arguments after it. */
+    /**
+     * One recorded command run: the label and the arguments after it.
+     */
     private static final class Call {
         private final String label;
         private final String[] args;

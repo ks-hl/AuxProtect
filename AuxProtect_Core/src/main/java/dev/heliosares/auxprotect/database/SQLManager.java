@@ -31,7 +31,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,9 +44,13 @@ import java.util.function.Consumer;
 
 public class SQLManager extends ConnectionManager {
     public static final int MAX_LOOKUP_SIZE = 500000;
-    /** Column label of the inline position payload, identical in SQLite and MySQL. */
+    /**
+     * Column label of the inline position payload, identical in SQLite and MySQL.
+     */
     static final String INLINE_BLOB_LABEL = "ablob";
-    /** Column width of the uid table, matching the uid manager's own construction. */
+    /**
+     * Column width of the uid table, matching the uid manager's own construction.
+     */
     public static final int UID_VARCHAR_LENGTH = 200;
     private static SQLManager instance;
     /**
@@ -68,7 +71,9 @@ public class SQLManager extends ConnectionManager {
     private final LookupManager lookupManager;
     private final BlobManager invBlobManager;
     private final BlobManager transactionBlobManager;
-    /** Every blob manager built on this manager, so a reload can drop all of their caches. */
+    /**
+     * Every blob manager built on this manager, so a reload can drop all of their caches.
+     */
     private final List<BlobManager> blobManagers = new CopyOnWriteArrayList<>();
     private final SQLUserManager usermanager;
     @Getter
@@ -140,7 +145,9 @@ public class SQLManager extends ConnectionManager {
         enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
     }
 
-    /** The live manager, or the temporary one on a thread that is building an empty schema. */
+    /**
+     * The live manager, or the temporary one on a thread that is building an empty schema.
+     */
     public static SQLManager getInstance() {
         SQLManager override = instanceOverride.get();
         return override != null ? override : instance;
@@ -166,7 +173,9 @@ public class SQLManager extends ConnectionManager {
         return isConnected;
     }
 
-    /** Whether {@link #init(Connection)} finished, so the tables the pump writes to exist. */
+    /**
+     * Whether {@link #init(Connection)} finished, so the tables the pump writes to exist.
+     */
     public boolean isConnectedAndInitDone() {
         return isConnected && isConnectedAndInitDone;
     }
@@ -185,7 +194,9 @@ public class SQLManager extends ConnectionManager {
         });
     }
 
-    /** Whether a transfer is running; logging is paused for its duration. */
+    /**
+     * Whether a transfer is running; logging is paused for its duration.
+     */
     public boolean isTransferring() {
         return transferring.get();
     }
@@ -199,7 +210,9 @@ public class SQLManager extends ConnectionManager {
         return transferring.compareAndSet(false, true);
     }
 
-    /** Releases the transfer slot and lets the queue flush again. */
+    /**
+     * Releases the transfer slot and lets the queue flush again.
+     */
     public void endTransfer() {
         transferring.set(false);
     }
@@ -305,7 +318,9 @@ public class SQLManager extends ConnectionManager {
         runAutoPurge();
     }
 
-    /** Test-only hook: when it returns true for a table, that table's startup purge fails. Null in production. */
+    /**
+     * Test-only hook: when it returns true for a table, that table's startup purge fails. Null in production.
+     */
     static java.util.function.Predicate<Table> autoPurgeFailureHook;
 
     /**
@@ -512,7 +527,9 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
-    /** Creates every index that applies to one table. Idempotent, so it runs again after migrations. */
+    /**
+     * Creates every index that applies to one table. Idempotent, so it runs again after migrations.
+     */
     private void createIndexes(Connection connection, Table table, boolean doIndex) throws SQLException {
         for (Table.Index index : Table.Index.values()) {
             if (!index.exists(table, plugin.getPlatform())) continue;
@@ -577,7 +594,9 @@ public class SQLManager extends ConnectionManager {
             setLast(connection, LastKeys.LEGACY_POSITIONS, System.currentTimeMillis());
     }
 
-    /** Test-only hook that runs immediately before the VACUUM statement; production leaves it null. */
+    /**
+     * Test-only hook that runs immediately before the VACUUM statement; production leaves it null.
+     */
     static ThrowingRunnable<SQLException> vacuumStatementHook;
 
     public void vacuum(Connection connection) throws SQLException {
@@ -673,77 +692,77 @@ public class SQLManager extends ConnectionManager {
             }
         }
         try {
-        try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
+            try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
 
-            AtomicInteger i = new AtomicInteger(1);
-            for (DbEntry dbEntry : entries) {
-                final int prior = i.get();
-                statement.setLong(i.getAndIncrement(), dbEntry.getSnowflake());
-                statement.setInt(i.getAndIncrement(), dbEntry.getUid());
-                int action = dbEntry.getState() ? dbEntry.getAction().idPos : dbEntry.getAction().id;
+                AtomicInteger i = new AtomicInteger(1);
+                for (DbEntry dbEntry : entries) {
+                    final int prior = i.get();
+                    statement.setLong(i.getAndIncrement(), dbEntry.getSnowflake());
+                    statement.setInt(i.getAndIncrement(), dbEntry.getUid());
+                    int action = dbEntry.getState() ? dbEntry.getAction().idPos : dbEntry.getAction().id;
 
-                if (hasAction) {
-                    statement.setInt(i.getAndIncrement(), action);
-                }
-                if (hasLocation) {
-                    statement.setInt(i.getAndIncrement(), getWID(dbEntry.getWorld()));
-                    statement.setInt(i.getAndIncrement(), dbEntry.getX());
-                    statement.setInt(i.getAndIncrement(), Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
-                    statement.setInt(i.getAndIncrement(), dbEntry.getZ());
-
-                    if (!putPosEntry(statement, dbEntry, i) && table == Table.AUXPROTECT_POSITION) {
-                        statement.setByte(i.getAndIncrement(), (byte) 0);
+                    if (hasAction) {
+                        statement.setInt(i.getAndIncrement(), action);
                     }
-                }
-                if (hasLook) {
-                    statement.setInt(i.getAndIncrement(), dbEntry.getPitch());
-                    statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
-                }
-                if (table.hasStringTarget()) {
-                    String target = sanitizeText(dbEntry.getTargetUUID());
-                    statement.setString(i.getAndIncrement(), target);
-                    if (table == Table.AUXPROTECT_LONGTERM) {
-                        statement.setInt(i.getAndIncrement(), target.toLowerCase().hashCode());
-                    }
-                } else {
-                    statement.setInt(i.getAndIncrement(), dbEntry.getTargetId());
-                }
+                    if (hasLocation) {
+                        statement.setInt(i.getAndIncrement(), getWID(dbEntry.getWorld()));
+                        statement.setInt(i.getAndIncrement(), dbEntry.getX());
+                        statement.setInt(i.getAndIncrement(), Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
+                        statement.setInt(i.getAndIncrement(), dbEntry.getZ());
 
-                putXrayEntry(statement, dbEntry, i);
-
-                if (hasData) {
-                    statement.setString(i.getAndIncrement(), sanitizeText(dbEntry.getData()));
-                }
-                if (table.hasBlob()) {
-                    if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                        statement.setBytes(i.getAndIncrement(), dbEntry.getBlob());
-                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
-                } else if (table.hasBlobID()) {
-                    if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                        long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob(), dbEntry.getSnowflake());
-                        statement.setLong(i.getAndIncrement(), blobid);
-                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
-                    if (table.hasItemMeta()) {
-                        if (!putSingleItemEntry(statement, dbEntry, i)) {
-                            statement.setNull(i.getAndIncrement(), Types.NULL);
-                            statement.setNull(i.getAndIncrement(), Types.NULL);
+                        if (!putPosEntry(statement, dbEntry, i) && table == Table.AUXPROTECT_POSITION) {
+                            statement.setByte(i.getAndIncrement(), (byte) 0);
                         }
                     }
+                    if (hasLook) {
+                        statement.setInt(i.getAndIncrement(), dbEntry.getPitch());
+                        statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
+                    }
+                    if (table.hasStringTarget()) {
+                        String target = sanitizeText(dbEntry.getTargetUUID());
+                        statement.setString(i.getAndIncrement(), target);
+                        if (table == Table.AUXPROTECT_LONGTERM) {
+                            statement.setInt(i.getAndIncrement(), target.toLowerCase().hashCode());
+                        }
+                    } else {
+                        statement.setInt(i.getAndIncrement(), dbEntry.getTargetId());
+                    }
+
+                    putXrayEntry(statement, dbEntry, i);
+
+                    if (hasData) {
+                        statement.setString(i.getAndIncrement(), sanitizeText(dbEntry.getData()));
+                    }
+                    if (table.hasBlob()) {
+                        if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
+                            statement.setBytes(i.getAndIncrement(), dbEntry.getBlob());
+                        } else statement.setNull(i.getAndIncrement(), Types.NULL);
+                    } else if (table.hasBlobID()) {
+                        if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
+                            long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob(), dbEntry.getSnowflake());
+                            statement.setLong(i.getAndIncrement(), blobid);
+                        } else statement.setNull(i.getAndIncrement(), Types.NULL);
+                        if (table.hasItemMeta()) {
+                            if (!putSingleItemEntry(statement, dbEntry, i)) {
+                                statement.setNull(i.getAndIncrement(), Types.NULL);
+                                statement.setNull(i.getAndIncrement(), Types.NULL);
+                            }
+                        }
+                    }
+
+                    putTransaction(statement, dbEntry, i);
+
+                    if (i.get() - prior != numColumns) {
+                        plugin.warning("Incorrect number of columns provided inserting action "
+                                + dbEntry.getAction().toString() + " into " + table);
+                        plugin.warning(i.get() - prior + " =/= " + numColumns);
+                        plugin.warning("Statement: " + stmt);
+                        throw new IllegalArgumentException();
+                    }
                 }
 
-                putTransaction(statement, dbEntry, i);
-
-                if (i.get() - prior != numColumns) {
-                    plugin.warning("Incorrect number of columns provided inserting action "
-                            + dbEntry.getAction().toString() + " into " + table);
-                    plugin.warning(i.get() - prior + " =/= " + numColumns);
-                    plugin.warning("Statement: " + stmt);
-                    throw new IllegalArgumentException();
-                }
+                statement.executeUpdate();
             }
-
-            statement.executeUpdate();
-        }
         } catch (RuntimeException e) {
             if (entries.size() == 1) {
                 plugin.warning("Could not log one " + entries.get(0).getAction() + " entry to " + table
@@ -884,7 +903,9 @@ public class SQLManager extends ConnectionManager {
         return action;
     }
 
-    /** Called by every {@link BlobManager} built on this manager so reloads can clear its cache. */
+    /**
+     * Called by every {@link BlobManager} built on this manager so reloads can clear its cache.
+     */
     void registerBlobManager(BlobManager manager) {
         if (manager == null) return;
         synchronized (blobManagers) {
@@ -894,7 +915,8 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
-    private BlobManager getBlobManager(Table table) {        return switch (table) {
+    private BlobManager getBlobManager(Table table) {
+        return switch (table) {
             case AUXPROTECT_INVENTORY -> invBlobManager;
             case AUXPROTECT_TRANSACTIONS -> transactionBlobManager;
             default -> throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
@@ -958,7 +980,9 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
-    /** A dump row count; {@code estimated} marks MySQL's information_schema estimate. */
+    /**
+     * A dump row count; {@code estimated} marks MySQL's information_schema estimate.
+     */
     public record DumpCount(long value, boolean estimated) {
     }
 
@@ -988,7 +1012,9 @@ public class SQLManager extends ConnectionManager {
         }, 3000L);
     }
 
-    /** The SQLite file this manager owns, or null on MySQL. */
+    /**
+     * The SQLite file this manager owns, or null on MySQL.
+     */
     public File getSqliteFile() {
         return sqliteFile;
     }
@@ -1137,7 +1163,9 @@ public class SQLManager extends ConnectionManager {
         return plugin;
     }
 
-    /** Test-only: drops the static LastKeys cache so a new TestPlugin reads the database again. */
+    /**
+     * Test-only: drops the static LastKeys cache so a new TestPlugin reads the database again.
+     */
     static void clearLastCacheForTests() {
         for (LastKeys key : LastKeys.values()) {
             key.value = null;
@@ -1222,7 +1250,9 @@ public class SQLManager extends ConnectionManager {
         return false;
     }
 
-    /** Whether time is the primary key of the table, which enforces uniqueness just as well. */
+    /**
+     * Whether time is the primary key of the table, which enforces uniqueness just as well.
+     */
     public boolean timeIsPrimaryKey(Connection connection, String table) throws SQLException {
         // The catalog must be the connected one: a null catalog may answer from a same-named
         // table in another database on MySQL/MariaDB.
@@ -1305,7 +1335,9 @@ public class SQLManager extends ConnectionManager {
         loadLastKeys(connection);
     }
 
-    /** Re-reads one key at a time so a row that vanished (or reappeared) is reflected exactly. */
+    /**
+     * Re-reads one key at a time so a row that vanished (or reappeared) is reflected exactly.
+     */
     private void loadLastKeys(Connection connection) throws SQLException {
         for (LastKeys key : LastKeys.values()) {
             key.value = null;
@@ -1334,7 +1366,9 @@ public class SQLManager extends ConnectionManager {
         migrationmanager = fresh;
     }
 
-    /** Recreates the two id tables {@link SQLIDManager} owns: uids and enum ids. */
+    /**
+     * Recreates the two id tables {@link SQLIDManager} owns: uids and enum ids.
+     */
     private void recreateIdTables(Connection connection) throws SQLException {
         initIdManagerAgain(uidManager, connection);
         initIdManagerAgain(enumIDManager, connection);
@@ -1396,7 +1430,9 @@ public class SQLManager extends ConnectionManager {
         }
     }
 
-    /** Loads the world name to id map, as both init and {@link #reloadCaches()} need. */
+    /**
+     * Loads the world name to id map, as both init and {@link #reloadCaches()} need.
+     */
     private void loadWorlds(Connection connection) throws SQLException {
         String stmt = "SELECT * FROM " + Table.AUXPROTECT_WORLDS + ";";
         debugSQLStatement(stmt);

@@ -2,7 +2,9 @@ package dev.heliosares.auxprotect.utils;
 
 import java.util.Collection;
 
-/** Hides the arguments of commands that carry secrets, such as passwords typed into auth plugins. */
+/**
+ * Hides the arguments of commands that carry secrets, such as passwords typed into auth plugins.
+ */
 public final class CommandRedaction {
     private CommandRedaction() {
     }

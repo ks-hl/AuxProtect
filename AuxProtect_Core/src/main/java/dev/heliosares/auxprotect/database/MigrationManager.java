@@ -1,7 +1,6 @@
 package dev.heliosares.auxprotect.database;
 
 import dev.heliosares.auxprotect.core.IAuxProtect;
-import dev.heliosares.auxprotect.database.migrations.BlobColumns;
 import dev.heliosares.auxprotect.database.migrations.DataNormalization;
 import dev.heliosares.auxprotect.database.migrations.MigrationContext;
 import dev.heliosares.auxprotect.database.migrations.MigrationStep;
@@ -20,7 +19,6 @@ import jakarta.annotation.Nullable;
 import lombok.Getter;
 
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,7 +38,7 @@ import java.util.Map;
  *       {@code postTables} after its post action, so a step must NOT call {@code setVersion}.</li>
  *   <li>The oldest stored schema that upgrades is {@link #OLDEST_SUPPORTED} (6); steps 7-15 replay the
  *       old releases' upgrades, and versions 16-19 never shipped, so a database at 15-19 starts at step 20.</li>
-    <li>Write idempotent phases, as step 20 does, and add a fixture for the previous version.</li>
+ * <li>Write idempotent phases, as step 20 does, and add a fixture for the previous version.</li>
  * </ol>
  */
 public class MigrationManager {
@@ -51,11 +49,15 @@ public class MigrationManager {
      * starts at step 20. A future step N is added as another map entry and TARGET_DB_VERSION is raised to N.
      */
     static final int FIRST_STEP = 7;
-    /** The oldest stored schema that can be upgraded; anything below is refused. */
+    /**
+     * The oldest stored schema that can be upgraded; anything below is refused.
+     */
     static final int OLDEST_SUPPORTED = 6;
 
     static final String LOCK_TABLE = "auxprotect_migration_lock";
-    /** The lock row's name; one row per database, whatever the table prefix is. */
+    /**
+     * The lock row's name; one row per database, whatever the table prefix is.
+     */
     private static final String LOCK_ROW = "migration";
 
     /**
@@ -84,24 +86,37 @@ public class MigrationManager {
     private boolean isMigrating;
     private List<Integer> plannedSteps = List.of();
     private boolean stepsPending;
-    /** Test-only hook that runs after the uid merge; production leaves it null. */
+    /**
+     * Test-only hook that runs after the uid merge; production leaves it null.
+     */
     @Nullable
     static MigrateRunnable failureHook;
 
-    /** The installed test failure hook, or null in production. */
+    /**
+     * The installed test failure hook, or null in production.
+     */
     @Nullable
     public static MigrateRunnable getFailureHook() {
         return failureHook;
     }
-    /** Task mark: this upgrade started below schema 15, so step 20 still has old shop rows to convert. */
+
+    /**
+     * Task mark: this upgrade started below schema 15, so step 20 still has old shop rows to convert.
+     */
     static final int SHOP_ROWS_PENDING = 2;
-    /** Test-only override of the free bytes reported for a folder; production leaves it null. */
+    /**
+     * Test-only override of the free bytes reported for a folder; production leaves it null.
+     */
     @Nullable
     static java.util.function.ToLongFunction<java.io.File> freeSpaceOverride;
-    /** Test-only override of the target version; production leaves it null. */
+    /**
+     * Test-only override of the target version; production leaves it null.
+     */
     @Nullable
     static Integer targetOverride;
-    /** Test-only extra migration steps; production leaves it empty. */
+    /**
+     * Test-only extra migration steps; production leaves it empty.
+     */
     static final Map<Integer, MigrationAction> extraActions = new HashMap<>();
     private Connection lockConnection;
     private boolean lockHeld;
@@ -151,7 +166,9 @@ public class MigrationManager {
         }
     }
 
-    /** Turns a step into the action the manager runs and plans backups with. */
+    /**
+     * Turns a step into the action the manager runs and plans backups with.
+     */
     private MigrationAction action(MigrationStep step) {
         return new MigrationAction(step.necessary(),
                 step.hasPreTable() ? () -> step.preTable(context) : null,
@@ -172,7 +189,9 @@ public class MigrationManager {
         return steps;
     }
 
-    /** The console text for an upgrade in progress; a plain notice while no total is known. */
+    /**
+     * The console text for an upgrade in progress; a plain notice while no total is known.
+     */
     static String progressString(int version, long complete, long total) {
         if (total <= 0) {
             return "Migrating the database to v" + version + ". DO NOT INTERRUPT";
@@ -226,7 +245,9 @@ public class MigrationManager {
         return (mariaDb ? "MariaDB " : "MySQL ") + (dash < 0 ? clean : clean.substring(0, dash));
     }
 
-    /** Whether the stored version read by {@link #prepare()} is below the target, so a migration will run. */
+    /**
+     * Whether the stored version read by {@link #prepare()} is below the target, so a migration will run.
+     */
     boolean willMigrate() {
         return storedVersion > 0 && storedVersion < target;
     }

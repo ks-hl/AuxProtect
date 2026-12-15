@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.utils;
 
 import jakarta.annotation.Nonnull;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -33,12 +34,16 @@ public class UpdateChecker {
         return new Version(ver2).compareTo(new Version(ver1));
     }
 
-    /** Whether the version ends in a build tag, such as 1.4-build.1. */
+    /**
+     * Whether the version ends in a build tag, such as 1.4-build.1.
+     */
     public static boolean isDevelopmentBuild(String version) {
         return version != null && DEVELOPMENT_BUILD.matcher(version).find();
     }
 
-    /** A version ordered by its numbers, then build before pre before rc before the release. */
+    /**
+     * A version ordered by its numbers, then build before pre before rc before the release.
+     */
     public static class Version implements Comparable<Version> {
         private final List<Integer> core;
         private final int rank;

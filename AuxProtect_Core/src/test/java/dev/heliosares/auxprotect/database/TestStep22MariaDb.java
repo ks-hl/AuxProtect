@@ -39,7 +39,9 @@ public class TestStep22MariaDb {
     private static final String OTHER = "auxprotect_other";
     private static final String INVDIFF = "auxprotect_invdiff";
 
-    /** Every line the plugin logged, so a test can assert on the migration messages. */
+    /**
+     * Every line the plugin logged, so a test can assert on the migration messages.
+     */
     private static final List<String> LOG = Collections.synchronizedList(new ArrayList<>());
 
     private static EmbeddedMariaDb.Handle handle;
@@ -64,7 +66,9 @@ public class TestStep22MariaDb {
         }
     }
 
-    /** Drops and recreates the schema, then builds the v21 shape step 22 starts from. */
+    /**
+     * Drops and recreates the schema, then builds the v21 shape step 22 starts from.
+     */
     @Before
     public void resetSchema() throws Exception {
         LOG.clear();
@@ -436,7 +440,9 @@ public class TestStep22MariaDb {
         }
     }
 
-    /** Records every info line so a test can assert on the migration messages. */
+    /**
+     * Records every info line so a test can assert on the migration messages.
+     */
     private static final class LoggingPlugin extends TestPlugin {
         LoggingPlugin(String hostAndPort, String database) throws Exception {
             super(hostAndPort, database, null, null, USER, PASS);
@@ -496,7 +502,9 @@ public class TestStep22MariaDb {
         }
     }
 
-    /** The primary key columns of the invdiff table, in key order. */
+    /**
+     * The primary key columns of the invdiff table, in key order.
+     */
     private static List<String> primaryKeyColumns(Connection connection) throws SQLException {
         Map<Integer, String> byPosition = new TreeMap<>();
         try (Statement statement = connection.createStatement();
@@ -508,7 +516,9 @@ public class TestStep22MariaDb {
         return new ArrayList<>(byPosition.values());
     }
 
-    /** The columns of one index on the invdiff table, in key order. */
+    /**
+     * The columns of one index on the invdiff table, in key order.
+     */
     private static List<String> indexColumns(Connection connection, String index) throws SQLException {
         List<String> columns = new ArrayList<>();
         try (var statement = connection.prepareStatement(
@@ -526,7 +536,9 @@ public class TestStep22MariaDb {
         return columns;
     }
 
-    /** The qty of every invdiff row, in slot order. */
+    /**
+     * The qty of every invdiff row, in slot order.
+     */
     private static List<Integer> quantities(Connection connection) throws SQLException {
         List<Integer> quantities = new ArrayList<>();
         try (Statement statement = connection.createStatement();
@@ -538,7 +550,9 @@ public class TestStep22MariaDb {
         return quantities;
     }
 
-    /** The temporary and replaced invdiff tables the step may have left behind. */
+    /**
+     * The temporary and replaced invdiff tables the step may have left behind.
+     */
     private static int tempTables() throws SQLException {
         try (Connection connection = openSchemaConnection()) {
             return count(connection, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=?"
@@ -547,7 +561,9 @@ public class TestStep22MariaDb {
         }
     }
 
-    /** The one logged line containing {@code fragment}, or null when nothing was logged. */
+    /**
+     * The one logged line containing {@code fragment}, or null when nothing was logged.
+     */
     private static String loggedLine(String fragment) {
         synchronized (LOG) {
             for (String line : LOG) {

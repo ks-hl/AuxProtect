@@ -1,7 +1,7 @@
 package dev.heliosares.auxprotect.core;
 
-import dev.heliosares.auxprotect.utils.TestPlugin;
 import dev.heliosares.auxprotect.database.Table;
+import dev.heliosares.auxprotect.utils.TestPlugin;
 import org.junit.Test;
 
 import java.sql.Connection;
@@ -16,7 +16,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/** Covers Parameters.parse for API callers (null sender) and the SQL it builds. */
+/**
+ * Covers Parameters.parse for API callers (null sender) and the SQL it builds.
+ */
 public class TestParameters {
 
     @Test

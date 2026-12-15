@@ -12,7 +12,9 @@ import java.sql.SQLException;
  * migration works in; the magnitude guard makes a second run a no-op.
  */
 public final class TimestampScaling {
-    /** Times below this are raw milliseconds; anything above is already a scaled snowflake. */
+    /**
+     * Times below this are raw milliseconds; anything above is already a scaled snowflake.
+     */
     private static final long UNSCALED_LIMIT = 100_000_000_000_000L;
 
     public void run(MigrationContext ctx) throws SQLException {

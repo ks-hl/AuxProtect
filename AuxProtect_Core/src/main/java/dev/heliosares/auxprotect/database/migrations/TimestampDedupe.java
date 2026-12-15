@@ -29,7 +29,9 @@ public final class TimestampDedupe {
         this.chunkSize = chunkSize;
     }
 
-    /** MySQL-only column used to target rows by a stable id while deduplicating. */
+    /**
+     * MySQL-only column used to target rows by a stable id while deduplicating.
+     */
     private static final String HELPER_COLUMN = "ap_migration_row";
 
     public void run(MigrationContext ctx) throws SQLException {
@@ -82,7 +84,9 @@ public final class TimestampDedupe {
         return ctx.getSql().isMySQL() ? ctx.getSql().getTablePrefix() + "auxprotect_dedupe_plan" : SQLITE_PLAN;
     }
 
-    /** Computes the plan inside the database and applies it in chunks, so memory use does not grow. */
+    /**
+     * Computes the plan inside the database and applies it in chunks, so memory use does not grow.
+     */
     private void applyPlan(MigrationContext ctx, Table table, boolean mysql, String idColumn) throws SQLException {
         SQLManager sql = ctx.getSql();
         Connection connection = ctx.getConnection();
@@ -98,7 +102,7 @@ public final class TimestampDedupe {
                 + dedupePlanQuery(idColumn, t, f, mysql) + ") ap_plan WHERE ap_group >= 2");
 
         Long overflow = sql.query(connection, "SELECT t.time FROM " + plan + " p JOIN " + t
-                + " t ON t." + idColumn + " = p.id WHERE p.new_time" + divide + f + " <> t.time" + divide + f + " LIMIT 1",
+                        + " t ON t." + idColumn + " = p.id WHERE p.new_time" + divide + f + " <> t.time" + divide + f + " LIMIT 1",
                 rs -> rs.next() ? rs.getLong(1) : null);
         if (overflow != null) {
             long group = sql.query(connection, "SELECT COUNT(*) FROM " + t + " WHERE time = ?",

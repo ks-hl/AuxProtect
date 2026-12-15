@@ -86,7 +86,9 @@ public enum Table {
         return characteristics.contains(AP_ENTRIES);
     }
 
-    /** Number of entries waiting in this table's queue. */
+    /**
+     * Number of entries waiting in this table's queue.
+     */
     public int getQueueSize() {
         return queue.size();
     }

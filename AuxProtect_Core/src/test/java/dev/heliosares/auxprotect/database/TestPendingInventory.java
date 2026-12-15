@@ -10,7 +10,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/** An unclaimed recovered inventory must never be replaced by a second recovery. */
+/**
+ * An unclaimed recovered inventory must never be replaced by a second recovery.
+ */
 public class TestPendingInventory {
 
     private static final byte[] FIRST = {1, 2, 3};

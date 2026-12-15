@@ -23,19 +23,18 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.sql.Statement;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -50,12 +49,18 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     private static final String SLOW = "slow (no answer within 3 s)";
     private static final String SKIPPED = "skipped (time limit)";
     private static final long COUNT_TIME_LIMIT_MS = 10_000L;
-    /** Replaced by tests so no test reaches mclo.gs. */
+    /**
+     * Replaced by tests so no test reaches mclo.gs.
+     */
     static DumpUploader uploader = new DumpUploader.McloGsUploader();
-    /** Replaced by tests to simulate slow or busy table counts. */
+    /**
+     * Replaced by tests to simulate slow or busy table counts.
+     */
     static TableCounter counter = (sql, table) -> sql.countForDump(table);
 
-    /** Counts one table for the dump; tests replace it to simulate timeouts. */
+    /**
+     * Counts one table for the dump; tests replace it to simulate timeouts.
+     */
     @FunctionalInterface
     interface TableCounter {
         SQLManager.DumpCount count(SQLManager sql, Table table) throws SQLException, BusyException;
@@ -484,7 +489,9 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         return !value.matches("-?\\d+(\\.\\d+)?");
     }
 
-    /** Collects the configured values whose key marks them secret, so they can be redacted. */
+    /**
+     * Collects the configured values whose key marks them secret, so they can be redacted.
+     */
     private static Collection<String> secretValues(IAuxProtect plugin) {
         List<String> values = new ArrayList<>();
         collectSecretValues(plugin, "", values);

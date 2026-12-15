@@ -4,7 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Types;
 
@@ -32,7 +31,9 @@ public final class MigrationFixtures {
     public static final long[] V15_MILLIS = {SESSION_START, SESSION_END, DUPLICATE_TIME,
             LONGTERM_TIME, CHAT_TIME, INVDIFF_TIME};
 
-    /** Row counts of every table the v15 fixture fills; a migration must not change them. */
+    /**
+     * Row counts of every table the v15 fixture fills; a migration must not change them.
+     */
     public static final int MAIN_ROWS = 4;
     public static final int LONGTERM_ROWS = 1;
     public static final int CHAT_ROWS = 1;
@@ -56,7 +57,9 @@ public final class MigrationFixtures {
         return buildV15(newFile("v15.db"), 15, 1);
     }
 
-    /** A v16 database: the v15 schema with every time already scaled into the snowflake domain. */
+    /**
+     * A v16 database: the v15 schema with every time already scaled into the snowflake domain.
+     */
     public File v16() throws SQLException, IOException {
         return buildV15(newFile("v16.db"), 16, Snowflake.COUNTER_FACTOR);
     }
@@ -89,7 +92,7 @@ public final class MigrationFixtures {
             insertMain(connection, DUPLICATE_TIME * timeFactor, 2, EntryAction.RESPAWN.id, 1, null);
 
             execute(connection, "INSERT INTO auxprotect_longterm (time, uid, action_id, target, target_hash) "
-                    + "VALUES (?, 1, ?, ?, ?)", LONGTERM_TIME * timeFactor, EntryAction.USERNAME.id, LONGTERM_NAME,
+                            + "VALUES (?, 1, ?, ?, ?)", LONGTERM_TIME * timeFactor, EntryAction.USERNAME.id, LONGTERM_NAME,
                     LONGTERM_NAME.toLowerCase().hashCode());
             execute(connection, "INSERT INTO auxprotect_chat (time, uid, world_id, x, y, z, target) "
                     + "VALUES (?, 2, 0, 0, 0, 0, ?)", CHAT_TIME * timeFactor, CHAT_MESSAGE);
@@ -139,7 +142,7 @@ public final class MigrationFixtures {
             insertMain(connection, DUPLICATE_TIME * factor, 2, EntryAction.RESPAWN.id, 1, null);
 
             execute(connection, "INSERT INTO auxprotect_longterm (time, uid, action_id, target, target_hash) "
-                    + "VALUES (?, 1, ?, ?, ?)", LONGTERM_TIME * factor, EntryAction.USERNAME.id, LONGTERM_NAME,
+                            + "VALUES (?, 1, ?, ?, ?)", LONGTERM_TIME * factor, EntryAction.USERNAME.id, LONGTERM_NAME,
                     LONGTERM_NAME.toLowerCase().hashCode());
             execute(connection, "INSERT INTO auxprotect_chat (time, uid, world_id, x, y, z, target, data, target_id) "
                     + "VALUES (?, 2, 0, 0, 0, 0, NULL, ?, NULL)", CHAT_TIME * factor, CHAT_MESSAGE);
@@ -152,12 +155,16 @@ public final class MigrationFixtures {
         return file;
     }
 
-    /** The schema the current branch produced after upgrading a v15 database to 18. */
+    /**
+     * The schema the current branch produced after upgrading a v15 database to 18.
+     */
     public File v18() throws SQLException, IOException {
         return buildV19(newFile("v18.db"), 18);
     }
 
-    /** The schema the current branch produces after upgrading a v15 database to 19. */
+    /**
+     * The schema the current branch produces after upgrading a v15 database to 19.
+     */
     public File v19Clean() throws SQLException, IOException {
         return buildV19(newFile("v19clean.db"), 19);
     }
@@ -206,7 +213,9 @@ public final class MigrationFixtures {
         return file;
     }
 
-    /** A v21 database that never had an invdiff table, as a database only used on a proxy does. */
+    /**
+     * A v21 database that never had an invdiff table, as a database only used on a proxy does.
+     */
     public File v21WithoutInvdiff() throws SQLException, IOException {
         File file = buildV19(newFile("v21-without-invdiff.db"), 21);
         try (Connection connection = open(file)) {
@@ -298,7 +307,9 @@ public final class MigrationFixtures {
         return file;
     }
 
-    /** A v19 database with two uids rows that differ only by case, both referenced by rows. */
+    /**
+     * A v19 database with two uids rows that differ only by case, both referenced by rows.
+     */
     public File v19DuplicateUids() throws SQLException, IOException {
         File file = newFile("v19-duplicate-uids.db");
         try (Connection connection = open(file)) {

@@ -43,7 +43,9 @@ public class TestLegacyMessageActors {
     static final long LINK_TIME = 163737010500000000L;
     static final long OWNER_OTHER_MSG_TIME = OWNER_MSG_TIME - 1000;
     static final long LEGACY_OTHER_MSG_TIME = OLD_MSG_TIME + 1000;
-    /** Spec boundary: 2022-04-09T03:36:43Z, pinned here instead of read from the resolver. */
+    /**
+     * Spec boundary: 2022-04-09T03:36:43Z, pinned here instead of read from the resolver.
+     */
     static final long SPEC_CUTOVER = 164947540300000000L;
 
     @Test
@@ -452,7 +454,9 @@ public class TestLegacyMessageActors {
         return file;
     }
 
-    /** A Velocity-created current-version database holding the base rows plus one pre-cutover legacy MSG. */
+    /**
+     * A Velocity-created current-version database holding the base rows plus one pre-cutover legacy MSG.
+     */
     static File velocityBaseWithSupplementalLegacyRows() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "velocity-legacy.db");
         try (TestPlugin ignored = openVelocity(file)) {
@@ -465,7 +469,9 @@ public class TestLegacyMessageActors {
         return file;
     }
 
-    /** Every actor branch has a matching and a nonmatching row for the data and target filters. */
+    /**
+     * Every actor branch has a matching and a nonmatching row for the data and target filters.
+     */
     static File filterDatabase() throws Exception {
         File file = schemaOnly();
         seed(file, connection -> {
@@ -831,7 +837,9 @@ public class TestLegacyMessageActors {
         }
     }
 
-    /** The sqlite_master column names as the database reports them. */
+    /**
+     * The sqlite_master column names as the database reports them.
+     */
     static List<String> sqliteMasterColumns(File file) throws SQLException {
         try (Connection connection = TestMigration.openConnection(file);
              var statement = connection.createStatement();
@@ -843,7 +851,9 @@ public class TestLegacyMessageActors {
         }
     }
 
-    /** Splits a row produced by the length-prefixed typed cell encoding back into its cells. */
+    /**
+     * Splits a row produced by the length-prefixed typed cell encoding back into its cells.
+     */
     static List<String> cellsOfRow(String row) {
         List<String> cells = new ArrayList<>();
         int index = 0;
@@ -910,7 +920,9 @@ public class TestLegacyMessageActors {
         return file;
     }
 
-    /** The production SQL builder before the fix: no expansion, same hint, order and limit. */
+    /**
+     * The production SQL builder before the fix: no expansion, same hint, order and limit.
+     */
     static List<DbEntry> baselineLookup(TestPlugin plugin, Parameters parameters) throws Exception {
         SQLManager sql = plugin.getSqlManager();
         String[] sqlstmts = parameters.toSQL(plugin);
@@ -972,7 +984,9 @@ public class TestLegacyMessageActors {
         return out;
     }
 
-    /** Sorted sqlite_master plus every column of every row of the four legacy-relevant tables. */
+    /**
+     * Sorted sqlite_master plus every column of every row of the four legacy-relevant tables.
+     */
     static Map<String, List<String>> fullSnapshot(File file) throws SQLException {
         try (Connection connection = TestMigration.openConnection(file)) {
             Map<String, List<String>> out = new LinkedHashMap<>();

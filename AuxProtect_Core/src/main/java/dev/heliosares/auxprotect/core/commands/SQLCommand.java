@@ -10,7 +10,7 @@ import dev.kshl.kshlib.sql.ResultMap;
 
 import java.util.List;
 
-public class SQLCommand <S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S,P,SA>  {
+public class SQLCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
     public SQLCommand(P plugin) {
         super(plugin, "sql", APPermission.ADMIN, true, "sqli", "sqlu");

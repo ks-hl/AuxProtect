@@ -15,7 +15,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** Duplicate uids are merged onto the lowest id and every reference follows. */
+/**
+ * Duplicate uids are merged onto the lowest id and every reference follows.
+ */
 public class TestUidMerge {
 
     @Test

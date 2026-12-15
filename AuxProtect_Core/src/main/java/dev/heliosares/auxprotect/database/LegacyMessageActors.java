@@ -38,7 +38,7 @@ final class LegacyMessageActors {
      * Resolves the legacy name-keyed uid and its single UUID-backed owner.
      *
      * @return the pair, or empty when the name is not a pre-cutover MSG actor or its ownership is
-     *         missing, malformed, post-cutover or ambiguous
+     * missing, malformed, post-cutover or ambiguous
      */
     Optional<ActorPair> resolve(String label) throws SQLException {
         if (label == null || label.isEmpty()) {
@@ -66,7 +66,9 @@ final class LegacyMessageActors {
         return Optional.of(new ActorPair(legacyId, owner.id));
     }
 
-    /** The name-keyed uid, but only when a MSG row predating the cutover proves it is one. */
+    /**
+     * The name-keyed uid, but only when a MSG row predating the cutover proves it is one.
+     */
     private Integer legacyActorId(String folded) throws SQLException {
         String query = "SELECT n.id FROM " + Table.AUXPROTECT_UIDS + " n"
                 + " WHERE n.value=? AND EXISTS (SELECT 1 FROM " + Table.AUXPROTECT_MAIN + " m"
@@ -99,7 +101,9 @@ final class LegacyMessageActors {
         }, folded, EntryAction.USERNAME.id);
     }
 
-    /** A canonical UUID behind {@code $}, the form every UUID actor is stored under. */
+    /**
+     * A canonical UUID behind {@code $}, the form every UUID actor is stored under.
+     */
     private static boolean isActorValue(String value) {
         if (value == null || !value.startsWith("$")) {
             return false;
@@ -112,7 +116,9 @@ final class LegacyMessageActors {
         }
     }
 
-    /** The resolved pair: the name-keyed legacy uid and its UUID-backed owner. */
+    /**
+     * The resolved pair: the name-keyed legacy uid and its UUID-backed owner.
+     */
     record ActorPair(int legacyId, int ownerId) {
     }
 

@@ -18,9 +18,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** The three-level language lookup: server file, jar copy of the same language, jar English. */
+/**
+ * The three-level language lookup: server file, jar copy of the same language, jar English.
+ */
 public class TestLanguage {
-    /** Static: the plugin can log from its own constructor, before instance fields are set. */
+    /**
+     * Static: the plugin can log from its own constructor, before instance fields are set.
+     */
     static final List<String> WARNINGS = new CopyOnWriteArrayList<>();
 
     private static final String COLORS = "color:\n  p: '9'\n  s: 'f'\n  t: '7'\n";

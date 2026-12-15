@@ -6,9 +6,7 @@ import org.junit.Test;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.RandomAccessFile;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -502,7 +500,7 @@ public class TestMigration {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         File target = new File(file.getParentFile(), "stale.bak");
         try (FileOutputStream out = new FileOutputStream(target)) {
-            out.write(new byte[] {1, 2, 3});
+            out.write(new byte[]{1, 2, 3});
         }
         Connection connection = openConnection(file);
         connection.close();
@@ -537,18 +535,24 @@ public class TestMigration {
         return new TestPlugin(null, null, null, file, null, null);
     }
 
-    /** Opens a SQLite database whose every table carries the {@code srv_} prefix. */
+    /**
+     * Opens a SQLite database whose every table carries the {@code srv_} prefix.
+     */
     static TestPlugin openPrefixed(File file) throws Exception {
         return new TestPlugin(null, null, "srv_", file, null, null);
     }
 
-    /** Every pre-migration backup the run left beside {@code file}, sidecars excluded. */
+    /**
+     * Every pre-migration backup the run left beside {@code file}, sidecars excluded.
+     */
     static File[] backupFiles(File file) {
         return file.getParentFile().listFiles((dir, name) ->
                 name.startsWith(file.getName() + ".pre-v") && name.endsWith(".bak"));
     }
 
-    /** Every row integrity_check returns; a healthy database returns exactly one, "ok". */
+    /**
+     * Every row integrity_check returns; a healthy database returns exactly one, "ok".
+     */
     static List<String> integrityCheckRows(Connection connection) throws SQLException {
         List<String> rows = new ArrayList<>();
         try (var statement = connection.createStatement(); ResultSet rs = statement.executeQuery("PRAGMA integrity_check")) {

@@ -363,7 +363,7 @@ public class TestTimestampDedupe {
 
     private static void insertMain(Connection connection, long time, int action) throws SQLException {
         execute(connection, "INSERT INTO " + Table.AUXPROTECT_MAIN
-                + " (time, uid, action_id, world_id, x, y, z, target_id, data) VALUES (?, 1, ?, 0, 0, 0, 0, -1, NULL)",
+                        + " (time, uid, action_id, world_id, x, y, z, target_id, data) VALUES (?, 1, ?, 0, 0, 0, 0, -1, NULL)",
                 time, action);
     }
 

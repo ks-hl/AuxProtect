@@ -49,7 +49,9 @@ public final class AuxProtectAPI {
         instance = plugin;
     }
 
-    /** Clears the API instance only when called by the plugin that currently owns it. */
+    /**
+     * Clears the API instance only when called by the plugin that currently owns it.
+     */
     public static void clearInstance(IAuxProtect plugin) {
         if (instance == plugin) {
             instance = null;
@@ -97,7 +99,9 @@ public final class AuxProtectAPI {
         getInstance().addRemoveEntryListener(consumer, false);
     }
 
-    /** Logs an informational message through the plugin, or to stdout when unset. */
+    /**
+     * Logs an informational message through the plugin, or to stdout when unset.
+     */
     public static void info(String msg) {
         try {
             getInstance().info(msg);
@@ -107,7 +111,9 @@ public final class AuxProtectAPI {
         System.out.println(msg);
     }
 
-    /** Logs a debug message through the plugin, or to stdout when unset. */
+    /**
+     * Logs a debug message through the plugin, or to stdout when unset.
+     */
     public static void debug(String msg) {
         try {
             getInstance().debug(msg);
@@ -117,7 +123,9 @@ public final class AuxProtectAPI {
         System.out.println(msg);
     }
 
-    /** Logs a debug message at the given verbosity through the plugin, or to stdout when unset. */
+    /**
+     * Logs a debug message at the given verbosity through the plugin, or to stdout when unset.
+     */
     public static void debug(String msg, int verb) {
         try {
             getInstance().debug(msg, verb);
@@ -127,7 +135,9 @@ public final class AuxProtectAPI {
         System.out.println("[DEBUG " + verb + "] " + msg);
     }
 
-    /** Logs a warning through the plugin, or to stderr when unset. */
+    /**
+     * Logs a warning through the plugin, or to stderr when unset.
+     */
     public static void warning(String msg) {
         try {
             getInstance().warning(msg);
@@ -137,7 +147,9 @@ public final class AuxProtectAPI {
         System.err.println(msg);
     }
 
-    /** Prints a throwable through the plugin, or to stderr when unset. */
+    /**
+     * Prints a throwable through the plugin, or to stderr when unset.
+     */
     public static void print(Throwable throwable) {
         try {
             getInstance().print(throwable);

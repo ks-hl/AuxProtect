@@ -15,22 +15,21 @@ import dev.heliosares.auxprotect.database.LookupManager;
 import dev.heliosares.auxprotect.database.Results;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Table;
-import dev.kshl.kshlib.exceptions.BusyException;
-import jakarta.annotation.Nullable;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.exceptions.ParseException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
 import dev.heliosares.auxprotect.utils.PlayTimeSolver;
+import dev.kshl.kshlib.exceptions.BusyException;
+import jakarta.annotation.Nullable;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -53,7 +52,9 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
         results.put(uuid, rs);
     }
 
-    /** Drops the stored lookup results of a player who left, so they are not kept in memory. */
+    /**
+     * Drops the stored lookup results of a player who left, so they are not kept in memory.
+     */
     public static void forgetResults(UUID uuid) {
         if (uuid != null) results.remove(uuid);
     }
