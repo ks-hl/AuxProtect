@@ -1,15 +1,19 @@
 package dev.heliosares.auxprotect.utils;
 
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import jakarta.annotation.Nonnull;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.MapMeta;
-import org.bukkit.map.*;
+import org.bukkit.map.MapCanvas;
+import org.bukkit.map.MapPalette;
+import org.bukkit.map.MapRenderer;
+import org.bukkit.map.MapView;
+import org.bukkit.map.MinecraftFont;
 
-import jakarta.annotation.Nonnull;
-import java.awt.*;
+import java.awt.Color;
 import java.util.Arrays;
 
 public class ChartRenderer extends MapRenderer {

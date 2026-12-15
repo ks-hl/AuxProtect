@@ -17,7 +17,9 @@ import java.util.Set;
  * completion so later starts skip it.
  */
 public final class DataNormalization {
-    /** Migration task id recorded in auxprotect_migration_tasks once the normalization ran. */
+    /**
+     * Migration task id recorded in auxprotect_migration_tasks once the normalization ran.
+     */
     public static final int DATA_NORMALIZATION = 1;
 
     private final SQLManager sql;

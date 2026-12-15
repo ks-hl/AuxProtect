@@ -8,7 +8,9 @@ import java.util.function.LongSupplier;
  * <p>Not thread-safe; it is fed from the single copy thread.
  */
 public final class TransferProgress {
-    /** Receives one progress report. */
+    /**
+     * Receives one progress report.
+     */
     @FunctionalInterface
     public interface Sink {
         void progress(long done, long total, int percent, String table);
@@ -36,7 +38,9 @@ public final class TransferProgress {
         this(total, sink, System::currentTimeMillis, 10_000);
     }
 
-    /** Records the rows copied so far of the table in progress; reports when the interval has passed. */
+    /**
+     * Records the rows copied so far of the table in progress; reports when the interval has passed.
+     */
     public void table(String base, long rowsSoFar) {
         table = base;
         current = rowsSoFar;
@@ -45,7 +49,9 @@ public final class TransferProgress {
         }
     }
 
-    /** Records a finished table and always reports. */
+    /**
+     * Records a finished table and always reports.
+     */
     public void tableDone(String base, long rows) {
         table = base;
         doneTables += rows;
@@ -53,7 +59,9 @@ public final class TransferProgress {
         emit();
     }
 
-    /** Reports 100% for a completed copy unless the last line already did. */
+    /**
+     * Reports 100% for a completed copy unless the last line already did.
+     */
     public void finish() {
         if (total > 0 && doneTables + current != total) {
             doneTables = total;

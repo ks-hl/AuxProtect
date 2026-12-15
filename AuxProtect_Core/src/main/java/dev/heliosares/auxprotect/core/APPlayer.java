@@ -2,9 +2,9 @@ package dev.heliosares.auxprotect.core;
 
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.utils.IPService;
-
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+
 import java.util.TimeZone;
 
 public abstract class APPlayer<T> {
@@ -35,6 +35,7 @@ public abstract class APPlayer<T> {
     @Nullable
     public abstract String getIPAddress();
 
-    public abstract SenderAdapter<? super T,?> getSenderAdapter();
+    public abstract SenderAdapter<? super T, ?> getSenderAdapter();
+
     protected abstract IAuxProtect getPlugin();
 }

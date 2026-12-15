@@ -10,7 +10,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/** File names an admin may type, and the prefix rules that identify AuxProtect tables. */
+/**
+ * File names an admin may type, and the prefix rules that identify AuxProtect tables.
+ */
 public class TestTransferNames {
     private static final File DIR = new File("/tmp/auxprotect-transfer");
 

@@ -21,7 +21,9 @@ import java.util.List;
 import java.util.Objects;
 
 public class APPlayerSpigot extends APPlayer<Player> {
-    /** Minimum gap between two logged swings of the same hand. */
+    /**
+     * Minimum gap between two logged swings of the same hand.
+     */
     public static final long SWING_LOG_INTERVAL_MS = 250;
     private final List<ActivityRecord> activityStack = new ArrayList<>();
     private ArrayList<Activity> currentActivity;
@@ -30,9 +32,13 @@ public class APPlayerSpigot extends APPlayer<Player> {
     public long lastLoggedInventory;
     public long lastLoggedInventoryDiff;
     public long lastLoggedPos;
-    /** When this player's last main-hand swing was logged; 0 means never. */
+    /**
+     * When this player's last main-hand swing was logged; 0 means never.
+     */
     public long lastLoggedMainSwing;
-    /** When this player's last off-hand swing was logged; 0 means never. */
+    /**
+     * When this player's last off-hand swing was logged; 0 means never.
+     */
     public long lastLoggedOffSwing;
     public long lastMoved;
     public Location lastLocation;
@@ -109,28 +115,38 @@ public class APPlayerSpigot extends APPlayer<Player> {
         return null;
     }
 
-    /** A zero-based hotbar slot as exactly one ASCII digit, or null outside 0..8. */
+    /**
+     * A zero-based hotbar slot as exactly one ASCII digit, or null outside 0..8.
+     */
     public static String hotbarSlotData(int slot) {
         return slot >= 0 && slot <= 8 ? Integer.toString(slot) : null;
     }
 
-    /** Data for a selection change: null when the slot did not change or is out of range. */
+    /**
+     * Data for a selection change: null when the slot did not change or is out of range.
+     */
     public static String hotbarSwitchData(int previous, int next) {
         return previous == next ? null : hotbarSlotData(next);
     }
 
-    /** Builds the ordinary HOTBAR entry for an already validated slot digit. */
+    /**
+     * Builds the ordinary HOTBAR entry for an already validated slot digit.
+     */
     public static DbEntry hotbarEntry(Player player, String data) {
         return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.HOTBAR, false,
                 player.getLocation(), "", data);
     }
 
-    /** Seeds the selected slot, read from the player's inventory. */
+    /**
+     * Seeds the selected slot, read from the player's inventory.
+     */
     public void logHotbarSlot() {
         logHotbarSlot(getPlayer().getInventory().getHeldItemSlot());
     }
 
-    /** Seeds or records a selected slot; values outside 0..8 are ignored. */
+    /**
+     * Seeds or records a selected slot; values outside 0..8 are ignored.
+     */
     public void logHotbarSlot(int slot) {
         String data = hotbarSlotData(slot);
         if (data == null) {
@@ -157,7 +173,9 @@ public class APPlayerSpigot extends APPlayer<Player> {
         return true;
     }
 
-    /** Records a real selection change; same or invalid slots are ignored. */
+    /**
+     * Records a real selection change; same or invalid slots are ignored.
+     */
     public void logHotbarSwitch(int previous, int next) {
         String data = hotbarSwitchData(previous, next);
         if (data == null) {

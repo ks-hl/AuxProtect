@@ -179,8 +179,8 @@ public final class AuxProtectVelocity implements IAuxProtect {
             } catch (Exception e) {
                 print(e);
                 String msg = getAPConfig().isMySQL()
-                    ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
-                    : "Failed to connect to SQL database. Disabling.";
+                        ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
+                        : "Failed to connect to SQL database. Disabling.";
                 getLogger().severe(msg);
                 onProxyShutdown(null);
             }

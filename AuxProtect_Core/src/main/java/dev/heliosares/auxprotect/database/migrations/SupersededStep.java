@@ -22,7 +22,9 @@ public final class SupersededStep implements MigrationStep {
         return true;
     }
 
-    /** Describes which later phase does this version's work. */
+    /**
+     * Describes which later phase does this version's work.
+     */
     public String replacedBy() {
         return replacedBy;
     }

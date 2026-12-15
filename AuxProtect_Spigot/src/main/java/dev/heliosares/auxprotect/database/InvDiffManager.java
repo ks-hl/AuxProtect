@@ -30,9 +30,12 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class InvDiffManager extends BlobManager {
-    private record Snapshot(long time, byte[] blob) {}
+    private record Snapshot(long time, byte[] blob) {
+    }
 
-    /** Latest full inventory at or before a time; one string label so both drivers read it alike. */
+    /**
+     * Latest full inventory at or before a time; one string label so both drivers read it alike.
+     */
     static final String SNAPSHOT_AT_QUERY = """
             SELECT i.time, b.ablob AS ablob
             FROM %s i
@@ -43,7 +46,9 @@ public class InvDiffManager extends BlobManager {
             ORDER BY i.time DESC
             LIMIT 1
             """;
-    /** Diff rows for one actor and time range; LEFT JOIN keeps qty-only and cleared rows. */
+    /**
+     * Diff rows for one actor and time range; LEFT JOIN keeps qty-only and cleared rows.
+     */
     static final String DIFF_ROWS_QUERY = """
             SELECT inv.slot, inv.qty, inv.damage, invblob.ablob
             FROM %s AS inv
@@ -52,7 +57,9 @@ public class InvDiffManager extends BlobManager {
              AND inv.time BETWEEN ? AND ?
             ORDER BY inv.time DESC""";
 
-    /** Latest usable full snapshot at or before a raw time, for one actor. */
+    /**
+     * Latest usable full snapshot at or before a raw time, for one actor.
+     */
     static final String SEED_SNAPSHOT_QUERY = """
             SELECT i.time, b.ablob AS ablob
             FROM %s i
@@ -65,7 +72,9 @@ public class InvDiffManager extends BlobManager {
             ORDER BY i.time DESC
             LIMIT 1
             """;
-    /** Further full snapshots inside (low, high] for a batch of actors. */
+    /**
+     * Further full snapshots inside (low, high] for a batch of actors.
+     */
     static final String LATER_SNAPSHOTS_QUERY = """
             SELECT i.uid, i.time, b.ablob AS ablob
             FROM %s i
@@ -77,7 +86,9 @@ public class InvDiffManager extends BlobManager {
               AND i.blobid IS NOT NULL
               AND b.ablob IS NOT NULL
             ORDER BY i.time ASC""";
-    /** Requested-slot diff rows for a batch of actors, oldest first. */
+    /**
+     * Requested-slot diff rows for a batch of actors, oldest first.
+     */
     static final String HISTORY_DIFFS_QUERY = """
             SELECT inv.uid, inv.time, inv.slot, inv.qty, inv.damage, invblob.ablob AS ablob
             FROM %s AS inv
@@ -87,7 +98,9 @@ public class InvDiffManager extends BlobManager {
              AND inv.time <= ?
              AND inv.slot IN (%s)
             ORDER BY inv.time ASC""";
-    /** Largest batch of actor uids bound into one IN list. */
+    /**
+     * Largest batch of actor uids bound into one IN list.
+     */
     static final int HISTORY_UID_CHUNK = 500;
 
     protected final ConcurrentLinkedQueue<InvDiffRecord> queue = new ConcurrentLinkedQueue<>();
@@ -106,10 +119,10 @@ public class InvDiffManager extends BlobManager {
      * for the requested slots. Diffs are only returned after an anchor (the seed, or the first
      * later full snapshot), so no state is inferred before a full snapshot exists.
      *
-     * @param uids actor uids, deduplicated; batches larger than {@value #HISTORY_UID_CHUNK} are
-     *             split so the IN lists stay bounded
-     * @param low  inclusive lower raw snowflake of the playback window
-     * @param high inclusive upper raw snowflake of the playback window
+     * @param uids  actor uids, deduplicated; batches larger than {@value #HISTORY_UID_CHUNK} are
+     *              split so the IN lists stay bounded
+     * @param low   inclusive lower raw snowflake of the playback window
+     * @param high  inclusive upper raw snowflake of the playback window
      * @param slots inventory slot indices whose diffs are needed
      */
     public Map<Integer, InventoryHistory> getInventoryHistory(Collection<Integer> uids, long low, long high,
@@ -120,7 +133,9 @@ public class InvDiffManager extends BlobManager {
         return sql.execute(reader, 10000L);
     }
 
-    /** JDBC-free-callable core of {@link #getInventoryHistory}; the connection is owned by the caller. */
+    /**
+     * JDBC-free-callable core of {@link #getInventoryHistory}; the connection is owned by the caller.
+     */
     static Map<Integer, InventoryHistory> readHistory(Connection connection, Collection<Integer> requestedUids,
                                                       long low, long high, Set<Integer> slots, boolean mySql)
             throws SQLException {
@@ -274,15 +289,21 @@ public class InvDiffManager extends BlobManager {
         return String.join(",", Collections.nCopies(count, "?"));
     }
 
-    /** The latest usable full snapshot time and blob, at or before {@code low}. */
+    /**
+     * The latest usable full snapshot time and blob, at or before {@code low}.
+     */
     public record TimedSnapshot(long snowflake, byte[] blob) {
     }
 
-    /** A diff row at its original raw snowflake, for one requested inventory slot. */
+    /**
+     * A diff row at its original raw snowflake, for one requested inventory slot.
+     */
     public record TimedDiff(long snowflake, int slot, Integer qty, Integer damage, byte[] blob) {
     }
 
-    /** Full anchors and diffs in raw snowflake order, detached from JDBC. */
+    /**
+     * Full anchors and diffs in raw snowflake order, detached from JDBC.
+     */
     public record InventoryHistory(List<TimedSnapshot> snapshots, List<TimedDiff> diffs) {
         public InventoryHistory {
             snapshots = List.copyOf(snapshots);
@@ -446,7 +467,9 @@ public class InvDiffManager extends BlobManager {
         return new InvDiffReconstruction.DiffRow(slot, quantity, damageValue, readBlob(rs, "ablob", mySql));
     }
 
-    /** Reads a BLOB by label once, keeping SQL NULL distinct from empty bytes. */
+    /**
+     * Reads a BLOB by label once, keeping SQL NULL distinct from empty bytes.
+     */
     static byte[] readBlob(ResultSet rs, String label, boolean mySql) throws SQLException {
         if (!mySql) {
             return rs.getBytes(label);

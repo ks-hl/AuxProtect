@@ -1,8 +1,7 @@
 package dev.heliosares.auxprotect.database;
 
-import org.bukkit.Location;
-
 import jakarta.annotation.Nullable;
+import org.bukkit.Location;
 
 public class SpigotDbEntry extends DbEntry {
     /**

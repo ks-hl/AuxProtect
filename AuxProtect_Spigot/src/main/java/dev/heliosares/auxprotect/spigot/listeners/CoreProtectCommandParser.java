@@ -3,11 +3,11 @@ package dev.heliosares.auxprotect.spigot.listeners;
 import dev.heliosares.auxprotect.database.EntryAction;
 
 import java.util.ArrayList;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 /**
@@ -149,7 +149,9 @@ final class CoreProtectCommandParser {
         return action == EntryAction.RESTORE ? RESTORE_PERMISSION : ROLLBACK_PERMISSION;
     }
 
-    /** Drops the whitespace-separated #preview token from the parameters logged for a live preview. */
+    /**
+     * Drops the whitespace-separated #preview token from the parameters logged for a live preview.
+     */
     private static String withoutPreviewToken(String params) {
         StringBuilder out = new StringBuilder();
         for (String token : tokens(params)) {

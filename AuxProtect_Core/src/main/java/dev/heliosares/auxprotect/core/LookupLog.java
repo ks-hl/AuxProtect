@@ -7,7 +7,9 @@ import jakarta.annotation.Nullable;
  * Formats the one data line written to the lookup log for a /ap lookup.
  */
 public final class LookupLog {
-    /** Lookups at or above this many milliseconds get their query plan recorded. Not final so a test can lower it. */
+    /**
+     * Lookups at or above this many milliseconds get their query plan recorded. Not final so a test can lower it.
+     */
     public static long planThresholdMs = 1000;
 
     private LookupLog() {
@@ -33,7 +35,9 @@ public final class LookupLog {
         return data.toString();
     }
 
-    /** The label the lookup row is attributed to: {@code #console} or {@code $<uuid>}. */
+    /**
+     * The label the lookup row is attributed to: {@code #console} or {@code $<uuid>}.
+     */
     public static String userLabel(SenderAdapter<?, ?> sender) {
         return sender.isConsole() ? "#console" : "$" + sender.getUniqueId();
     }

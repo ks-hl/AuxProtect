@@ -259,7 +259,9 @@ class TestInvDiffJdbc {
         nulls.put(label, value == null);
     }
 
-    /** Narrow Blob implementation so a test can intercept a single method of SerialBlob. */
+    /**
+     * Narrow Blob implementation so a test can intercept a single method of SerialBlob.
+     */
     private static class ForwardingBlob implements Blob {
         private final Blob delegate;
 

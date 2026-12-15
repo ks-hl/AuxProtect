@@ -7,9 +7,9 @@ import dev.heliosares.auxprotect.core.Language.L;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
+import dev.heliosares.auxprotect.database.SQLUserManager;
 import dev.heliosares.auxprotect.database.Snowflake;
 import dev.heliosares.auxprotect.database.Table;
-import dev.heliosares.auxprotect.database.SQLUserManager;
 import dev.heliosares.auxprotect.exceptions.LookupException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.ParseException;
@@ -595,7 +595,9 @@ public class Parameters implements Cloneable {
         targets.addAll(fromUsers);
     }
 
-    /** The targets that are numbers, for tables that store the target as an id. */
+    /**
+     * The targets that are numbers, for tables that store the target as an id.
+     */
     private List<Integer> numericTargets() {
         List<Integer> out = new ArrayList<>();
         for (String target : targets) {

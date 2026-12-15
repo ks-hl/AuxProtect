@@ -3,19 +3,19 @@ package dev.heliosares.auxprotect.spigot.commands;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.Command;
+import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
 import dev.heliosares.auxprotect.core.commands.APCommand;
-import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.InvDiffManager.DiffInventoryRecord;
-import dev.kshl.kshlib.exceptions.BusyException;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.PlatformException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.utils.TimeUtil;
+import dev.kshl.kshlib.exceptions.BusyException;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -26,7 +26,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 
-public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S,P,SA>  {
+public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
     public InventoryCommand(P plugin) {
         super(plugin, "inventory", APPermission.INV, true);
@@ -150,7 +150,9 @@ public class InventoryCommand<S, P extends IAuxProtect, SA extends SenderAdapter
         return out;
     }
 
-    /** Inventory diff retrieval, kept separate so command tests can observe whether it is reached. */
+    /**
+     * Inventory diff retrieval, kept separate so command tests can observe whether it is reached.
+     */
     DiffInventoryRecord getContentsAt(int uid, long time) throws SQLException, BusyException, IOException, ClassNotFoundException {
         return getPlugin().getSqlManager().getInvDiffManager().getContentsAt(uid, time);
     }

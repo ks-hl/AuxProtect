@@ -9,9 +9,6 @@ import dev.heliosares.auxprotect.core.PlatformType;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.nio.ByteBuffer;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;

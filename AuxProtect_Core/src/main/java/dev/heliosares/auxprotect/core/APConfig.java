@@ -1,7 +1,5 @@
 package dev.heliosares.auxprotect.core;
 
-import java.util.List;
-import java.util.Optional;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
@@ -12,6 +10,8 @@ import lombok.Getter;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
+import java.util.Optional;
 import java.util.Scanner;
 import java.util.function.Supplier;
 

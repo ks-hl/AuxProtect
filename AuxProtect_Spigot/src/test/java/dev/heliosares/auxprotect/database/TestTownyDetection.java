@@ -33,7 +33,9 @@ class TestTownyDetection {
         assertFalse(SpigotSQLManager.isTownyPresent(null));
     }
 
-    /** Returns a PluginManager that answers getPlugin(name) from the given installed plugin names. */
+    /**
+     * Returns a PluginManager that answers getPlugin(name) from the given installed plugin names.
+     */
     private static PluginManager pluginManager(String[] installed) {
         Plugin plugin = (Plugin) Proxy.newProxyInstance(Plugin.class.getClassLoader(), new Class<?>[]{Plugin.class},
                 (proxy, method, args) -> switch (method.getName()) {

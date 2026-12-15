@@ -36,7 +36,9 @@ public final class UidImport {
         this.merges = Collections.unmodifiableMap(merges);
     }
 
-    /** Reads the source uids into a staging table on dst and records which ids merge into which. */
+    /**
+     * Reads the source uids into a staging table on dst and records which ids merge into which.
+     */
     static UidImport stage(Connection src, Connection dst, String dstPrefix, TableCopier.ProgressListener listener)
             throws SQLException {
         if (!TableCopier.listTables(src, "").contains("auxprotect_uids")) {
@@ -103,7 +105,9 @@ public final class UidImport {
         return new UidImport(staging, merges);
     }
 
-    /** Gives each survivor the spelling its newest username-history row targets, then logs the merges. */
+    /**
+     * Gives each survivor the spelling its newest username-history row targets, then logs the merges.
+     */
     private static void applyUsernameSpelling(Connection src, Connection dst, String staging,
                                               Map<Integer, Integer> merges, Map<Integer, String> values,
                                               TableCopier.ProgressListener listener) throws SQLException {
@@ -170,24 +174,32 @@ public final class UidImport {
         return stagingTable != null;
     }
 
-    /** SQLite (used by tests as a stand-in destination) has no DROP TEMPORARY TABLE. */
+    /**
+     * SQLite (used by tests as a stand-in destination) has no DROP TEMPORARY TABLE.
+     */
     private static String dropStatement(Connection dst, String table) throws SQLException {
         String product = dst.getMetaData().getDatabaseProductName();
         boolean sqlite = product != null && product.toLowerCase(java.util.Locale.ROOT).contains("sqlite");
         return (sqlite ? "DROP TABLE IF EXISTS " : "DROP TEMPORARY TABLE IF EXISTS ") + table;
     }
 
-    /** Source id to surviving id for every uid merged into another. */
+    /**
+     * Source id to surviving id for every uid merged into another.
+     */
     Map<Integer, Integer> merges() {
         return merges;
     }
 
-    /** The number of uids merged into another. */
+    /**
+     * The number of uids merged into another.
+     */
     int mergedCount() {
         return merges.size();
     }
 
-    /** Copies the staged uids into the real uids table and drops the staging table. */
+    /**
+     * Copies the staged uids into the real uids table and drops the staging table.
+     */
     long copyInto(Connection dst, String uidsTable) throws SQLException {
         if (stagingTable == null) {
             return 0;
@@ -204,7 +216,9 @@ public final class UidImport {
         return inserted;
     }
 
-    /** Drops the staging table, ignoring failures. */
+    /**
+     * Drops the staging table, ignoring failures.
+     */
     void dropStaging(Connection dst) {
         if (stagingTable == null) {
             return;

@@ -20,7 +20,9 @@ public final class EmbeddedMariaDb {
     private EmbeddedMariaDb() {
     }
 
-    /** A running embedded server and the directory that holds its data. */
+    /**
+     * A running embedded server and the directory that holds its data.
+     */
     public static final class Handle {
         public final DB db;
         public final int port;
@@ -33,7 +35,9 @@ public final class EmbeddedMariaDb {
         }
     }
 
-    /** Starts a server on a free port with its own data dir, serialized across JVMs by a file lock. */
+    /**
+     * Starts a server on a free port with its own data dir, serialized across JVMs by a file lock.
+     */
     public static Handle start() throws Exception {
         Path shared = Path.of(System.getProperty("java.io.tmpdir"), "auxprotect-mariadb4j");
         String location = DBConfigurationBuilder.newBuilder().build().getBinariesClassPathLocation();
@@ -66,7 +70,9 @@ public final class EmbeddedMariaDb {
         return new Handle(db, config.getPort(), classRoot);
     }
 
-    /** Stops the server and best-effort deletes its per-class directory; never fails the caller. */
+    /**
+     * Stops the server and best-effort deletes its per-class directory; never fails the caller.
+     */
     public static void stop(Handle h) {
         if (h == null) return;
         try {

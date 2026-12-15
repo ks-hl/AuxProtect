@@ -28,10 +28,14 @@ public final class ShopRowConversion {
     private static final Pattern INT = Pattern.compile("-?\\d+");
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(?:\\.\\d+)?");
 
-    /** How a row's text was classified. */
+    /**
+     * How a row's text was classified.
+     */
     public enum Outcome {CONVERT, DYNAMIC_SHOP, UNREADABLE}
 
-    /** The result of parsing one old shop row. */
+    /**
+     * The result of parsing one old shop row.
+     */
     public record Parsed(Outcome outcome, int actionId, short quantity, double cost, double balance, String otherParty) {
     }
 
@@ -48,7 +52,9 @@ public final class ShopRowConversion {
         }
     }
 
-    /** Parses the data text of an old shop row; {@code buy} is true for action 9. */
+    /**
+     * Parses the data text of an old shop row; {@code buy} is true for action 9.
+     */
     public static Parsed parse(String data, boolean buy) {
         if (data == null) return UNREADABLE;
         String[] parts = data.split(", ");
@@ -97,7 +103,9 @@ public final class ShopRowConversion {
                        Parsed parsed, long target2) {
     }
 
-    /** Converts every readable old shop row to a transactions row and removes it from the main table. */
+    /**
+     * Converts every readable old shop row to a transactions row and removes it from the main table.
+     */
     public void run(MigrationContext ctx) throws SQLException {
         SQLManager sql = ctx.getSql();
         Connection connection = ctx.getConnection();

@@ -28,22 +28,30 @@ public final class MigrationContext {
         this.plugin = plugin;
     }
 
-    /** Sets the schema version the database had when this upgrade began. */
+    /**
+     * Sets the schema version the database had when this upgrade began.
+     */
     public void setStartVersion(int v) {
         this.startVersion = v;
     }
 
-    /** The schema version the database had when this upgrade began; 0 when no upgrade is running. */
+    /**
+     * The schema version the database had when this upgrade began; 0 when no upgrade is running.
+     */
     public int getStartVersion() {
         return startVersion;
     }
 
-    /** Sets whether old shop rows still have to be converted, including after a restarted upgrade. */
+    /**
+     * Sets whether old shop rows still have to be converted, including after a restarted upgrade.
+     */
     public void setShopRowsPending(boolean pending) {
         this.shopRowsPending = pending;
     }
 
-    /** Whether old shop rows still have to be converted by step 20. */
+    /**
+     * Whether old shop rows still have to be converted by step 20.
+     */
     public boolean isShopRowsPending() {
         return shopRowsPending;
     }
@@ -68,13 +76,17 @@ public final class MigrationContext {
         return total;
     }
 
-    /** Resets the progress counters before a phase starts. */
+    /**
+     * Resets the progress counters before a phase starts.
+     */
     public void setProgress(int complete, int total) {
         this.complete = complete;
         this.total = total;
     }
 
-    /** Advances the progress counter by one unit of work. */
+    /**
+     * Advances the progress counter by one unit of work.
+     */
     public void incrementComplete() {
         complete++;
     }

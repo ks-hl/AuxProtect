@@ -1,6 +1,5 @@
 package dev.heliosares.auxprotect.core;
 
-import dev.heliosares.auxprotect.adapters.message.GenericBuilder;
 import dev.heliosares.auxprotect.adapters.message.MessageBuilder;
 import dev.heliosares.auxprotect.adapters.sender.SenderAdapter;
 import dev.heliosares.auxprotect.database.DbEntry;
@@ -60,7 +59,9 @@ public interface IAuxProtect {
 
     String getPluginVersion();
 
-    /** Installed plugins as {@code name version (enabled|disabled)} lines. */
+    /**
+     * Installed plugins as {@code name version (enabled|disabled)} lines.
+     */
     List<String> getPluginList();
 
     @Nullable
@@ -87,8 +88,12 @@ public interface IAuxProtect {
     boolean isPrimaryThread();
 
     MessageBuilder getMessageBuilder();
+
     Set<String> getEntityTypes();
+
     Set<String> getItemTypes();
+
     boolean isPrivate();
+
     void setDefaultChatLogging(boolean enabled);
 }

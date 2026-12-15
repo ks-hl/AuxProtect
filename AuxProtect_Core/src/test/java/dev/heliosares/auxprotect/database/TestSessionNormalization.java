@@ -117,7 +117,9 @@ public class TestSessionNormalization {
         }
     }
 
-    /** time -> address of every session row whose target_id resolves to a uid. */
+    /**
+     * time -> address of every session row whose target_id resolves to a uid.
+     */
     private static Map<Long, String> resolvedAddresses(Connection connection) throws SQLException {
         Map<Long, String> out = new LinkedHashMap<>();
         try (var statement = connection.createStatement();

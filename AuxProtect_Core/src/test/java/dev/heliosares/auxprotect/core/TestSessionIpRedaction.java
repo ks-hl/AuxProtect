@@ -57,7 +57,9 @@ public class TestSessionIpRedaction {
         }
     }
 
-    /** The text of the first component appended to {@code builder}. */
+    /**
+     * The text of the first component appended to {@code builder}.
+     */
     private static String firstComponentText(GenericBuilder builder) throws Exception {
         Field lines = GenericBuilder.class.getDeclaredField("lines");
         lines.setAccessible(true);
@@ -388,7 +390,9 @@ public class TestSessionIpRedaction {
         return permissions;
     }
 
-    /** Registers a value in the uid table, as logging a session IP does, and returns its uid. */
+    /**
+     * Registers a value in the uid table, as logging a session IP does, and returns its uid.
+     */
     private static String registerValue(TestPlugin plugin, String value) throws Exception {
         int uid = plugin.getSqlManager().getUserManager().getUID(value, true);
         assertTrue("value must be registered with a positive uid", uid > 0);

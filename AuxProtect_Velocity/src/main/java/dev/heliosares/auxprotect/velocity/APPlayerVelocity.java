@@ -3,7 +3,6 @@ package dev.heliosares.auxprotect.velocity;
 import com.velocitypowered.api.proxy.Player;
 import dev.heliosares.auxprotect.adapters.sender.VelocitySenderAdapter;
 import dev.heliosares.auxprotect.core.APPlayer;
-import dev.heliosares.auxprotect.core.IAuxProtect;
 import jakarta.annotation.Nullable;
 
 public class APPlayerVelocity extends APPlayer<Player> {

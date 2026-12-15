@@ -20,7 +20,9 @@ public final class TransferNames {
      * table prefix; never copied, because it is bookkeeping, not data.
      */
     public static final String LOCK_TABLE = "auxprotect_migration_lock";
-    /** Temporary tables left behind by an interrupted migration. */
+    /**
+     * Temporary tables left behind by an interrupted migration.
+     */
     private static final String TEMP_SUFFIX = "_aptemp";
     /**
      * Tables every install fills by itself (one version row, one row per last-key). Their rows
@@ -49,7 +51,9 @@ public final class TransferNames {
         return new File(databaseDir, name);
     }
 
-    /** Whether a table seen in one of the databases belongs to AuxProtect and should be copied. */
+    /**
+     * Whether a table seen in one of the databases belongs to AuxProtect and should be copied.
+     */
     public static boolean isAuxProtectTable(String actualName, String prefix) {
         if (actualName == null) {
             return false;
@@ -65,7 +69,9 @@ public final class TransferNames {
         return !lower.endsWith(TEMP_SUFFIX);
     }
 
-    /** Whether a table only holds the bookkeeping rows a fresh install writes. */
+    /**
+     * Whether a table only holds the bookkeeping rows a fresh install writes.
+     */
     public static boolean isBookkeepingTable(String actualName, String prefix) {
         if (actualName == null) {
             return false;
@@ -74,7 +80,9 @@ public final class TransferNames {
         return base.equals(VERSION_TABLE) || base.equals(LASTS_TABLE);
     }
 
-    /** {@code srv1_auxprotect_main} with prefix {@code srv1_} becomes {@code auxprotect_main}. */
+    /**
+     * {@code srv1_auxprotect_main} with prefix {@code srv1_} becomes {@code auxprotect_main}.
+     */
     public static String baseName(String actualName, String prefix) {
         String normalized = normalizePrefix(prefix);
         if (!normalized.isEmpty() && actualName.regionMatches(true, 0, normalized, 0, normalized.length())) {
@@ -83,7 +91,9 @@ public final class TransferNames {
         return actualName.toLowerCase(Locale.ROOT);
     }
 
-    /** The prefix plus a bare table name; the base name is lowercased, a null prefix means none. */
+    /**
+     * The prefix plus a bare table name; the base name is lowercased, a null prefix means none.
+     */
     public static String actualName(String baseName, String prefix) {
         return normalizePrefix(prefix) + baseName.toLowerCase(Locale.ROOT);
     }

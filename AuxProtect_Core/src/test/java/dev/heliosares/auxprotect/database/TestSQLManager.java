@@ -53,7 +53,8 @@ public class TestSQLManager {
     @Test
     public void runWhenReady_alreadyReady_taskIsHandedOverImmediately() {
         List<Runnable> async = new ArrayList<>();
-        SQLManager.runWhenReady(CompletableFuture.completedFuture(null), () -> true, async::add, () -> {});
+        SQLManager.runWhenReady(CompletableFuture.completedFuture(null), () -> true, async::add, () -> {
+        });
         assertEquals(1, async.size());
     }
 
@@ -61,7 +62,8 @@ public class TestSQLManager {
     public void runWhenReady_disabledWhenReady_taskIsDropped() {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         List<Runnable> async = new ArrayList<>();
-        SQLManager.runWhenReady(ready, () -> false, async::add, () -> {});
+        SQLManager.runWhenReady(ready, () -> false, async::add, () -> {
+        });
         ready.complete(null);
         assertTrue(async.isEmpty());
     }
@@ -70,7 +72,8 @@ public class TestSQLManager {
     public void runWhenReady_neverReady_taskNeverRuns() {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         List<Runnable> async = new ArrayList<>();
-        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {});
+        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {
+        });
         assertTrue(async.isEmpty());
     }
 
@@ -78,7 +81,8 @@ public class TestSQLManager {
     public void runWhenReady_failedReady_taskNeverRuns() {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         List<Runnable> async = new ArrayList<>();
-        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {});
+        SQLManager.runWhenReady(ready, () -> true, async::add, () -> {
+        });
         ready.completeExceptionally(new SQLException("x"));
         assertTrue(async.isEmpty());
     }
@@ -88,7 +92,8 @@ public class TestSQLManager {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         SQLManager.runWhenReady(ready, () -> true, r -> {
             throw new IllegalStateException("boom");
-        }, () -> {});
+        }, () -> {
+        });
         ready.complete(null);
     }
 
@@ -387,7 +392,9 @@ public class TestSQLManager {
         }
     }
 
-    /** Captures setBlob calls instead of reading the blob back, so a lazy re-read cannot hide a failure. */
+    /**
+     * Captures setBlob calls instead of reading the blob back, so a lazy re-read cannot hide a failure.
+     */
     private static final class CapturingEntry extends DbEntry {
         final long snowflake;
         int setCount;
@@ -449,7 +456,9 @@ public class TestSQLManager {
         }
     }
 
-    /** Only the members touched by the constructor need a value; the rest are never called. */
+    /**
+     * Only the members touched by the constructor need a value; the rest are never called.
+     */
     private static IAuxProtect stubPlugin(File dataFolder) {
         return (IAuxProtect) Proxy.newProxyInstance(IAuxProtect.class.getClassLoader(),
                 new Class<?>[]{IAuxProtect.class}, (proxy, method, args) -> {

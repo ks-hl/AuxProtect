@@ -239,7 +239,9 @@ public class TestLookupLog {
         }
     }
 
-    /** user label, target and data of every auxprotect_lookups row, oldest first. */
+    /**
+     * user label, target and data of every auxprotect_lookups row, oldest first.
+     */
     private static List<String[]> lookupRows(File file) throws SQLException {
         List<String[]> rows = new ArrayList<>();
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());

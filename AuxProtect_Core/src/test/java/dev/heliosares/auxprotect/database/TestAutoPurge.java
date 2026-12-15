@@ -6,16 +6,17 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-/** Startup auto-purge on SQLite: it must run after initialization, not inside the init transaction. */
+/**
+ * Startup auto-purge on SQLite: it must run after initialization, not inside the init transaction.
+ */
 public class TestAutoPurge {
     /**
      * Purges only auxprotect_main. Every other purgeable table is switched off: this core test schema
@@ -33,6 +34,7 @@ public class TestAutoPurge {
         }
         return sb.toString();
     }
+
     private static final long DAY = 86_400_000L;
 
     @Before
@@ -79,7 +81,9 @@ public class TestAutoPurge {
         }
     }
 
-    /** Returns the stored value for the key, or 0 when it is NULL or absent. */
+    /**
+     * Returns the stored value for the key, or 0 when it is NULL or absent.
+     */
     static long lastValue(File file, int name) throws Exception {
         try (Connection connection = TestMigration.openConnection(file);
              ResultSet rs = connection.createStatement().executeQuery(
@@ -107,7 +111,9 @@ public class TestAutoPurge {
         }
     }
 
-    /** A TestPlugin that records warning lines. */
+    /**
+     * A TestPlugin that records warning lines.
+     */
     static class WarningPlugin extends TestPlugin {
         // static: warning() is called from the super constructor, before instance fields exist
         static final List<String> WARNINGS = new java.util.concurrent.CopyOnWriteArrayList<>();
