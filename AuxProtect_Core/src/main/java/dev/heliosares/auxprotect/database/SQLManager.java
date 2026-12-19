@@ -919,7 +919,8 @@ public class SQLManager extends ConnectionManager {
         return switch (table) {
             case AUXPROTECT_INVENTORY -> invBlobManager;
             case AUXPROTECT_TRANSACTIONS -> transactionBlobManager;
-            default -> throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
+            default ->
+                    throw new IllegalArgumentException("Table " + table + " does not have an associated blob manager.");
         };
     }
 

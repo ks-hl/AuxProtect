@@ -43,7 +43,8 @@ public final class Step20 implements MigrationStep {
         new UidMerge().run(ctx);
         new ChatRewrite().run(ctx);
         new LongtermRewrite().run(ctx);
-        if (ctx.isShopRowsPending() || (ctx.getStartVersion() > 0 && ctx.getStartVersion() < 15)) new ShopRowConversion().run(ctx);
+        if (ctx.isShopRowsPending() || (ctx.getStartVersion() > 0 && ctx.getStartVersion() < 15))
+            new ShopRowConversion().run(ctx);
         new SessionNormalization().run(ctx);
         ctx.runFailureHook();
         new UniqueTime().run(ctx);

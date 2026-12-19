@@ -36,7 +36,8 @@ public final class ShopRowConversion {
     /**
      * The result of parsing one old shop row.
      */
-    public record Parsed(Outcome outcome, int actionId, short quantity, double cost, double balance, String otherParty) {
+    public record Parsed(Outcome outcome, int actionId, short quantity, double cost, double balance,
+                         String otherParty) {
     }
 
     private static final Parsed UNREADABLE = new Parsed(Outcome.UNREADABLE, 0, (short) 0, 0, 0, null);
@@ -99,7 +100,8 @@ public final class ShopRowConversion {
         return new Parsed(Outcome.CONVERT, buy ? action.idPos : action.id, (short) quantity, cost, balance, other);
     }
 
-    private record Row(Object time, Object uid, int oldAction, Object world, Object x, Object y, Object z, Object target,
+    private record Row(Object time, Object uid, int oldAction, Object world, Object x, Object y, Object z,
+                       Object target,
                        Parsed parsed, long target2) {
     }
 

@@ -49,7 +49,8 @@ public final class Step7InvDiffBlobHash implements MigrationStep {
         SQLManager sql = ctx.getSql();
         Connection c = ctx.getConnection();
         String table = Table.AUXPROTECT_INVDIFFBLOB.toString();
-        if (!sql.tableExists(c, table) || !sql.columnExists(c, table, "blobid") || !sql.columnExists(c, table, "ablob")) return;
+        if (!sql.tableExists(c, table) || !sql.columnExists(c, table, "blobid") || !sql.columnExists(c, table, "ablob"))
+            return;
         if (!sql.columnExists(c, table, "hash")) sql.execute(c, "ALTER TABLE " + table + " ADD COLUMN hash INT");
         int count;
         try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM " + table + " WHERE hash IS NULL AND ablob IS NOT NULL");

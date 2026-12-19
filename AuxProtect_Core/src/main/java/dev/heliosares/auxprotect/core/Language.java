@@ -204,7 +204,8 @@ public class Language {
             }
             return true;
         }
-        if (a instanceof List<?> || b instanceof List<?> || a instanceof Map<?, ?> || b instanceof Map<?, ?>) return false;
+        if (a instanceof List<?> || b instanceof List<?> || a instanceof Map<?, ?> || b instanceof Map<?, ?>)
+            return false;
         return String.valueOf(a).equals(String.valueOf(b));
     }
 
