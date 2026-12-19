@@ -1,12 +1,10 @@
 # Entries added in 2.0 were machine-translated and have not been reviewed by a native speaker.
 
-version: 8
-
 color:
   p: '9'
   s: 'f'
   t: '7'
-update: '&t有新的 &pAuxProtect &t更新可用！\n&t当前版本：&p<current_version> &t新版本：&p<new_version>\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'
+update: '&t有新的 &pAuxProtect &t更新可用！\n&t当前版本：&p<current_version> &t新版本：&p<new_version>\n&t<url>'
 no-permission: '&c您没有权限执行该操作。'
 no-permission-node: '&c您没有权限执行该操作：&t<node>'
 no-permission-flag: '&c您没有权限进行该标记操作。'

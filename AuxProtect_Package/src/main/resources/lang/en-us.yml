@@ -1,15 +1,8 @@
-# This version number is language-specific.
-# If there is an included language file for this language and the included version is higher,
-# the file in the plugin directory will be replaced with the included file.
-# If you don't want your language file being reset with new versions, set this version number to 99999
-
-version: 10
-
 color:
   p: '9'
   s: 'f'
   t: '7'
-update: '&tThere is a new update of &pAuxProtect&t available!\n&tCurrent Version: &p<current_version> &tNew Version: &p<new_version>\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'
+update: '&tThere is a new update of &pAuxProtect&t available!\n&tCurrent Version: &p<current_version> &tNew Version: &p<new_version>\n&t<url>'
 no-permission: '&cYou don''t have permission for that.'
 no-permission-node: '&cYou don''t have permission for that: &t<node>'
 no-permission-flag: '&cYou don''t have permission for that flag.'

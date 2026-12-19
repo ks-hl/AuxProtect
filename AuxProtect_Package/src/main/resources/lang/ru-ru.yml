@@ -4,13 +4,11 @@
 
 # Entries added in 2.0 were machine-translated and have not been reviewed by a native speaker.
 
-version: 10
-
 color:
   p: '9'
   s: 'f'
   t: '7'
-update: '&tДоступно обновление &pAuxProtect&t!\n&tТекущая версия: &p<current_version> &tНовая версия: &p<new_version>\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'
+update: '&tДоступно обновление &pAuxProtect&t!\n&tТекущая версия: &p<current_version> &tНовая версия: &p<new_version>\n&t<url>'
 no-permission: '&cУ вас нет прав, чтобы сделать это.'
 no-permission-node: '&cУ вас нет прав, чтобы сделать это: &t<node>'
 no-permission-flag: '&cУ вас нет прав, чтобы использовать этот флаг.'

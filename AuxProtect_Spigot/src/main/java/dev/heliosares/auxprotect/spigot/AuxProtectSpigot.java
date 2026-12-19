@@ -80,6 +80,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -100,7 +101,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     private final Set<String> hooks = new HashSet<>();
     private final HashMap<UUID, APPlayerSpigot> apPlayers = new HashMap<>();
     final Set<Integer> stackHashHistory = ConcurrentHashMap.newKeySet();
-    public String update;
+    public UpdateChecker.Update update;
     private DatabaseRunnable dbRunnable;
     long lastCheckedForUpdate;
     private Economy econ;
@@ -420,34 +421,32 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
     private void checkForUpdates() {
         // A development build never asks for updates, whatever the config says.
-        if (UpdateChecker.isDevelopmentBuild(getDescription().getVersion())) return;
+        if (!UpdateChecker.isCheckable(getPluginVersion())) return;
         if (config.shouldCheckForUpdates() && System.currentTimeMillis() - lastCheckedForUpdate > 1000 * 60 * 60) {
             lastCheckedForUpdate = System.currentTimeMillis();
             debug("Checking for updates...", 1);
-            String newVersion;
+            Optional<UpdateChecker.Update> found;
             try {
-                newVersion = UpdateChecker.getVersion(99147);
+                found = UpdateChecker.check(getPluginVersion());
             } catch (IOException e) {
-                print(e);
+                debug("Update check failed: " + e, 1);
                 return;
             }
-            debug("New Version: " + newVersion + " Current Version: " + AuxProtectSpigot.this.getDescription().getVersion(), 1);
-            if (newVersion != null) {
-                int compare = UpdateChecker.compareVersions(AuxProtectSpigot.this.getDescription().getVersion(), newVersion);
-                if (compare <= 0) {
-                    update = null;
-                } else {
-                    boolean newUpdate = update == null;
-                    update = newVersion;
-                    if (newUpdate) {
-                        for (Player player : Bukkit.getOnlinePlayers()) {
-                            if (APPermission.ADMIN.hasPermission(new SpigotSenderAdapter(AuxProtectSpigot.this, player))) {
-                                AuxProtectSpigot.this.tellAboutUpdate(player);
-                            }
-                        }
-                        AuxProtectSpigot.this.tellAboutUpdate(Bukkit.getConsoleSender());
+            if (found.isEmpty()) {
+                update = null;
+                return;
+            }
+            UpdateChecker.Update newUpdate = found.get();
+            debug("New Version: " + newUpdate.version() + " Current Version: " + getPluginVersion(), 1);
+            boolean announce = update == null || !update.version().equals(newUpdate.version());
+            update = newUpdate;
+            if (announce) {
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    if (APPermission.ADMIN.hasPermission(new SpigotSenderAdapter(AuxProtectSpigot.this, player))) {
+                        AuxProtectSpigot.this.tellAboutUpdate(player);
                     }
                 }
+                AuxProtectSpigot.this.tellAboutUpdate(Bukkit.getConsoleSender());
             }
         }
     }
@@ -609,7 +608,9 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     }
 
     public void tellAboutUpdate(CommandSender sender) {
-        new SpigotSenderAdapter(this, sender).sendLang(Language.L.UPDATE, AuxProtectSpigot.this.getDescription().getVersion(), update);
+        UpdateChecker.Update update = this.update;
+        if (update == null) return;
+        new SpigotSenderAdapter(this, sender).sendLang(Language.L.UPDATE, getPluginVersion(), update.version(), update.url());
     }
 
     @Override

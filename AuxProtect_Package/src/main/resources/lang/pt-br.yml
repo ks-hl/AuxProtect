@@ -1,19 +1,12 @@
-# Este número da versão é específico da linguagem.
-# Se exixstir um arquivo de linguagem incluído para essa linguagem, e a versão incluída for maior,
-# o arquivo na pasta será substituído pelo arquivo incluído.
-# Se você não quiser que seu arquivo de linguagem seja substituído pelas novas versões, mude o número de versão para 99999
-
 # Tradução para português é uma cortesia de @joaorihan
 
 # Entries added in 1.4 were machine-translated and have not been reviewed by a native speaker.
-
-version: 2
 
 color:
   p: '9'
   s: 'f'
   t: '7'
-update: '&tExiste uma nova versão do &pAuxProtect&t disponível!\n&tVersão atual: &p<current_version> &tNova versão: &p<new_version>\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'
+update: '&tExiste uma nova versão do &pAuxProtect&t disponível!\n&tVersão atual: &p<current_version> &tNova versão: &p<new_version>\n&t<url>'
 no-permission: '&cVocê não possui permissão para isso.'
 no-permission-node: '&cVocê não possui permissão para isso: &t<node>'
 no-permission-flag: '&cVocê não possui permissão para esta flag'

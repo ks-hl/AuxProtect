@@ -1,17 +1,20 @@
 package dev.heliosares.auxprotect.core;
 
 import dev.heliosares.auxprotect.adapters.message.ColorTranslator;
-import dev.heliosares.auxprotect.api.AuxProtectAPI;
 import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import jakarta.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Collection;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -67,65 +70,182 @@ public class Language {
         }
     }
 
+    /**
+     * Where the bundled language files can be read, with every key and its default text.
+     */
+    static final String SOURCE_URL = "https://github.com/ks-hl/AuxProtect/blob/main/AuxProtect_Package/src/main/resources/lang/";
+
+    /**
+     * The comment-only text written to a server's language file when it does not exist yet.
+     */
+    static String newFileHeader(String locale) {
+        return "# AuxProtect language overrides (" + locale + ")\n"
+                + "#\n"
+                + "# AuxProtect reads its messages from the plugin jar. To change a message, add its key\n"
+                + "# here with your own text. Any message you leave out keeps AuxProtect's wording, and\n"
+                + "# messages added in future versions appear without you doing anything.\n"
+                + "#\n"
+                + "# Every key and its default text:\n"
+                + "# " + SOURCE_URL + locale + ".yml\n"
+                + "#\n"
+                + "# Example (remove the # at the start of the line to use it):\n"
+                + "# no-permission: '&cYou don''t have permission for that.'\n";
+    }
+
+    private static String baseName() {
+        return langFile.getName().replaceFirst("\\.yml$", "");
+    }
+
     public static void reload() throws IOException {
         warnedKeys.clear();
         english = loadMemory(englishCopy.get());
         defaultLang = loadMemory(jarCopy.get());
 
-        if (langFile.exists() || defaultLang != null) {
-            lang = new YamlConfig(langFile, jarCopy);
+        if (!langFile.exists() && defaultLang != null) {
+            File parent = langFile.getAbsoluteFile().getParentFile();
+            if (parent != null) Files.createDirectories(parent.toPath());
+            Files.writeString(langFile.toPath(), newFileHeader(baseName()), StandardCharsets.UTF_8);
+        }
+
+        if (langFile.exists()) {
+            // No supplier: a supplier would make YamlConfig copy the jar's full file to disk.
+            lang = new YamlConfig(langFile, null);
             lang.load();
+            if (lang.get("version").isPresent() && defaultLang != null) convertToOverrides();
         } else {
             lang = null;
             plugin.warning("Language file lang/" + langFile.getName() + " not found. Using English.");
         }
 
-        if (lang != null && defaultLang != null) {
-            int resourceVersion = defaultLang.getInt("version").orElse(0);
-            int fileVersion = lang.getInt("version").orElse(0);
+        c1 = "&" + firstText("color.p");
+        c2 = "&" + firstText("color.s");
+        c3 = "&" + firstText("color.t");
 
-            if (resourceVersion > 0 && resourceVersion > fileVersion) {
-                String baseName = langFile.getName().replaceFirst("\\.yml$", "");
-                String backupName = baseName + "." + fileVersion + ".yml";
-                boolean saved = false;
-                try {
-                    File oldDir = new File(langFile.getAbsoluteFile().getParentFile(), "old");
-                    Files.createDirectories(oldDir.toPath());
-                    Files.copy(langFile.toPath(), new File(oldDir, backupName).toPath(),
-                            StandardCopyOption.REPLACE_EXISTING);
-                    saved = true;
-                    plugin.info("Saved your old language file as lang/old/" + backupName);
-                } catch (IOException e) {
-                    plugin.warning("Could not save a copy of the old language file: " + e.getMessage());
-                }
-                if (saved) {
-                    AuxProtectAPI.info("Resetting language file from v" + fileVersion + " to v" + resourceVersion);
-                    lang.delete();
-                    lang.load();
-                }
-            }
+        warnUnknownKeys();
+    }
+
+    /**
+     * The comment block a converted language file starts with.
+     */
+    static String convertedHeader(String locale, String date, String backup) {
+        return "# AuxProtect language overrides (" + locale + ")\n"
+                + "#\n"
+                + "# On " + date + " AuxProtect converted this file from a full copy of the language file\n"
+                + "# to overrides only. Your original file is saved as lang/old/" + backup + ".\n"
+                + "# Lines that matched AuxProtect's current text were removed, along with the version:\n"
+                + "# line, the update: message and keys AuxProtect no longer uses.\n"
+                + "# Every line left below replaces that message; delete a line to get AuxProtect's\n"
+                + "# wording back. To keep an old message, copy its line from the saved file into this\n"
+                + "# one. Copying the whole saved file back (without its version: line) brings back\n"
+                + "# every old message, old wording included.\n"
+                + "#\n"
+                + "# Every key and its default text:\n"
+                + "# " + SOURCE_URL + locale + ".yml\n";
+    }
+
+    /**
+     * Turns an old full copy (one with a version key) into overrides only, after saving the original in lang/old.
+     */
+    private static void convertToOverrides() throws IOException {
+        String base = baseName();
+        String backupName = base + "." + String.valueOf(lang.get("version").orElse(null)) + ".yml";
+        try {
+            File oldDir = new File(langFile.getAbsoluteFile().getParentFile(), "old");
+            Files.createDirectories(oldDir.toPath());
+            Files.copy(langFile.toPath(), new File(oldDir, backupName).toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            plugin.warning("Could not save a copy of lang/" + langFile.getName() + " before converting it, so it was left as it is: " + e.getMessage());
+            return;
         }
 
-        YamlConfig colors = lang != null ? lang : english;
-        if (colors != null) {
-            c1 = "&" + APConfig.text(colors, "color.p").orElse("");
-            c2 = "&" + APConfig.text(colors, "color.s").orElse("");
-            c3 = "&" + APConfig.text(colors, "color.t").orElse("");
+        for (String path : leafPaths(lang)) {
+            if (shouldDropWhenConverting(path)) lang.set(path, null);
         }
+        int kept = leafPaths(lang).size();
+        String header = convertedHeader(base, LocalDate.now().toString(), backupName);
+        if (kept == 0) {
+            // Never save an empty config: it would write {} and break the first line an admin adds.
+            Files.writeString(langFile.toPath(), header, StandardCharsets.UTF_8);
+            lang = new YamlConfig(langFile, null);
+            lang.load();
+        } else {
+            lang.save();
+            String saved = Files.readString(langFile.toPath(), StandardCharsets.UTF_8);
+            Files.writeString(langFile.toPath(), header + "\n" + saved, StandardCharsets.UTF_8);
+        }
+        plugin.info("Converted lang/" + langFile.getName() + " to overrides only: kept " + kept
+                + " of your changes. The original is saved as lang/old/" + backupName + ".");
+    }
 
-        if (lang != null && defaultLang != null) {
-            for (L l : L.values()) {
-                if (lang.get(l.name).filter(o ->
-                        o instanceof String str && !str.isEmpty() ||
-                                o instanceof Collection<?> c && !c.isEmpty() ||
-                                o instanceof YamlConfig.DataMap dataMap && !dataMap.isEmpty()
-                ).isEmpty()) {
-                    if (defaultLang.get(l.name).isEmpty()) continue; // English fills this at runtime only
-                    lang.set(l.name, defaultLang.get(l.name).orElse(null));
-                    plugin.warning("Lang file does not contain " + l.name);
-                }
+    /**
+     * Whether a leaf of an old full copy is dropped: version, update, dead keys and text equal to the jar copy.
+     */
+    private static boolean shouldDropWhenConverting(String path) {
+        if (path.equals("version") || path.equals("update")) return true;
+        Optional<Object> jarValue = defaultLang.get(path);
+        boolean inEnglish = english != null && english.get(path).isPresent();
+        if (jarValue.isEmpty()) return !inEnglish;
+        return sameValue(lang.get(path).orElse(null), jarValue.get());
+    }
+
+    private static boolean sameValue(Object a, Object b) {
+        if (a instanceof List<?> listA && b instanceof List<?> listB) {
+            if (listA.size() != listB.size()) return false;
+            for (int i = 0; i < listA.size(); i++) {
+                if (!String.valueOf(listA.get(i)).equals(String.valueOf(listB.get(i)))) return false;
             }
-            if (lang.hasUnsavedChanges()) lang.save();
+            return true;
+        }
+        if (a instanceof List<?> || b instanceof List<?> || a instanceof Map<?, ?> || b instanceof Map<?, ?>) return false;
+        return String.valueOf(a).equals(String.valueOf(b));
+    }
+
+    /**
+     * Returns the first value of the key in the server file, the jar copy or English, or an empty string.
+     */
+    private static String firstText(String key) {
+        for (YamlConfig config : new YamlConfig[]{lang, defaultLang, english}) {
+            if (config == null) continue;
+            Optional<String> value = APConfig.text(config, key);
+            if (value.isPresent()) return value.get();
+        }
+        return "";
+    }
+
+    /**
+     * Lists the path of every leaf of the config; a section is walked, a list is one leaf.
+     */
+    static List<String> leafPaths(YamlConfig config) {
+        List<String> out = new ArrayList<>();
+        collectLeaves(config.getData(), "", out);
+        return out;
+    }
+
+    private static void collectLeaves(Map<String, Object> map, String prefix, List<String> out) {
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            String path = prefix + entry.getKey();
+            if (entry.getValue() instanceof YamlConfig.DataMap section) {
+                collectLeaves(section, path + ".", out);
+            } else {
+                out.add(path);
+            }
+        }
+    }
+
+    /**
+     * Warns once per reload about keys in the server file that AuxProtect does not have.
+     */
+    private static void warnUnknownKeys() {
+        if (lang == null) return;
+        YamlConfig reference = defaultLang != null ? defaultLang : english;
+        if (reference == null) return;
+        List<String> unknown = new ArrayList<>();
+        for (String path : leafPaths(lang)) {
+            if (path.equals("version")) continue;
+            if (reference.get(path).isEmpty()) unknown.add(path);
+        }
+        if (!unknown.isEmpty()) {
+            plugin.warning("lang/" + langFile.getName() + " has keys AuxProtect does not use: " + String.join(", ", unknown));
         }
     }
 
@@ -282,7 +402,7 @@ public class Language {
         RESULTS__VIEW_INV,
         TRANSFER_MYSQLONLY,
         UNKNOWN_SUBCOMMAND,
-        UPDATE("current_version", "new_version"),
+        UPDATE("current_version", "new_version", "url"),
         XRAY_ALREADY_RATED,
         XRAY_CLICK_TO_CHANGE,
         XRAY_DONE,

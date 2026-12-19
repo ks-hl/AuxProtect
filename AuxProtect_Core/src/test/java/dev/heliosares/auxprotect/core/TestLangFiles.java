@@ -91,6 +91,7 @@ public class TestLangFiles {
     public void everyLocale_matchesEnglishKeysKindsAndPlaceholders() throws Exception {
         Map<String, Object> english = load(new File(langDir(), "en-us.yml"));
         List<String> problems = new ArrayList<>();
+        if (english.containsKey("version")) problems.add("en-us.yml: version key must be removed");
         for (File file : localeFiles()) {
             String locale = file.getName();
             Map<String, Object> lang = load(file);
@@ -135,9 +136,8 @@ public class TestLangFiles {
             for (String key : lang.keySet()) {
                 if (!english.containsKey(key)) problems.add(locale + ": " + key + " is not in en-us.yml");
             }
-            Object version = lang.get("version");
-            if (!(version instanceof Integer v) || v <= 0) {
-                problems.add(locale + ": version must be an integer above 0, found " + version);
+            if (lang.containsKey("version")) {
+                problems.add(locale + ": version key must be removed");
             }
         }
         if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));

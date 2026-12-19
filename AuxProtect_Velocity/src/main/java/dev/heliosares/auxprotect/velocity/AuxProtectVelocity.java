@@ -57,6 +57,7 @@ import java.util.stream.Collectors;
 
 @Plugin(id = "auxprotect", name = "AuxProtect", version = AuxProtectVersion.VERSION, url = "https://github.com/ks-hl/AuxProtect")
 public final class AuxProtectVelocity implements IAuxProtect {
+    public volatile UpdateChecker.Update update;
     private static final DateTimeFormatter ERROR_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
     private static AuxProtectVelocity instance;
     private final APConfig config = new APConfig();
@@ -128,6 +129,9 @@ public final class AuxProtectVelocity implements IAuxProtect {
 
         server.getCommandManager().register(getCommandPrefix(), new APVCommand(this, this.getCommandPrefix()), getCommandAlias(), "apb");
         server.getEventManager().register(this, new APVListener(this));
+        if (getAPConfig().shouldCheckForUpdates() && UpdateChecker.isCheckable(getPluginVersion())) {
+            server.getScheduler().buildTask(this, this::checkForUpdates).delay(20, TimeUnit.SECONDS).repeat(1, TimeUnit.HOURS).schedule();
+        }
 
         File sqliteFile = null;
         String hostAndPort = null;
@@ -313,6 +317,39 @@ public final class AuxProtectVelocity implements IAuxProtect {
     @Override
     public String getCommandAlias() {
         return "apv";
+    }
+
+    private void checkForUpdates() {
+        debug("Checking for updates...", 1);
+        Optional<UpdateChecker.Update> found;
+        try {
+            found = UpdateChecker.check(getPluginVersion());
+        } catch (IOException e) {
+            debug("Update check failed: " + e, 1);
+            return;
+        }
+        if (found.isEmpty()) {
+            update = null;
+            return;
+        }
+        UpdateChecker.Update newUpdate = found.get();
+        UpdateChecker.Update previous = update;
+        update = newUpdate;
+        if (previous != null && previous.version().equals(newUpdate.version())) return;
+        tellAboutUpdate(getConsoleSender());
+        for (Player player : server.getAllPlayers()) {
+            VelocitySenderAdapter sender = new VelocitySenderAdapter(this, player);
+            if (APPermission.ADMIN.hasPermission(sender)) tellAboutUpdate(sender);
+        }
+    }
+
+    /**
+     * Tells the sender about the update found by the last check, if any.
+     */
+    public void tellAboutUpdate(SenderAdapter<?, ?> sender) {
+        UpdateChecker.Update update = this.update;
+        if (update == null) return;
+        sender.sendLang(Language.L.UPDATE, getPluginVersion(), update.version(), update.url());
     }
 
     @Override
