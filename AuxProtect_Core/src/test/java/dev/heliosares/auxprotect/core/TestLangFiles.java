@@ -143,6 +143,53 @@ public class TestLangFiles {
         if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));
     }
 
+    private static final Pattern VARIABLE = Pattern.compile("<([a-zA-Z0-9_-]+)>");
+
+    /**
+     * Returns the L constant whose name is the key, or else the one with the longest name that is a section prefix of it.
+     */
+    private static Language.L owner(String key) {
+        Language.L best = null;
+        for (Language.L l : Language.L.values()) {
+            if (l.name.equals(key)) return l;
+            if (key.startsWith(l.name + ".") && (best == null || l.name.length() > best.name.length())) best = l;
+        }
+        return best;
+    }
+
+    @Test
+    public void everyBundledMessage_usesOnlyDeclaredVariables() throws Exception {
+        List<File> files = new ArrayList<>();
+        files.add(new File(langDir(), "en-us.yml"));
+        files.addAll(localeFiles());
+        List<String> problems = new ArrayList<>();
+        for (File file : files) {
+            for (Map.Entry<String, Object> entry : load(file).entrySet()) {
+                // Lists are skipped: their <params>-style text is literal.
+                if (entry.getValue() instanceof List<?> || entry.getValue() == null) continue;
+                String key = entry.getKey();
+                Matcher m = VARIABLE.matcher(String.valueOf(entry.getValue()));
+                Language.L owner = null;
+                boolean looked = false;
+                while (m.find()) {
+                    if (!looked) {
+                        owner = owner(key);
+                        looked = true;
+                        if (owner == null) {
+                            problems.add(file.getName() + ": " + key + " has variables but no Language.L constant owns it");
+                            break;
+                        }
+                    }
+                    if (!owner.variables().contains(m.group(1))) {
+                        problems.add(file.getName() + ": " + key + " uses <" + m.group(1) + ">, which "
+                                + owner.name() + " does not declare " + owner.variables());
+                    }
+                }
+            }
+        }
+        if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));
+    }
+
     @Test
     public void english_hasEveryKeyTheCodeUses() throws Exception {
         Map<String, Object> english = load(new File(langDir(), "en-us.yml"));

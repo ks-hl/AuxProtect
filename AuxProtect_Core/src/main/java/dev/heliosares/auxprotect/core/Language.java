@@ -12,12 +12,15 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class Language {
     private static File langFile;
@@ -28,6 +31,8 @@ public class Language {
     private static YamlConfig defaultLang;
     private static YamlConfig english;
     private static final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
+    private static final Set<String> rejectedKeys = ConcurrentHashMap.newKeySet();
+    private static final Pattern VARIABLE = Pattern.compile("<([a-zA-Z0-9_-]+)>");
     private static String c1;
     private static String c2;
     private static String c3;
@@ -55,6 +60,7 @@ public class Language {
         c2 = null;
         c3 = null;
         warnedKeys.clear();
+        rejectedKeys.clear();
     }
 
     /**
@@ -98,6 +104,7 @@ public class Language {
 
     public static void reload() throws IOException {
         warnedKeys.clear();
+        rejectedKeys.clear();
         english = loadMemory(englishCopy.get());
         defaultLang = loadMemory(jarCopy.get());
 
@@ -122,6 +129,7 @@ public class Language {
         c3 = "&" + firstText("color.t");
 
         warnUnknownKeys();
+        checkOverrideVariables();
     }
 
     /**
@@ -247,6 +255,74 @@ public class Language {
         if (!unknown.isEmpty()) {
             plugin.warning("lang/" + langFile.getName() + " has keys AuxProtect does not use: " + String.join(", ", unknown));
         }
+    }
+
+    /**
+     * Rejects overrides missing a variable their reference text uses and warns, once per load, about missing and unknown variables.
+     */
+    private static void checkOverrideVariables() {
+        if (lang == null) return;
+        List<String> missingLines = new ArrayList<>();
+        List<String> unknownLines = new ArrayList<>();
+        for (String path : leafPaths(lang)) {
+            if (path.equals("version")) continue;
+            Optional<String> override = APConfig.text(lang, path);
+            if (override.isEmpty()) continue;
+            String reference;
+            String label;
+            Optional<String> bundled = defaultLang == null ? Optional.empty() : APConfig.text(defaultLang, path);
+            if (bundled.isPresent()) {
+                reference = bundled.get();
+                label = "the bundled " + getLocale() + " text";
+            } else {
+                Optional<String> fromEnglish = english == null ? Optional.empty() : APConfig.text(english, path);
+                if (fromEnglish.isEmpty()) continue;
+                reference = fromEnglish.get();
+                label = "English";
+            }
+            String text = override.get();
+            if (text.isBlank()) continue;
+
+            Set<String> referenceVars = variablesIn(reference);
+            Set<String> overrideVars = variablesIn(text);
+            List<String> missing = new ArrayList<>();
+            for (String name : referenceVars) {
+                if (!name.equals("optional_s") && !overrideVars.contains(name)) missing.add("<" + name + ">");
+            }
+            if (!missing.isEmpty()) {
+                rejectedKeys.add(path);
+                missingLines.add("  " + path + ": missing " + String.join(", ", missing) + " (using " + label + ")");
+                continue;
+            }
+            List<String> unknown = new ArrayList<>();
+            for (String name : overrideVars) {
+                if (!name.equals("optional_s") && !referenceVars.contains(name)) unknown.add("<" + name + ">");
+            }
+            if (!unknown.isEmpty()) unknownLines.add("  " + path + ": " + String.join(", ", unknown));
+        }
+        String file = "lang/" + langFile.getName() + ": ";
+        if (!missingLines.isEmpty()) {
+            String header = missingLines.size() == 1
+                    ? file + "1 message is missing variables, so AuxProtect's own text is used for it. Add the variable or delete the line:"
+                    : file + missingLines.size() + " messages are missing variables, so AuxProtect's own text is used for them. Add the variable or delete the line:";
+            plugin.warning(header + "\n" + String.join("\n", missingLines));
+        }
+        if (!unknownLines.isEmpty()) {
+            String header = unknownLines.size() == 1
+                    ? file + "1 message has variables AuxProtect does not fill in; they will show as typed:"
+                    : file + unknownLines.size() + " messages have variables AuxProtect does not fill in; they will show as typed:";
+            plugin.warning(header + "\n" + String.join("\n", unknownLines));
+        }
+    }
+
+    /**
+     * Returns the distinct variable names written as &lt;name&gt; in the text, in order of first appearance.
+     */
+    static Set<String> variablesIn(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        Matcher matcher = VARIABLE.matcher(text);
+        while (matcher.find()) out.add(matcher.group(1));
+        return out;
     }
 
     public static String getLocale() {
@@ -425,6 +501,13 @@ public class Language {
             }
         }
 
+        /**
+         * Returns the variable names this message declares, in argument order; empty when it declares none.
+         */
+        List<String> variables() {
+            return format == null ? List.of() : List.of(format);
+        }
+
         @Override
         public String toString() {
             return translate();
@@ -441,7 +524,7 @@ public class Language {
                 name += "." + subcategory.toLowerCase();
             }
             try {
-                if (lang != null) {
+                if (lang != null && !rejectedKeys.contains(name)) {
                     message = APConfig.text(lang, name).orElse(null);
                 }
                 if (message == null && defaultLang != null) {
@@ -449,7 +532,7 @@ public class Language {
                 }
                 if (message == null && english != null) {
                     message = APConfig.text(english, name).orElse(null);
-                    if (message != null) warnEnglish(name);
+                    if (message != null && !rejectedKeys.contains(name)) warnEnglish(name);
                 }
                 if (message == null) throw new IllegalArgumentException("Message not found: " + name);
                 message = convert(message);

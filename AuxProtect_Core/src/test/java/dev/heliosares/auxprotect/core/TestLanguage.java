@@ -400,4 +400,107 @@ public class TestLanguage {
         assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
         assertTrue(INFOS.toString(), INFOS.stream().noneMatch(i -> i.startsWith("Converted")));
     }
+
+    private static final String SKIP_JAR = COLORS + "command:\n  purge:\n    skipauto: 'Skip <time>'\n";
+    private static final String MISSING_ONE = "lang/pt-br.yml: 1 message is missing variables, so AuxProtect's own text is used for it. Add the variable or delete the line:";
+
+    private static String skipServer(String value) {
+        return "command:\n  purge:\n    skipauto: '" + value + "'\n";
+    }
+
+    private static boolean noVariableWarning() {
+        return WARNINGS.stream().noneMatch(w -> w.contains("missing variables") || w.contains("does not fill in"));
+    }
+
+    @Test
+    public void checkVariables_overrideMissingVariable_usesBundledTextAndWarns() throws Exception {
+        load(write("pt-br.yml", skipServer("Heliosares skip")), SKIP_JAR);
+        assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        String expected = MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)";
+        assertEquals(WARNINGS.toString(), 1, WARNINGS.stream().filter(w -> w.contains("missing variables")).count());
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("using English.")));
+    }
+
+    @Test
+    public void checkVariables_noBundledCopy_usesEnglishWithoutEnglishWarning() throws Exception {
+        File file = write("pt-br.yml", skipServer("Heliosares skip"));
+        Language.load(plugin, file, () -> null, text(SKIP_JAR));
+        assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        String expected = MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using English)";
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("has no '") && w.contains("using English.")));
+    }
+
+    @Test
+    public void checkVariables_blankOverride_usedWithoutWarning() throws Exception {
+        load(write("pt-br.yml", skipServer("")), SKIP_JAR);
+        assertEquals("", Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        assertTrue(WARNINGS.toString(), noVariableWarning());
+    }
+
+    @Test
+    public void checkVariables_onlyOptionalSLeftOut_usedWithoutWarning() throws Exception {
+        String jar = COLORS + "command:\n  lookup:\n    playtime:\n      header: '<target>''<optional_s> Playtime'\n";
+        load(write("pt-br.yml", "command:\n  lookup:\n    playtime:\n      header: 'Spielzeit von <target>'\n"), jar);
+        assertEquals(Language.convert("Spielzeit von Heliosares"), Language.L.COMMAND__LOOKUP__PLAYTIME__HEADER.translate("Heliosares", ""));
+        assertTrue(WARNINGS.toString(), noVariableWarning());
+    }
+
+    @Test
+    public void checkVariables_extraVariable_usedAndWarnedOnce() throws Exception {
+        load(write("pt-br.yml", skipServer("Skip <time> <foo>")), SKIP_JAR);
+        assertEquals(Language.convert("Skip 5m <foo>"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        String expected = "lang/pt-br.yml: 1 message has variables AuxProtect does not fill in; they will show as typed:\n  command.purge.skipauto: <foo>";
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        assertEquals(WARNINGS.toString(), 1, WARNINGS.stream().filter(w -> w.contains("does not fill in")).count());
+        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("missing variables")));
+    }
+
+    @Test
+    public void checkVariables_twoRejectedKeys_oneWarningPluralInFileOrder() throws Exception {
+        String jar = COLORS + "update: 'New <new_version> at <url>'\n" + "command:\n  purge:\n    skipauto: 'Skip <time>'\n";
+        String server = "update: 'Heliosares <new_version>'\n" + skipServer("Heliosares skip");
+        load(write("pt-br.yml", server), jar);
+        String expected = "lang/pt-br.yml: 2 messages are missing variables, so AuxProtect's own text is used for them. Add the variable or delete the line:"
+                + "\n  update: missing <url> (using the bundled pt-br text)"
+                + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)";
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        assertEquals(WARNINGS.toString(), 1, WARNINGS.stream().filter(w -> w.contains("missing variables")).count());
+    }
+
+    @Test
+    public void checkVariables_misspelledVariable_rejectedAndNotListedAsUnknown() throws Exception {
+        load(write("pt-br.yml", skipServer("Skip <tiem>")), SKIP_JAR);
+        assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        assertEquals(WARNINGS.toString(), 1, count(MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)"));
+        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("does not fill in")));
+    }
+
+    @Test
+    public void checkVariables_convertedFile_keepsRejectedLineAndUsesJarText() throws Exception {
+        String original = "version: 10\n" + SERVER_20_BODY.replace("skipauto: 'Skip <time>'", "skipauto: 'Heliosares skip'");
+        File file = write("pt-br.yml", original);
+        load(file, JAR_20);
+        String disk = Files.readString(file.toPath());
+        assertTrue(disk, nonCommentLines(disk).contains("    skipauto: Heliosares skip"));
+        assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+        assertEquals(WARNINGS.toString(), 1, count(MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)"));
+    }
+
+    @Test
+    public void checkVariables_warnsOncePerLoadNotPerTranslate() throws Exception {
+        load(write("pt-br.yml", skipServer("Heliosares skip")), SKIP_JAR);
+        String expected = MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)";
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        Language.L.COMMAND__PURGE__SKIPAUTO.translate("1m");
+        Language.L.COMMAND__PURGE__SKIPAUTO.translate("2m");
+        Language.L.COMMAND__PURGE__SKIPAUTO.translate("3m");
+        assertEquals(WARNINGS.toString(), 1, count(expected));
+        Language.reload();
+        assertEquals(WARNINGS.toString(), 2, count(expected));
+        Language.L.COMMAND__PURGE__SKIPAUTO.translate("4m");
+        assertEquals(WARNINGS.toString(), 2, count(expected));
+        assertEquals(Language.convert("Skip 4m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("4m"));
+    }
 }
