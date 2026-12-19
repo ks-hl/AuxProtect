@@ -6,6 +6,7 @@ import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Language.L;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.spigot.scheduler.ScheduledHandle;
+import dev.heliosares.auxprotect.spigot.scheduler.TaskScheduler;
 import dev.heliosares.auxprotect.utils.InvSerialization;
 import dev.heliosares.auxprotect.utils.Pane;
 import dev.heliosares.auxprotect.utils.Pane.Type;
@@ -26,6 +27,7 @@ import org.bukkit.inventory.ItemStack;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 public class ClaimInvCommand implements CommandExecutor {
 
@@ -130,26 +132,8 @@ public class ClaimInvCommand implements CommandExecutor {
                         plugin.print(e);
                         return;
                     }
-                    final Pane menuPane = pane;
-                    ScheduledHandle handle = plugin.getTaskScheduler().runFor(targetPlayer, () -> {
-                        // Runs on the player's own thread, so the open and the check of its result are atomic for that player.
-                        InventoryView view = targetPlayer.openInventory(inv);
-                        if (view == null || targetPlayer.getOpenInventory().getTopInventory().getHolder() != menuPane) {
-                            // Another plugin cancelled InventoryOpenEvent: the menu never opened, so the items can go back.
-                            menuPane.cancel();
-                            plugin.runAsync(() -> restorePendingInventory(uid, targetName, claimData));
-                            targetPlayer.sendMessage(Language.translate(Language.L.ERROR));
-                        }
-                    }, () -> {
-                        // The player left before the task ran: nobody can have seen the items.
-                        menuPane.cancel();
-                        plugin.runAsync(() -> restorePendingInventory(uid, targetName, claimData));
-                    });
-                    if (handle == null) {
-                        // The player left before the menu was scheduled: nobody can have seen the items.
-                        menuPane.cancel();
-                        restorePendingInventory(uid, targetName, claimData);
-                    }
+                    scheduleOpen(plugin.getTaskScheduler(), targetPlayer, inv, pane, plugin::runAsync,
+                            () -> restorePendingInventory(uid, targetName, claimData));
                 }
             } catch (Exception e) {
                 sender.sendMessage(Language.translate(Language.L.ERROR));
@@ -157,6 +141,35 @@ public class ClaimInvCommand implements CommandExecutor {
             }
         });
         return true;
+    }
+
+    /**
+     * Opens the claim menu on the target's thread, giving the items back whenever the menu provably never opened.
+     *
+     * @param runAsync runs a task off the target's thread
+     * @param restore  puts the claimed items back as the player's pending inventory
+     */
+    static void scheduleOpen(TaskScheduler scheduler, Player target, Inventory inv, Pane pane,
+                             Consumer<Runnable> runAsync, Runnable restore) {
+        ScheduledHandle handle = scheduler.runFor(target, () -> {
+            // Runs on the player's own thread, so the open and the check of its result are atomic for that player.
+            InventoryView view = target.openInventory(inv);
+            if (view == null || target.getOpenInventory().getTopInventory().getHolder() != pane) {
+                // Another plugin cancelled InventoryOpenEvent: the menu never opened, so the items can go back.
+                pane.cancel();
+                runAsync.accept(restore);
+                target.sendMessage(Language.translate(Language.L.ERROR));
+            }
+        }, () -> {
+            // The player left before the task ran: nobody can have seen the items.
+            pane.cancel();
+            runAsync.accept(restore);
+        });
+        if (handle == null) {
+            // The player left before the menu was scheduled: nobody can have seen the items.
+            pane.cancel();
+            restore.run();
+        }
     }
 
     private static void giveToPlayer(Pane p) {

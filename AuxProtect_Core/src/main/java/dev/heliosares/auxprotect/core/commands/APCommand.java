@@ -44,6 +44,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
         add(new TimeCommand<>(plugin));
         add(new DumpCommand<>(plugin));
         add(new PlaytimeCommand<>(plugin));
+        add(new DismissUpdateCommand<S, P, SA>(plugin).setTabComplete(false));
     }
 
     public void add(Command<S, P, SA> command) {

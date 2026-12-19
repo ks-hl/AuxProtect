@@ -7,6 +7,9 @@ color:
   s: 'f'
   t: '7'
 update: '&tExiste uma nova versão do &pAuxProtect&t disponível!\n&tVersão atual: &p<current_version> &tNova versão: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[Dispensar]'
+update-dismiss-hover: '&7Não me lembrar desta versão'
+update-dismissed: '&sVocê não será mais avisado sobre a &p<version>&s. Versões mais novas ainda serão anunciadas.'
 no-permission: '&cVocê não possui permissão para isso.'
 no-permission-node: '&cVocê não possui permissão para isso: &t<node>'
 no-permission-flag: '&cVocê não possui permissão para esta flag'
@@ -52,11 +55,10 @@ command:
     success: '&sVocê recuperou o inventário de &p<target>&s.'
     notify-player: '&p<admin> &srecuperou o seu inventário &sde &p<time> &satrás.'
     notify-player-claim-button: '&a[Recuperar]'
-    notify-player-claim-hover: '&aClique para recuperar seu inventário restaurado'
     notify-player-claim-alt: '&fUse &b/claiminv&f para recuperar.'
     notify-player-ensure-room: '&tGaranta que tenha espaço em seu inventário antes de receber itens!'
     notify-player-waiting: '&aVocê tem um inventário restaurado esperando para ser recuperado!'
-    item-viewer: 'Item Viewer'
+    item-viewer: 'Visualizador de Itens'
     pending-exists: '&c<target> tem um inventário recuperável que ainda não foi recebido. O jogador precisa recebê-lo primeiro, ou você pode cancelá-lo com /claiminv <target>.'
   claiminv:
     cancelled-other: '&aVocê cancelou o inventário recuperável de <target>.'
@@ -71,7 +73,7 @@ command:
     purging: '&pPurge em ''<table>''...'
     notvacuum: '&cPulando o condensamento do arquivo SQLite. Feito por último <time> atrás. Para forçar isso, use ''ap sqli vacuum'' do console.'
     vacuum: '&pCondensando arquivo SQLite...'
-    complete-count: '&pPurge completo. Removidas <rows> rows.'
+    complete-count: '&pPurge completo. Removidas <rows> linhas.'
     error: '&cOcorreu um erro durante o purge.'
     time: '&cEste purge é muito curto. Tente um intervalo maior de tempo.'
     table: '&cEsta tabela é inválida, ou não existe.'
@@ -139,7 +141,7 @@ command:
     formatted: 'Formatado'
     relative: 'Relativo'
     relative-expanded: 'Relativo Expandido'
-    server-time: '&pHorário do servidor:'
+    server-time: '&pHorário do servidor'
 playernotfound: '&cJogador não encontrado.'
 lookup-playernotfound: '&cJogador <target> não encontrado.'
 lookup-unknownaction: '&cAção desconhecida: <action>.'
@@ -171,7 +173,7 @@ results:
   time: '&t<time> atrás'
   time-from-now: '&tdaqui a <time>'
   time-now: '&tAgora mesmo'
-  view: 'View'
+  view: 'Ver'
   view-inv: 'Ver Inv'
 
 inv-recover-menu:
@@ -292,6 +294,9 @@ actions:
   session:
     p: entrou
     n: saiu
+  shop_old:
+    p: 'comprou'
+    n: 'vendeu'
   shop_cs:
     p: 'comprou no ChestShop'
     n: 'vendeu no ChestShop'

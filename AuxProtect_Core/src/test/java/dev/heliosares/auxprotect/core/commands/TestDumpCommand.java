@@ -32,6 +32,7 @@ public class TestDumpCommand {
     public void restoreUploader() {
         DumpCommand.uploader = new DumpUploader.McloGsUploader();
         DumpCommand.counter = (sql, table) -> sql.countForDump(table);
+        DumpCommand.countTimeLimitMs = 10_000L;
     }
 
     private static int occurrences(String text, String needle) {
@@ -244,9 +245,10 @@ public class TestDumpCommand {
     @Test
     public void dump_countsOverTimeLimit_skipsTheRemainingTables() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            DumpCommand.countTimeLimitMs = 300;
             DumpCommand.counter = (sql, table) -> {
                 try {
-                    Thread.sleep(4_000L);
+                    Thread.sleep(150L);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -257,7 +259,7 @@ public class TestDumpCommand {
             String path = DumpCommand.dump(plugin, false, false, false, false);
             long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-            assertTrue("dump took " + elapsedMs + " ms", elapsedMs < 20_000);
+            assertTrue("dump took " + elapsedMs + " ms", elapsedMs < 5_000);
             assertTrue(contentsOf(path).contains("skipped (time limit)"));
         }
     }
@@ -299,12 +301,34 @@ public class TestDumpCommand {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             for (String report : List.of(contentsOf(DumpCommand.dump(plugin, false, false, false, false)),
                     DumpCommand.dump(plugin, false, false, false, true))) {
+                boolean found = false;
                 for (String line : report.split("\n")) {
                     if (line.startsWith("Access 5s/1m/5m: ")) {
+                        found = true;
                         assertTrue(line, line.matches("^Access 5s/1m/5m: [0-9.%/]+$"));
                     }
                 }
+                assertTrue("no Access line in:\n" + report, found);
             }
+        }
+    }
+
+    @Test
+    public void dump_errorLogEndingInNewline_hasOneEmptyLineBeforeThreads() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            plugin.setStackLog("first line\nsecond line\n");
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertTrue(report, report.contains("first line\nsecond line\n\n== Threads =="));
+            assertFalse(report, report.contains("second line\n\n\n"));
+        }
+    }
+
+    @Test
+    public void dump_errorLogWithoutFinalNewline_hasOneEmptyLineBeforeThreads() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            plugin.setStackLog("only line");
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertTrue(report, report.contains("== Error log ==\nonly line\n\n== Threads =="));
         }
     }
 
@@ -336,6 +360,7 @@ public class TestDumpCommand {
                 assertTrue("missing section " + section, index >= 0);
                 assertTrue(section + " is out of order", index > previous);
                 assertEquals(section + " needs an empty line before it", "", lines.get(index - 1));
+                assertTrue(section + " has more than one empty line before it", index < 2 || !lines.get(index - 2).isEmpty());
                 previous = index;
             }
             assertTrue(report.contains("\nRow count: "));

@@ -21,6 +21,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
+import dev.heliosares.auxprotect.core.UpdateNotice;
 import dev.heliosares.auxprotect.database.DatabaseRunnable;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
@@ -347,9 +348,20 @@ public final class AuxProtectVelocity implements IAuxProtect {
      * Tells the sender about the update found by the last check, if any.
      */
     public void tellAboutUpdate(SenderAdapter<?, ?> sender) {
-        UpdateChecker.Update update = this.update;
-        if (update == null) return;
-        sender.sendLang(Language.L.UPDATE, getPluginVersion(), update.version(), update.url());
+        UpdateChecker.Update local = this.update;
+        if (local == null) return;
+        if (sender.isConsole()) {
+            sender.sendLang(Language.L.UPDATE, getPluginVersion(), local.version(), local.url());
+            return;
+        }
+        runAsync(() -> {
+            try {
+                if (UpdateNotice.isDismissed(this, sender.getUniqueId(), local.version())) return;
+            } catch (Exception e) {
+                print(e);
+            }
+            UpdateNotice.send(this, sender, getPluginVersion(), local);
+        });
     }
 
     @Override

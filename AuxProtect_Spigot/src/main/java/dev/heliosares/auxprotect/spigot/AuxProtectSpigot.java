@@ -10,6 +10,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.PlatformType;
+import dev.heliosares.auxprotect.core.UpdateNotice;
 import dev.heliosares.auxprotect.database.DatabaseRunnable;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
@@ -101,7 +102,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     private final Set<String> hooks = new HashSet<>();
     private final HashMap<UUID, APPlayerSpigot> apPlayers = new HashMap<>();
     final Set<Integer> stackHashHistory = ConcurrentHashMap.newKeySet();
-    public UpdateChecker.Update update;
+    public volatile UpdateChecker.Update update;
     private DatabaseRunnable dbRunnable;
     long lastCheckedForUpdate;
     private Economy econ;
@@ -608,9 +609,22 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     }
 
     public void tellAboutUpdate(CommandSender sender) {
-        UpdateChecker.Update update = this.update;
-        if (update == null) return;
-        new SpigotSenderAdapter(this, sender).sendLang(Language.L.UPDATE, getPluginVersion(), update.version(), update.url());
+        UpdateChecker.Update local = this.update;
+        if (local == null) return;
+        SpigotSenderAdapter adapter = new SpigotSenderAdapter(this, sender);
+        if (!(sender instanceof Player player)) {
+            adapter.sendLang(Language.L.UPDATE, getPluginVersion(), local.version(), local.url());
+            return;
+        }
+        // The dismissal lookup reads the database, so it never runs on the main thread.
+        runAsync(() -> {
+            try {
+                if (UpdateNotice.isDismissed(this, player.getUniqueId(), local.version())) return;
+            } catch (Exception e) {
+                print(e);
+            }
+            UpdateNotice.send(this, adapter, getPluginVersion(), local);
+        });
     }
 
     @Override

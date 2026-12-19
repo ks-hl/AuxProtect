@@ -10,7 +10,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -135,10 +134,10 @@ public class Language {
     /**
      * The comment block a converted language file starts with.
      */
-    static String convertedHeader(String locale, String date, String backup) {
+    static String convertedHeader(String locale, String backup) {
         return "# AuxProtect language overrides (" + locale + ")\n"
                 + "#\n"
-                + "# On " + date + " AuxProtect converted this file from a full copy of the language file\n"
+                + "# AuxProtect converted this file from a full copy of the language file\n"
                 + "# to overrides only. Your original file is saved as lang/old/" + backup + ".\n"
                 + "# Lines that matched AuxProtect's current text were removed, along with the version:\n"
                 + "# line, the update: message and keys AuxProtect no longer uses.\n"
@@ -170,7 +169,7 @@ public class Language {
             if (shouldDropWhenConverting(path)) lang.set(path, null);
         }
         int kept = leafPaths(lang).size();
-        String header = convertedHeader(base, LocalDate.now().toString(), backupName);
+        String header = convertedHeader(base, backupName);
         if (kept == 0) {
             // Never save an empty config: it would write {} and break the first line an admin adds.
             Files.writeString(langFile.toPath(), header, StandardCharsets.UTF_8);
@@ -386,7 +385,6 @@ public class Language {
         COMMAND__INV__ITEM_VIEWER,
         COMMAND__INV__NOTIFY_PLAYER("admin", "time"),
         COMMAND__INV__NOTIFY_PLAYER_CLAIM_BUTTON,
-        COMMAND__INV__NOTIFY_PLAYER_CLAIM_HOVER,
         COMMAND__INV__NOTIFY_PLAYER_CLAIM_ALT,
         COMMAND__INV__NOTIFY_PLAYER_ENSURE_ROOM,
         COMMAND__INV__NOTIFY_PLAYER_WAITING,
@@ -480,6 +478,9 @@ public class Language {
         TRANSFER_MYSQLONLY,
         UNKNOWN_SUBCOMMAND,
         UPDATE("current_version", "new_version", "url"),
+        UPDATE_DISMISS_BUTTON,
+        UPDATE_DISMISS_HOVER,
+        UPDATE_DISMISSED("version"),
         XRAY_ALREADY_RATED,
         XRAY_CLICK_TO_CHANGE,
         XRAY_DONE,

@@ -5,6 +5,7 @@
 # Set the language file to be used. 
 # Default: en-us
 # File location: lang/en-us.yml
+# Available: de-de, en-us, es-es, fr-fr, ja-jp, pt-br, pt-pt, ru-ru, zh-cn
 lang: en-us
 
 # MySQL functionality is EXPERIMENTAL. Use with caution.

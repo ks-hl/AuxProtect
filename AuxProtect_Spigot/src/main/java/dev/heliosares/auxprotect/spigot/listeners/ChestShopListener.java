@@ -5,6 +5,7 @@ import com.Acrobot.ChestShop.Events.TransactionEvent.TransactionType;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.TransactionEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
+import net.milkbowl.vault.economy.Economy;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -26,7 +27,9 @@ public class ChestShopListener implements Listener {
 
         String buyerLabel = AuxProtectSpigot.getLabel(e.getClient());
         String sellerLabel = AuxProtectSpigot.getLabel(e.getOwnerAccount().getUuid());
+        Economy econ = plugin.getEconomy();
+        Double balance = econ == null ? null : econ.getBalance(e.getClient());
 
-        plugin.add(new TransactionEntry(buyerLabel, EntryAction.SHOP_CS, state, e.getSign().getLocation(), e.getStock()[0].getType().toString().toLowerCase(), "", qty, e.getExactPrice().doubleValue(), plugin.getEconomy().getBalance(e.getClient()), e.getStock()[0], sellerLabel));
+        plugin.add(new TransactionEntry(buyerLabel, EntryAction.SHOP_CS, state, e.getSign().getLocation(), e.getStock()[0].getType().toString().toLowerCase(), "", qty, e.getExactPrice().doubleValue(), balance, e.getStock()[0], sellerLabel));
     }
 }

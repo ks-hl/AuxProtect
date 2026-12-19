@@ -5,6 +5,9 @@ color:
   s: 'f'
   t: '7'
 update: '&tEs ist ein neues Update von &pAuxProtect&t verfügbar!\n&tAktuelle Version: &p<current_version> &tNeue Version: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[Ausblenden]'
+update-dismiss-hover: '&7Nicht mehr an diese Version erinnern'
+update-dismissed: '&sDu wirst nicht mehr über &p<version>&s informiert. Eine neuere Version wird trotzdem angekündigt.'
 no-permission: '&cDazu hast du keine Berechtigung.'
 no-permission-node: '&cDazu hast du keine Berechtigung: &t<node>'
 no-permission-flag: '&cFür dieses Flag hast du keine Berechtigung.'
@@ -50,7 +53,6 @@ command:
     success: '&sDu hast das Inventar von &p<target> &swiederhergestellt.'
     notify-player: '&p<admin> &shat dein Inventar von vor &p<time> &swiederhergestellt.'
     notify-player-claim-button: '&a[Abholen]'
-    notify-player-claim-hover: '&aKlicke, um dein wiederhergestelltes Inventar abzuholen'
     notify-player-claim-alt: '&fGib &b/claiminv&f ein, um es abzuholen.'
     notify-player-ensure-room: '&tSorge dafür, dass in deinem Inventar genug Platz ist, bevor du es abholst!'
     notify-player-waiting: '&aEin wiederhergestelltes Inventar wartet darauf, von dir abgeholt zu werden!'
@@ -82,7 +84,7 @@ command:
     count: '&sGefundene Ergebnisse: &p<results>'
     page-footer: '&tSeite (&p<page_number>/<page_count>&t) &tEinträge insgesamt: &p<entry_count>'
     page-footer-groups: '&tSeite (&p<page_number>/<page_count>&t) &tGruppen insgesamt: &p<entry_count>'
-    no-results-selected: '&cDu hast keine Abfrage, in der du blättern kannst.'
+    no-results-selected: '&cDu hast keine Suche, in der du blättern kannst.'
     nopage: '&cDiese Seite existiert nicht.'
     toomany: '&cZu viele Einträge. Versuche, deine Suche einzugrenzen. (Einträge: <count>, Maximum: <max>)'
     incompatible-tables: '&cDiese Aktionen sind nicht miteinander kompatibel.'
@@ -108,7 +110,7 @@ command:
     header: '&t----- &pAuxProtect-Hilfe &t- &p/$prefix <command> &t-----'
     # Hinweis: Die <>-Klammern in den Hilfe-Listen sind wörtlicher Text und verweisen nicht auf Übersetzungen.
     help:
-      - '&p/$prefix lookup <Parameter> &s- Eine Abfrage durchführen'
+      - '&p/$prefix lookup <Parameter> &s- Eine Suche durchführen'
       - '&p/$prefix purge <Parameter> &s- Eine Datenbankbereinigung durchführen'
       - '&p/$prefix info &s- Versions- und Credit-Informationen'
       - '&p/$prefix help [Befehl] &s- Diese Nachricht oder mehr Informationen zu einem Unterbefehl anzeigen'
@@ -120,10 +122,10 @@ command:
       - '&s/$prefix &plookup &s<Parameter>'
       - '&pParameter:'
       - '&pTime: &sIn Sekunden, Minuten, Stunden, Tagen oder Wochen, angegeben durch den englischen Anfangsbuchstaben (z. B. ''s'' für Sekunden, ''d'' für Tage).'
-      - '&pBefore/After: &sLegt einen Zeitraum für die Abfrage fest.'
+      - '&pBefore/After: &sLegt einen Zeitraum für die Suche fest.'
       - '&pAction: &sArt des Welt-Interaktionsprotokolls, siehe Tab-Vervollständigung für Optionen.'
       - '&pTarget: &sGibt an, woran eine Aktion ausgeführt wurde. In diesem Parameter kannst du ein Sternchen als Platzhalter und einen Bindestrich als Leerzeichen verwenden.'
-      - '&pRadius: &sGibt den quadratischen Blockradius für eine Abfrage an.'
+      - '&pRadius: &sGibt den quadratischen Blockradius für eine Suche an.'
       - '&sAlle Parameter können mit &p''!'' &sumgekehrt werden (z. B. würde radius:5,!2 innerhalb von 5 Blöcken um den Spieler suchen, aber NICHT innerhalb von 2 Blöcken.)'
     playtime:
       - '&s/$prefix &pplaytime &s<Name> [Zeit]'
@@ -290,6 +292,9 @@ actions:
   session:
     p: meldete sich an
     n: meldete sich ab
+  shop_old:
+    p: kaufte
+    n: verkaufte
   shop_cs:
     p: kaufte aus ChestShop
     n: verkaufte in ChestShop

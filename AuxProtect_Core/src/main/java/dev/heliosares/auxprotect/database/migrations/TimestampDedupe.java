@@ -26,6 +26,9 @@ public final class TimestampDedupe {
     }
 
     public TimestampDedupe(int chunkSize) {
+        if (chunkSize <= 0) {
+            throw new IllegalArgumentException("chunkSize must be greater than 0: " + chunkSize);
+        }
         this.chunkSize = chunkSize;
     }
 

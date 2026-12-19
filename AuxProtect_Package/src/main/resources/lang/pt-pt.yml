@@ -5,6 +5,9 @@ color:
   s: 'f'
   t: '7'
 update: '&tEstá disponível uma nova versão do &pAuxProtect&t!\n&tVersão atual: &p<current_version> &tNova versão: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[Dispensar]'
+update-dismiss-hover: '&7Não me lembrar desta versão'
+update-dismissed: '&sNão voltarás a ser avisado sobre a &p<version>&s. Uma versão mais recente continuará a ser anunciada.'
 no-permission: '&cNão tens permissão para isso.'
 no-permission-node: '&cNão tens permissão para isso: &t<node>'
 no-permission-flag: '&cNão tens permissão para essa flag.'
@@ -50,7 +53,6 @@ command:
     success: '&sRecuperaste o inventário de &p<target>&s.'
     notify-player: '&p<admin> &srecuperou o teu inventário de há &p<time>&s.'
     notify-player-claim-button: '&a[Reclamar]'
-    notify-player-claim-hover: '&aClica para reclamar o teu inventário recuperado'
     notify-player-claim-alt: '&fExecuta &b/claiminv&f para reclamar.'
     notify-player-ensure-room: '&tCertifica-te de que tens espaço no inventário antes de reclamar!'
     notify-player-waiting: '&aTens um inventário restaurado à espera de ser reclamado!'
@@ -290,6 +292,9 @@ actions:
   session:
     p: 'entrou'
     n: 'saiu'
+  shop_old:
+    p: 'comprou'
+    n: 'vendeu'
   shop_cs:
     p: 'comprou no ChestShop'
     n: 'vendeu no ChestShop'

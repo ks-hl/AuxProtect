@@ -23,15 +23,19 @@ public class TransactionEntry extends SpigotDbEntry {
     private final short quantity;
     @Getter
     private final double cost;
+    /**
+     * The player's balance after the transaction, or null when no economy was available.
+     */
     @Getter
-    private final double balance;
+    @Nullable
+    private final Double balance;
 
     protected String targetLabel2;
     protected String target2;
     protected int target_id2;
 
 
-    public TransactionEntry(String userLabel, EntryAction action, boolean state, @Nullable Location location, String targetLabel, String data, short quantity, double cost, double balance, String targetLabel2) {
+    public TransactionEntry(String userLabel, EntryAction action, boolean state, @Nullable Location location, String targetLabel, String data, short quantity, double cost, @Nullable Double balance, String targetLabel2) {
         super(userLabel, action, state, location, targetLabel, data);
         this.quantity = quantity;
         this.cost = cost;
@@ -40,7 +44,7 @@ public class TransactionEntry extends SpigotDbEntry {
     }
 
     // TODO this could be moved to a subclass if needed to make it non-Bukkit specific
-    public TransactionEntry(String userLabel, EntryAction action, boolean state, @Nullable Location location, String targetLabel, String data, short quantity, double cost, double balance, @Nullable ItemStack itemStack, String targetLabel2) {
+    public TransactionEntry(String userLabel, EntryAction action, boolean state, @Nullable Location location, String targetLabel, String data, short quantity, double cost, @Nullable Double balance, @Nullable ItemStack itemStack, String targetLabel2) {
         super(userLabel, action, state, location, targetLabel, data);
         this.quantity = quantity > 0 || itemStack == null ? quantity : (short) itemStack.getAmount();
         this.cost = cost;
@@ -59,7 +63,7 @@ public class TransactionEntry extends SpigotDbEntry {
         }
     }
 
-    public TransactionEntry(long time, int uid, EntryAction action, boolean state, String world, int x, int y, int z, int pitch, int yaw, int target_id, String data, short quantity, double cost, double balance, int target_id2, SQLManager sql) {
+    public TransactionEntry(long time, int uid, EntryAction action, boolean state, String world, int x, int y, int z, int pitch, int yaw, int target_id, String data, short quantity, double cost, @Nullable Double balance, int target_id2, SQLManager sql) {
         super(time, uid, action, state, world, x, y, z, pitch, yaw, null, target_id, data, sql);
         this.quantity = quantity;
         this.cost = cost;
@@ -155,6 +159,9 @@ public class TransactionEntry extends SpigotDbEntry {
 
     @Override
     public void appendData(GenericBuilder message, IAuxProtect plugin, SenderAdapter<?, ?> sender) {
+        if (getBalance() == null) {
+            return;
+        }
         message.append(" " + GenericTextColor.DARK_GRAY + "[");
         String balance = plugin.formatMoney(getBalance());
         message.append(GenericTextColor.GRAY + "Balance: " + balance).hover(Results.clickToCopyHoverEvent).click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, balance));

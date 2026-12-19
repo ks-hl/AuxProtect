@@ -96,6 +96,14 @@ public class TestLanguage {
     }
 
     @Test
+    public void shopOld_withEnglishLoaded_readsBoughtAndSold() throws Exception {
+        File file = write("en-us.yml", COLORS);
+        Language.load(plugin, file, realEnglish(), realEnglish());
+        assertEquals("bought", dev.heliosares.auxprotect.database.EntryAction.SHOP_OLD.getText(true));
+        assertEquals("sold", dev.heliosares.auxprotect.database.EntryAction.SHOP_OLD.getText(false));
+    }
+
+    @Test
     public void translate_keyInServerFile_usesItWithoutWarning() throws Exception {
         String content = COLORS + "command:\n  purge:\n    vacuum: Server vacuum\n";
         load(write("pt-br.yml", content), content);
@@ -300,7 +308,7 @@ public class TestLanguage {
     private static String expectedConvertedHeader(String locale, String backup) {
         return "# AuxProtect language overrides (" + locale + ")\n"
                 + "#\n"
-                + "# On " + java.time.LocalDate.now() + " AuxProtect converted this file from a full copy of the language file\n"
+                + "# AuxProtect converted this file from a full copy of the language file\n"
                 + "# to overrides only. Your original file is saved as lang/old/" + backup + ".\n"
                 + "# Lines that matched AuxProtect's current text were removed, along with the version:\n"
                 + "# line, the update: message and keys AuxProtect no longer uses.\n"

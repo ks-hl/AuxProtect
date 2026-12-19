@@ -3,6 +3,9 @@ color:
   s: 'f'
   t: '7'
 update: '&tThere is a new update of &pAuxProtect&t available!\n&tCurrent Version: &p<current_version> &tNew Version: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[Dismiss]'
+update-dismiss-hover: '&7Don''t remind me about this version'
+update-dismissed: '&sYou won''t be told about &p<version>&s again. A newer version will still be announced.'
 no-permission: '&cYou don''t have permission for that.'
 no-permission-node: '&cYou don''t have permission for that: &t<node>'
 no-permission-flag: '&cYou don''t have permission for that flag.'
@@ -48,7 +51,6 @@ command:
     success: '&sYou recovered &p<target>''<optional_s> &sinventory.'
     notify-player: '&p<admin> &srecovered your inventory from &p<time> &sago.'
     notify-player-claim-button: '&a[Claim]'
-    notify-player-claim-hover: '&aClick to claim your recovered inventory'
     notify-player-claim-alt: '&fRun &b/claiminv&f to claim.'
     notify-player-ensure-room: '&tEnsure you have room in your inventory before claiming!'
     notify-player-waiting: '&aYou have a restored inventory waiting to be claimed!'
@@ -265,8 +267,8 @@ actions:
   nametag: name tagged
   nationbalance: nation balance
   nationbank:
-    p: deposited
-    n: withdrew
+    p: deposited into nation
+    n: withdrew from nation
   nationcreate: created nation
   nationdelete: deleted nation
   nationjoin:
@@ -288,6 +290,9 @@ actions:
   session:
     p: logged in
     n: logged out
+  shop_old:
+    p: bought
+    n: sold
   shop_cs:
     p: bought from ChestShop
     n: sold in ChestShop
@@ -307,8 +312,8 @@ actions:
   hotbar: selected hotbar slot
   townbalance: town balance
   townbank:
-    p: deposited
-    n: withdrew
+    p: deposited into town
+    n: withdrew from town
   townclaim:
     p: claimed
     n: unclaimed

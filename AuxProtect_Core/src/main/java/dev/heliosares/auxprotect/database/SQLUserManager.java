@@ -212,6 +212,50 @@ public class SQLUserManager {
         return Collections.unmodifiableCollection(usernames.values());
     }
 
+    /**
+     * The version of the update notice the player dismissed; a newer version is announced again.
+     */
+    public static final String SETTING_UPDATE_DISMISSED = "update.dismissed";
+
+    private static void checkSetting(int uid, String name) {
+        if (uid <= 0) {
+            throw new IllegalArgumentException("uid must be greater than 0: " + uid);
+        }
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("setting name must not be blank");
+        }
+        if (name.length() > 64) {
+            throw new IllegalArgumentException("setting name is longer than 64 characters: " + name.length());
+        }
+    }
+
+    /**
+     * Reads one of the player's settings; returns null when it is not set.
+     */
+    public String getSetting(int uid, String name) throws SQLException, BusyException {
+        checkSetting(uid, name);
+        return sql.query("SELECT value FROM " + Table.AUXPROTECT_USERDATA_SETTINGS + " WHERE uid=? AND name=?",
+                rs -> rs.next() ? rs.getString(1) : null, 3000L, uid, name);
+    }
+
+    /**
+     * Stores one of the player's settings, replacing any earlier value; a null value deletes it.
+     */
+    public void setSetting(int uid, String name, String value) throws SQLException, BusyException {
+        checkSetting(uid, name);
+        if (value != null && value.length() > 255) {
+            throw new IllegalArgumentException("setting value is longer than 255 characters: " + value.length());
+        }
+        sql.executeTransaction(connection -> {
+            if (value == null) {
+                sql.execute(connection, "DELETE FROM " + Table.AUXPROTECT_USERDATA_SETTINGS + " WHERE uid=? AND name=?", uid, name);
+                return;
+            }
+            sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_SETTINGS + " (uid, name, value) VALUES (?,?,?) "
+                    + sql.onConflictUpdate(List.of("uid", "name"), "value"), uid, name, value);
+        }, 30000L);
+    }
+
     public byte[] getPendingInventory(int uid) throws SQLException, BusyException {
         if (uid <= 0) {
             return null;
@@ -232,12 +276,8 @@ public class SQLUserManager {
             if (blob == null) {
                 sql.execute(connection, "DELETE FROM " + Table.AUXPROTECT_USERDATA_PENDINV + " WHERE uid=?", uid);
             } else {
-                try {
-                    sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?)", time, uid, blob);
-                } catch (SQLException e) {
-                    if (!sql.isConstraintViolation(e)) throw e;
-                    sql.execute(connection, "UPDATE " + Table.AUXPROTECT_USERDATA_PENDINV + " SET time=?,pending=? WHERE uid=?", time, blob, uid);
-                }
+                sql.execute(connection, "INSERT INTO " + Table.AUXPROTECT_USERDATA_PENDINV + " (time, uid, pending) VALUES (?,?,?) "
+                        + sql.onConflictUpdate(List.of("uid"), "time", "pending"), time, uid, blob);
             }
         }, 30000L);
     }
@@ -302,5 +342,6 @@ public class SQLUserManager {
 
     public void init(Connection connection) throws SQLException {
         sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_USERDATA_PENDINV + " (time BIGINT, uid INTEGER PRIMARY KEY, pending MEDIUMBLOB)");
+        sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_USERDATA_SETTINGS + " (uid INTEGER NOT NULL, name VARCHAR(64) NOT NULL, value VARCHAR(255), PRIMARY KEY (uid, name))");
     }
 }

@@ -5,6 +5,9 @@ color:
   s: 'f'
   t: '7'
 update: '&pAuxProtect&t の新しいアップデートが利用可能です！\n&t現在のバージョン: &p<current_version> &t新しいバージョン: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[非表示]'
+update-dismiss-hover: '&7このバージョンについて今後通知しない'
+update-dismissed: '&p<version>&s については今後通知されません。より新しいバージョンは引き続き通知されます。'
 no-permission: '&cその操作を行う権限がありません。'
 no-permission-node: '&cその操作を行う権限がありません: &t<node>'
 no-permission-flag: '&cそのフラグを使用する権限がありません。'
@@ -50,7 +53,6 @@ command:
     success: '&p<target> &sのインベントリを復元しました。'
     notify-player: '&p<admin> &sがあなたのインベントリを &p<time> &s前の状態に復元しました。'
     notify-player-claim-button: '&a[受け取る]'
-    notify-player-claim-hover: '&aクリックして復元されたインベントリを受け取ります'
     notify-player-claim-alt: '&f受け取るには &b/claiminv&f を実行してください。'
     notify-player-ensure-room: '&t受け取る前にインベントリに空きがあることを確認してください！'
     notify-player-waiting: '&a受け取り待ちの復元されたインベントリがあります！'
@@ -290,6 +292,9 @@ actions:
   session:
     p: 'がログイン:'
     n: 'がログアウト:'
+  shop_old:
+    p: 'が購入:'
+    n: 'が売却:'
   shop_cs:
     p: 'が ChestShop で購入:'
     n: 'が ChestShop で売却:'

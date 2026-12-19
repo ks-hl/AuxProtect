@@ -311,7 +311,44 @@ public class TestTransferMariaDb {
         }
     }
 
+    @Test
+    public void import_mergedUidsSettingsClash_keepsTheSurvivorsValue() throws Exception {
+        String schema = "transfer_settings";
+        File source = buildSource(connection -> {
+            insertUid(connection, 3, "Heliosares");
+            insertUid(connection, 8, "heliosares");
+            insertSetting(connection, 3, "update.dismissed", "2.1");
+            insertSetting(connection, 8, "update.dismissed", "2.2");
+            insertSetting(connection, 8, "other", "x");
+        });
+        createSchema(schema);
+        try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
+            install(plugin, source, "in.db");
+
+            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+
+            assertEquals(result.getDetail(), Status.OK, result.getStatus());
+            try (Connection connection = openSchema(schema)) {
+                assertEquals(2, count(connection, "SELECT COUNT(*) FROM auxprotect_userdata_settings"));
+                assertEquals(1, count(connection, "SELECT COUNT(*) FROM auxprotect_userdata_settings "
+                        + "WHERE uid=3 AND name='update.dismissed' AND value='2.1'"));
+                assertEquals(1, count(connection, "SELECT COUNT(*) FROM auxprotect_userdata_settings "
+                        + "WHERE uid=3 AND name='other' AND value='x'"));
+            }
+        }
+    }
+
     // ---- helpers ----
+
+    private static void insertSetting(Connection connection, int uid, String name, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO auxprotect_userdata_settings (uid, name, value) VALUES (?, ?, ?)")) {
+            statement.setInt(1, uid);
+            statement.setString(2, name);
+            statement.setString(3, value);
+            statement.executeUpdate();
+        }
+    }
 
     private static void insertPendinv(Connection connection, long time, int uid) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(

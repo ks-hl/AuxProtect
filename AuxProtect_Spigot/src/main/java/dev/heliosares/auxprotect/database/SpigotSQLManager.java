@@ -10,7 +10,9 @@ import java.io.File;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class SpigotSQLManager extends SQLManager {
@@ -69,7 +71,7 @@ public class SpigotSQLManager extends SQLManager {
                 data -> {
                     short quantity = data.rs().getShort("quantity");
                     double cost = data.rs().getDouble("cost");
-                    double balance = data.rs().getDouble("balance");
+                    Double balance = readBalance(data.rs());
                     int target_id2 = data.rs().getInt("target_id2");
                     return new TransactionEntry(data.time(), data.uid(), data.action(), data.state(), data.world(), data.x(), data.y(), data.z(), data.pitch(), data.yaw(), data.target_id(), data.data(), quantity, cost, balance, target_id2, this);
                 }
@@ -150,9 +152,28 @@ public class SpigotSQLManager extends SQLManager {
 
         preparedStatement.setShort(i.getAndIncrement(), transactionEntry.getQuantity());
         preparedStatement.setDouble(i.getAndIncrement(), transactionEntry.getCost());
-        preparedStatement.setDouble(i.getAndIncrement(), transactionEntry.getBalance());
+        bindBalance(preparedStatement, i.getAndIncrement(), transactionEntry.getBalance());
         preparedStatement.setInt(i.getAndIncrement(), transactionEntry.getTargetId2());
 
+    }
+
+    /**
+     * Binds a transaction balance, writing SQL NULL when no economy gave one.
+     */
+    static void bindBalance(PreparedStatement statement, int index, Double balance) throws SQLException {
+        if (balance == null) {
+            statement.setNull(index, Types.DECIMAL);
+        } else {
+            statement.setDouble(index, balance);
+        }
+    }
+
+    /**
+     * Reads the balance column of a transaction row; SQL NULL becomes null.
+     */
+    static Double readBalance(ResultSet rs) throws SQLException {
+        double balance = rs.getDouble("balance");
+        return rs.wasNull() ? null : balance;
     }
 
     @Override

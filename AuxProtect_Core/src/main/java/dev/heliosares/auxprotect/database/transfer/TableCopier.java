@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -43,7 +44,8 @@ public final class TableCopier {
     /**
      * Tables whose key contains the uid, so merged uids can clash there.
      */
-    private static final Set<String> KEYED_BY_UID = Set.of("auxprotect_userdata_pendinv", "auxprotect_invdiff");
+    private static final Set<String> KEYED_BY_UID = Set.of("auxprotect_userdata_pendinv", "auxprotect_invdiff",
+            "auxprotect_userdata_settings");
 
     private TableCopier() {
     }
@@ -155,8 +157,28 @@ public final class TableCopier {
             listener = ProgressListener.NONE;
         }
         final int batch = batchSize > 0 ? batchSize : DEFAULT_BATCH_SIZE;
-        List<String> destinationTables = listTables(dst, dstPrefix);
         Map<String, Long> rows = new LinkedHashMap<>();
+        for (TablePair pair : selectTables(src, srcPrefix, dst, dstPrefix, skipBaseNames, listener::skipped)) {
+            rows.put(pair.base(), copyTable(src, pair.source(), dst, pair.target(), pair.base(), batch, listener, uidMap));
+        }
+        return rows;
+    }
+
+    /**
+     * One source table to copy, the destination table it goes to and their shared base name.
+     */
+    private record TablePair(String source, String target, String base) {
+    }
+
+    /**
+     * Lists the source tables to copy, in source order, checking both identifiers.
+     *
+     * @param missing called with the base name of each source table the destination does not have
+     */
+    private static List<TablePair> selectTables(Connection src, String srcPrefix, Connection dst, String dstPrefix,
+                                                Set<String> skipBaseNames, Consumer<String> missing) throws SQLException {
+        List<String> destinationTables = listTables(dst, dstPrefix);
+        List<TablePair> pairs = new ArrayList<>();
         for (String source : listTables(src, srcPrefix)) {
             requireSafeIdentifier(source);
             String base = TransferNames.baseName(source, srcPrefix);
@@ -165,13 +187,13 @@ public final class TableCopier {
             }
             String target = TransferNames.actualName(base, dstPrefix);
             if (!containsIgnoreCase(destinationTables, target)) {
-                listener.skipped(base);
+                missing.accept(base);
                 continue;
             }
             requireSafeIdentifier(target);
-            rows.put(base, copyTable(src, source, dst, target, base, batch, listener, uidMap));
+            pairs.add(new TablePair(source, target, base));
         }
-        return rows;
+        return pairs;
     }
 
     /**
@@ -181,21 +203,11 @@ public final class TableCopier {
      */
     public static long countRows(Connection src, String srcPrefix, Connection dst, String dstPrefix,
                                  Set<String> skipBaseNames) throws SQLException {
-        List<String> destinationTables = listTables(dst, dstPrefix);
         long total = 0;
-        for (String source : listTables(src, srcPrefix)) {
-            requireSafeIdentifier(source);
-            String base = TransferNames.baseName(source, srcPrefix);
-            if (skipBaseNames.contains(base)) {
-                continue;
-            }
-            String target = TransferNames.actualName(base, dstPrefix);
-            if (!containsIgnoreCase(destinationTables, target)) {
-                continue;
-            }
-            requireSafeIdentifier(target);
+        for (TablePair pair : selectTables(src, srcPrefix, dst, dstPrefix, skipBaseNames, base -> {
+        })) {
             try (Statement count = src.createStatement();
-                 ResultSet result = count.executeQuery("SELECT COUNT(*) FROM " + source)) {
+                 ResultSet result = count.executeQuery("SELECT COUNT(*) FROM " + pair.source())) {
                 if (result.next()) {
                     total += result.getLong(1);
                 }
@@ -244,7 +256,7 @@ public final class TableCopier {
     /**
      * Writes one row whose uid was merged into another. A clash with the surviving uid's row is
      * resolved by the same rule as the live uid merge: pending inventory keeps the newer time (a tie
-     * keeps the existing row) and invdiff keeps the existing row.
+     * keeps the existing row); invdiff and userdata_settings keep the existing (surviving uid's) row.
      *
      * @return whether the row was written
      */

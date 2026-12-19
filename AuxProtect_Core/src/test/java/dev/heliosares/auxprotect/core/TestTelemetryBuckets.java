@@ -308,10 +308,15 @@ public class TestTelemetryBuckets {
 
     @Test
     public void hookChartId_legacyHooks_keepHyphenatedLowercaseIds() {
-        String[] names = {"Towny", "ShopGuiPlus", "EconomyShopGUI", "AuctionHouse", "ChestShop", "Essentials", "Jobs", "PlayerAuctions", "DynamicShop"};
-        for (String n : names) {
-            assertEquals(n, "hook-" + n.toLowerCase(java.util.Locale.ROOT), TelemetryBuckets.hookChartId(n));
-        }
+        assertEquals("hook-towny", TelemetryBuckets.hookChartId("Towny"));
+        assertEquals("hook-shopguiplus", TelemetryBuckets.hookChartId("ShopGuiPlus"));
+        assertEquals("hook-economyshopgui", TelemetryBuckets.hookChartId("EconomyShopGUI"));
+        assertEquals("hook-auctionhouse", TelemetryBuckets.hookChartId("AuctionHouse"));
+        assertEquals("hook-chestshop", TelemetryBuckets.hookChartId("ChestShop"));
+        assertEquals("hook-essentials", TelemetryBuckets.hookChartId("Essentials"));
+        assertEquals("hook-jobs", TelemetryBuckets.hookChartId("Jobs"));
+        assertEquals("hook-playerauctions", TelemetryBuckets.hookChartId("PlayerAuctions"));
+        assertEquals("hook-dynamicshop", TelemetryBuckets.hookChartId("DynamicShop"));
     }
 
     @Test

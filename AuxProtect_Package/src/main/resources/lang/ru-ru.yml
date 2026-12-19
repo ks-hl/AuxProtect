@@ -9,6 +9,9 @@ color:
   s: 'f'
   t: '7'
 update: '&tДоступно обновление &pAuxProtect&t!\n&tТекущая версия: &p<current_version> &tНовая версия: &p<new_version>\n&t<url>'
+update-dismiss-button: '&c[Скрыть]'
+update-dismiss-hover: '&7Не напоминать об этой версии'
+update-dismissed: '&sВы больше не будете получать уведомления о &p<version>&s. О более новой версии всё равно будет сообщено.'
 no-permission: '&cУ вас нет прав, чтобы сделать это.'
 no-permission-node: '&cУ вас нет прав, чтобы сделать это: &t<node>'
 no-permission-flag: '&cУ вас нет прав, чтобы использовать этот флаг.'
@@ -54,7 +57,6 @@ command:
     success: '&sВы восстановили инвентарь &p<target>&s.'
     notify-player: '&p<admin> &sвосстановил ваш инвентарь от &p<time> &sназад.'
     notify-player-claim-button: '&a[Забрать]'
-    notify-player-claim-hover: '&aНажмите, чтобы забрать ваш восстановленный инвентарь'
     notify-player-claim-alt: '&fВведите &b/claiminv&f, чтобы забрать.'
     notify-player-ensure-room: '&tУбедитесь, что у вас достаточно свободного места в инвентаре, перед восстановлением!'
     notify-player-waiting: '&aВы можете забрать восстановленный инвентарь!'
@@ -73,7 +75,7 @@ command:
     purging: '&pОчистка ''<table>''...'
     notvacuum: '&cПропуск уплотнения файла SQLite. Последний раз выполнялось <time> назад. Чтобы сделать это принудительно, запустите ''ap sqli vacuum'' из консоли.'
     vacuum: '&pУплотнение файла SQLite...'
-    complete-count: '&pОчистка завершена. Удалены <rows> строк.'
+    complete-count: '&pОчистка завершена. Удалено строк: <rows>.'
     error: '&cПроизошла ошибка во время очистки.'
     time: '&cУказанное время для очистки слишком мало. Попробуйте указать больше.'
     table: '&cЭта таблица некорректна или не существует.'
@@ -141,7 +143,7 @@ command:
     formatted: 'Форматированное'
     relative: 'Относительное'
     relative-expanded: 'Относительное (подробно)'
-    server-time: '&pСерверное время:'
+    server-time: '&pСерверное время'
 playernotfound: '&cИгрок не найден.'
 lookup-playernotfound: '&cИгрок <target> не найден.'
 lookup-unknownaction: '&cНеизвестное действие: <action>.'
@@ -251,8 +253,8 @@ actions:
   inventory: инвентарь
   ip: Уникальный IP
   itemframe:
-    p: добавить рамку
-    n: убрать рамку
+    p: добавил рамку
+    n: убрал рамку
   jobs: получил с работы
   kick: был кикнут
   kill: убил
@@ -278,12 +280,12 @@ actions:
   nationjoin:
     p: присоединился к нации
     n: покинул нацию
-  nationrename: переменовал нацию
+  nationrename: переименовал нацию
   pay: заплатил
   pickup: подобрал
   pluginload:
     p: загружен плагин
-    n: отгружен плагин
+    n: выгружен плагин
   pos: переместился
   raidtrigger: вызвал рейд
   raidspawn: призвал рейдера
@@ -294,6 +296,9 @@ actions:
   session:
     p: подключился
     n: отключился
+  shop_old:
+    p: купил
+    n: продал
   shop_cs:
     p: купил в ChestShop
     n: продал в ChestShop
@@ -316,8 +321,8 @@ actions:
     p: внёс
     n: снял
   townclaim:
-    p: принял
-    n: не принял
+    p: захватил
+    n: освободил
   towncreate: создал город
   towndelete: удалил город
   townjoin:

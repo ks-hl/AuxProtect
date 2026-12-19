@@ -34,6 +34,19 @@ public class TestTimestampDedupe {
     private static final long BASE = MILLIS * Snowflake.COUNTER_FACTOR;
 
     @Test
+    public void constructor_nonPositiveChunkSize_throws() {
+        IllegalArgumentException zero = assertThrows(IllegalArgumentException.class, () -> new TimestampDedupe(0));
+        assertEquals("chunkSize must be greater than 0: 0", zero.getMessage());
+        IllegalArgumentException negative = assertThrows(IllegalArgumentException.class, () -> new TimestampDedupe(-1));
+        assertEquals("chunkSize must be greater than 0: -1", negative.getMessage());
+    }
+
+    @Test
+    public void constructor_chunkSizeOne_isAccepted() {
+        new TimestampDedupe(1);
+    }
+
+    @Test
     public void duplicatesMoveWithinTheirOwnMillisecond() throws Exception {
         try (Probe probe = probe(false)) {
             run(probe, connection -> {

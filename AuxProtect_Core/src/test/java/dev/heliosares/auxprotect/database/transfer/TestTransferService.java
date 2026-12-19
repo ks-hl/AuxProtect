@@ -92,9 +92,13 @@ public class TestTransferService {
             populate(plugin, live);
             TransferService service = new TransferService(plugin, false);
             List<long[]> lines = new ArrayList<>();
+            List<String> tables = new ArrayList<>();
 
             TransferService.TransferResult result = service.export("out.db", false,
-                    (done, total, percent, table) -> lines.add(new long[]{done, total, percent}));
+                    (done, total, percent, table) -> {
+                        lines.add(new long[]{done, total, percent});
+                        tables.add(table);
+                    });
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertTrue("one line per copied table at least", lines.size() >= result.getRows().size());
@@ -102,6 +106,19 @@ public class TestTransferService {
             assertEquals(last[1], last[0]);
             assertEquals(100, last[2]);
             assertEquals(result.getTotalRows(), last[1]);
+            for (String table : result.getRows().keySet()) {
+                assertTrue("no progress line for " + table + ": " + tables, tables.contains(table));
+            }
+            String lastTable = new ArrayList<>(result.getRows().keySet()).get(result.getRows().size() - 1);
+            List<Integer> lastTableLines = new ArrayList<>();
+            for (int i = 0; i < tables.size(); i++) {
+                if (tables.get(i).equals(lastTable)) {
+                    lastTableLines.add(i);
+                }
+            }
+            assertEquals("the last table's own line must already reach the total, so finish() adds none: " + tables,
+                    1, lastTableLines.size());
+            assertEquals(result.getTotalRows(), lines.get(lastTableLines.get(0))[0]);
         }
     }
 
@@ -113,12 +130,20 @@ public class TestTransferService {
             TransferService service = new TransferService(plugin, false);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             List<long[]> lines = new ArrayList<>();
+            List<String> tables = new ArrayList<>();
 
             TransferService.TransferResult result = service.importFile("out.db", true,
-                    (done, total, percent, table) -> lines.add(new long[]{done, total, percent}));
+                    (done, total, percent, table) -> {
+                        lines.add(new long[]{done, total, percent});
+                        tables.add(table);
+                    });
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertFalse(lines.isEmpty());
+            for (String table : result.getRows().keySet()) {
+                assertTrue("no progress line for " + table + ": " + tables, tables.contains(table));
+            }
+            assertTrue("no progress line for auxprotect_uids: " + tables, tables.contains("auxprotect_uids"));
             long[] last = lines.get(lines.size() - 1);
             assertEquals(last[1], last[0]);
             assertEquals(100, last[2]);

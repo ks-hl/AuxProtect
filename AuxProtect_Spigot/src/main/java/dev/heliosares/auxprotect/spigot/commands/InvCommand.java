@@ -168,15 +168,8 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                     }
                     plugin.getTaskScheduler().runFor(player, player::closeInventory);
                     plugin.runAsync(() -> {
-                        byte[] recover;
-                        try {
-                            recover = InvSerialization.toByteArray(output);
-                        } catch (Exception e1) {
-                            plugin.warning("Error serializing inventory recovery");
-                            plugin.print(e1);
-                            player.sendMessage(Language.translate(L.ERROR));
-                            return;
-                        }
+                        byte[] recover = serializeForRecovery(output, InvSerialization::toByteArray, plugin, player);
+                        if (recover == null) return;
                         try {
                             int targetUid = plugin.getSqlManager().getUserManager().getUID("$" + target.getUniqueId(), true);
                             if (!plugin.getSqlManager().getUserManager().addPendingInventory(targetUid, recover)) {
@@ -269,6 +262,28 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
     /**
      * Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row.
      */
+    /**
+     * Turns recovered items into bytes; an item stack array serialiser that may fail.
+     */
+    @FunctionalInterface
+    interface Serializer {
+        byte[] serialize(ItemStack[] items) throws Exception;
+    }
+
+    /**
+     * Serialises the recovered items, or warns, tells the staff member and returns null when that fails.
+     */
+    static byte[] serializeForRecovery(ItemStack[] output, Serializer serializer, IAuxProtect plugin, Player staff) {
+        try {
+            return serializer.serialize(output);
+        } catch (Exception e) {
+            plugin.warning("Error serializing inventory recovery");
+            plugin.print(e);
+            staff.sendMessage(Language.translate(L.ERROR));
+            return null;
+        }
+    }
+
     private static void update(IAuxProtect plugin, Player staff, long snowflake) throws SQLException, BusyException {
         if (snowflake <= 0) return;
         int rows = plugin.getSqlManager().executeReturnRows(
