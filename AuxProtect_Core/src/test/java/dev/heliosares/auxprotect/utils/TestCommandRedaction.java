@@ -49,4 +49,19 @@ public class TestCommandRedaction {
         assertEquals(null, CommandRedaction.redact(null, HIDDEN));
         assertEquals("", CommandRedaction.redact("", HIDDEN));
     }
+
+    @Test
+    public void redact_spacesAfterTheSlash_areSkippedAndKept() {
+        assertEquals("/ login ***", CommandRedaction.redact("/ login hunter2", HIDDEN));
+        assertEquals("/   LOGIN ***", CommandRedaction.redact("/   LOGIN hunter2 hunter2", HIDDEN));
+        assertEquals("/ authme:login ***", CommandRedaction.redact("/ authme:login hunter2", HIDDEN));
+    }
+
+    @Test
+    public void redact_spacesAfterTheSlashWithNothingToHide_isUnchanged() {
+        assertEquals("/ login", CommandRedaction.redact("/ login", HIDDEN));
+        assertEquals("/ login  ", CommandRedaction.redact("/ login  ", HIDDEN));
+        assertEquals("/ say login x", CommandRedaction.redact("/ say login x", HIDDEN));
+        assertEquals("/  ", CommandRedaction.redact("/  ", HIDDEN));
+    }
 }

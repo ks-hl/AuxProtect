@@ -4,6 +4,7 @@ import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.spigot.scheduler.ScheduledHandle;
 import dev.heliosares.auxprotect.spigot.scheduler.TaskScheduler;
 import dev.heliosares.auxprotect.utils.Pane;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -15,6 +16,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TestClaimInvOpen {
     private final List<Pane> panes = new ArrayList<>();
     private final AtomicInteger restores = new AtomicInteger();
+    private final AtomicInteger opens = new AtomicInteger();
+    private static final Function<HumanEntity, Inventory> TOP = player -> player.getOpenInventory().getTopInventory();
     private final List<String> messages = new ArrayList<>();
     private Runnable capturedRun;
     private Runnable capturedRetired;
@@ -178,13 +182,14 @@ class TestClaimInvOpen {
         Pane pane = pane(target);
         Inventory inv = inventory();
 
-        ClaimInvCommand.scheduleOpen(scheduler(false), target, inv, pane, Runnable::run, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(false), target, inv, pane, TOP, Runnable::run, restores::incrementAndGet, opens::incrementAndGet);
         assertEquals(0, restores.get(), "nothing happens before the task runs");
         assertNotNull(capturedRun);
         capturedRun.run();
 
         assertSame(inv, opened);
         assertEquals(1, restores.get());
+        assertEquals(0, opens.get(), "nothing is handed out with a menu that did not open");
         assertTrue(pane.isCancelled());
         assertEquals(List.of(Language.translate(Language.L.ERROR)), messages);
     }
@@ -196,10 +201,11 @@ class TestClaimInvOpen {
         Pane pane = pane(target);
         view[0] = view(pane(target));
 
-        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, Runnable::run, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, TOP, Runnable::run, restores::incrementAndGet, opens::incrementAndGet);
         capturedRun.run();
 
         assertEquals(1, restores.get());
+        assertEquals(0, opens.get(), "nothing is handed out with a menu that did not open");
         assertTrue(pane.isCancelled());
         assertEquals(List.of(Language.translate(Language.L.ERROR)), messages);
     }
@@ -212,11 +218,12 @@ class TestClaimInvOpen {
         view[0] = view(pane);
         Inventory inv = inventory();
 
-        ClaimInvCommand.scheduleOpen(scheduler(false), target, inv, pane, Runnable::run, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(false), target, inv, pane, TOP, Runnable::run, restores::incrementAndGet, opens::incrementAndGet);
         capturedRun.run();
 
         assertSame(inv, opened);
         assertEquals(0, restores.get());
+        assertEquals(1, opens.get());
         assertFalse(pane.isCancelled());
         assertTrue(messages.isEmpty());
     }
@@ -227,11 +234,12 @@ class TestClaimInvOpen {
         Player target = player(view);
         Pane pane = pane(target);
 
-        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, Runnable::run, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, TOP, Runnable::run, restores::incrementAndGet, opens::incrementAndGet);
         assertNotNull(capturedRetired);
         capturedRetired.run();
 
         assertEquals(1, restores.get());
+        assertEquals(0, opens.get(), "nothing is handed out with a menu that did not open");
         assertTrue(pane.isCancelled());
         assertEquals(null, opened, "a retired task never opens the menu");
         assertTrue(messages.isEmpty());
@@ -244,9 +252,10 @@ class TestClaimInvOpen {
         Pane pane = pane(target);
         List<Runnable> async = new ArrayList<>();
 
-        ClaimInvCommand.scheduleOpen(scheduler(true), target, inventory(), pane, async::add, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(true), target, inventory(), pane, TOP, async::add, restores::incrementAndGet, opens::incrementAndGet);
 
         assertEquals(1, restores.get());
+        assertEquals(0, opens.get(), "nothing is handed out with a menu that did not open");
         assertTrue(async.isEmpty(), "the restore runs on the calling thread");
         assertTrue(pane.isCancelled());
         assertEquals(null, opened);
@@ -259,13 +268,14 @@ class TestClaimInvOpen {
         Pane pane = pane(target);
         List<Runnable> async = new ArrayList<>();
 
-        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, async::add, restores::incrementAndGet);
+        ClaimInvCommand.scheduleOpen(scheduler(false), target, inventory(), pane, TOP, async::add, restores::incrementAndGet, opens::incrementAndGet);
         capturedRun.run();
 
         assertEquals(0, restores.get(), "the restore is handed to runAsync, not run on the player's thread");
         assertEquals(1, async.size());
         async.get(0).run();
         assertEquals(1, restores.get());
+        assertEquals(0, opens.get(), "nothing is handed out with a menu that did not open");
     }
 
     private static Object defaultValue(Class<?> type) {

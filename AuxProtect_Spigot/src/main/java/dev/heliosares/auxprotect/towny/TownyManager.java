@@ -3,8 +3,6 @@ package dev.heliosares.auxprotect.towny;
 import com.palmergames.bukkit.towny.TownyEconomyHandler;
 import com.palmergames.bukkit.towny.TownyUniverse;
 import com.palmergames.bukkit.towny.object.Government;
-import com.palmergames.bukkit.towny.object.Nation;
-import com.palmergames.bukkit.towny.object.Town;
 import dev.heliosares.auxprotect.core.Parameters;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
@@ -19,7 +17,10 @@ import dev.kshl.kshlib.exceptions.BusyException;
 import jakarta.annotation.Nullable;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,10 +29,13 @@ public class TownyManager implements Runnable {
     private final AuxProtectSpigot plugin;
     private final SQLManager sql;
     private final BidiMapCache<Integer, String> names = new BidiMapCache<>(300000L, 300000L, true);
-    private final Map<UUID, Double> lastBalances = new HashMap<>();
+    /**
+     * The balance last logged for each town and nation, as the text it was stored with.
+     */
+    private final Map<UUID, String> lastBalances = new HashMap<>();
+    private final BalanceLog towns = new BalanceLog(EntryAction.TOWNBALANCE);
+    private final BalanceLog nations = new BalanceLog(EntryAction.NATIONBALANCE);
     private final AtomicBoolean polling = new AtomicBoolean();
-    private long lastTownBankUpdate;
-    private long lastNationBankUpdate;
 
     public TownyManager(AuxProtectSpigot plugin, SQLManager sql) throws ClassNotFoundException {
         this.plugin = plugin;
@@ -144,61 +148,81 @@ public class TownyManager implements Runnable {
         try {
             if (!TownyEconomyHandler.isActive()) return;
 
-            if (lastTownBankUpdate == 0) {
-                lastTownBankUpdate = 1;
-                try {
-                    for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.TOWNBALANCE, 0))) {
-                        TownyEntry townyEntry = (TownyEntry) dbEntry;
-                        UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
-                        double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
-                        lastBalances.put(uuid, bal);
-                    }
-                } catch (LookupException | ParseException | SQLException | BusyException e) {
-                    plugin.print(e);
-                }
+            if (EntryAction.TOWNBANK.isEnabled()) {
+                poll(towns, plugin.getAPConfig().getTownBankInterval(), TownyUniverse.getInstance().getTowns());
             }
-
-            if (lastNationBankUpdate == 0) {
-                lastNationBankUpdate = 1;
-                try {
-                    for (DbEntry dbEntry : plugin.getSqlManager().getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, EntryAction.NATIONBALANCE, 0))) {
-                        TownyEntry townyEntry = (TownyEntry) dbEntry;
-                        UUID uuid = UUID.fromString(townyEntry.getUserUUID().substring(2));
-                        double bal = Double.parseDouble(townyEntry.getData().replaceAll("[$,]", ""));
-                        lastBalances.put(uuid, bal);
-                    }
-                } catch (LookupException | ParseException | SQLException | BusyException e) {
-                    plugin.print(e);
-                }
-            }
-
-            if (EntryAction.TOWNBANK.isEnabled() && plugin.getAPConfig().getTownBankInterval() > 0) {
-                if (System.currentTimeMillis() - lastTownBankUpdate >= plugin.getAPConfig().getTownBankInterval()) {
-                    lastTownBankUpdate = System.currentTimeMillis();
-                    for (Town town : TownyUniverse.getInstance().getTowns()) {
-                        Double lastBalance = lastBalances.get(town.getUUID());
-                        double balance = town.getAccount().getHoldingBalance();
-                        if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) continue;
-                        lastBalances.put(town.getUUID(), balance);
-                        plugin.add(new SpigotDbEntry(getLabel(town), EntryAction.TOWNBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
-                    }
-                }
-            }
-
-            if (EntryAction.NATIONBANK.isEnabled() && plugin.getAPConfig().getNationBankInterval() > 0) {
-                if (System.currentTimeMillis() - lastNationBankUpdate >= plugin.getAPConfig().getNationBankInterval()) {
-                    lastNationBankUpdate = System.currentTimeMillis();
-                    for (Nation nation : TownyUniverse.getInstance().getNations()) {
-                        Double lastBalance = lastBalances.get(nation.getUUID());
-                        double balance = nation.getAccount().getHoldingBalance();
-                        if (lastBalance != null && Math.abs(lastBalance - balance) < 1E-6) continue;
-                        lastBalances.put(nation.getUUID(), balance);
-                        plugin.add(new SpigotDbEntry(getLabel(nation), EntryAction.NATIONBALANCE, false, null, "periodic", plugin.formatMoney(balance)));
-                    }
-                }
+            if (EntryAction.NATIONBANK.isEnabled()) {
+                poll(nations, plugin.getAPConfig().getNationBankInterval(), TownyUniverse.getInstance().getNations());
             }
         } finally {
             polling.set(false);
+        }
+    }
+
+    private <T extends Government> void poll(BalanceLog log, long interval, Collection<T> governments) {
+        long now = System.currentTimeMillis();
+        if (interval <= 0 || now - log.lastUpdate < interval) return;
+        if (!log.loaded && log.failures < MAX_LOAD_FAILURES) {
+            if (now - log.lastFailure < LOAD_RETRY_MS) return;
+            if (!load(log)) return;
+        }
+        log.lastUpdate = now;
+        for (T government : governments) {
+            String balance = plugin.formatMoney(government.getAccount().getHoldingBalance());
+            if (balance.equals(lastBalances.put(government.getUUID(), balance))) continue;
+            plugin.add(new SpigotDbEntry(getLabel(government), log.action, false, null, "periodic", balance));
+        }
+    }
+
+    /**
+     * Reads the stored balances; after too many failures the current ones are logged without comparing.
+     */
+    private boolean load(BalanceLog log) {
+        try {
+            List<StoredBalance> rows = new ArrayList<>();
+            for (DbEntry entry : sql.getLookupManager().lookup(new Parameters(Table.AUXPROTECT_TOWNY).addAction(null, log.action, 0))) {
+                rows.add(new StoredBalance(entry.getUserUUID(), entry.getData()));
+            }
+            newestBalances(rows).forEach(lastBalances::putIfAbsent);
+            log.loaded = true;
+        } catch (LookupException | ParseException | SQLException | BusyException e) {
+            log.lastFailure = System.currentTimeMillis();
+            if (log.failures++ == 0) plugin.print(e);
+        }
+        return log.loaded;
+    }
+
+    record StoredBalance(String label, String text) {
+    }
+
+    /**
+     * Picks the newest stored balance of each town or nation from rows sorted newest first, as lookups return them.
+     */
+    static Map<UUID, String> newestBalances(List<StoredBalance> rows) {
+        Map<UUID, String> out = new HashMap<>();
+        for (StoredBalance row : rows) {
+            if (row.label() == null || !row.label().startsWith("$t") || row.text() == null) continue;
+            try {
+                out.putIfAbsent(UUID.fromString(row.label().substring(2)), row.text());
+            } catch (IllegalArgumentException ignored) {
+                // Not a town or nation.
+            }
+        }
+        return out;
+    }
+
+    private static final int MAX_LOAD_FAILURES = 5;
+    private static final long LOAD_RETRY_MS = 60_000L;
+
+    private static final class BalanceLog {
+        private final EntryAction action;
+        private boolean loaded;
+        private int failures;
+        private long lastFailure;
+        private long lastUpdate;
+
+        private BalanceLog(EntryAction action) {
+            this.action = action;
         }
     }
 }

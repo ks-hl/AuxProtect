@@ -10,6 +10,7 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ConsoleCommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.scheduler.ScheduledTask;
 import dev.heliosares.auxprotect.AuxProtectVersion;
 import dev.heliosares.auxprotect.adapters.message.MessageBuilder;
 import dev.heliosares.auxprotect.adapters.message.VelocityMessageBuilder;
@@ -25,9 +26,13 @@ import dev.heliosares.auxprotect.core.UpdateNotice;
 import dev.heliosares.auxprotect.database.DatabaseRunnable;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.database.MissingDriver;
 import dev.heliosares.auxprotect.database.SQLManager;
+import dev.heliosares.auxprotect.database.StartRefusedException;
+import dev.heliosares.auxprotect.utils.StackLog;
 import dev.heliosares.auxprotect.utils.StackUtil;
 import dev.heliosares.auxprotect.utils.UpdateChecker;
+import dev.heliosares.auxprotect.utils.yaml.ConfigSyntaxException;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionConsumer;
 import jakarta.annotation.Nullable;
@@ -50,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -64,12 +70,14 @@ public final class AuxProtectVelocity implements IAuxProtect {
     private final APConfig config = new APConfig();
     private final HashMap<UUID, APPlayerVelocity> apPlayers = new HashMap<>();
     final Set<Integer> stackHashHistory = new HashSet<>();
-    private DatabaseRunnable dbRunnable;
+    private static final String COMMAND_ALIAS_OLD = "apb";
+    private volatile DatabaseRunnable dbRunnable;
+    private final List<ScheduledTask> timers = new CopyOnWriteArrayList<>();
     @Getter
-    SQLManager sqlManager;
+    private volatile SQLManager sqlManager;
     private boolean isShuttingDown;
-    private String stackLog = "";
-    private boolean enabled;
+    private final StackLog stackLog = new StackLog();
+    private volatile boolean enabled;
     private final ProxyServer server;
     @Getter
     private final Logger logger;
@@ -109,14 +117,18 @@ public final class AuxProtectVelocity implements IAuxProtect {
         enabled = true;
         try {
             config.load(this, new File(this.getDataFolder(), "config.yml"), () -> getResource("config.yml"));
+        } catch (ConfigSyntaxException e1) {
+            warning(e1.getMessage() + ". AuxProtect is disabled until it is fixed.");
+            onProxyShutdown(null);
+            return;
         } catch (Exception e1) {
             warning("Failed to load config");
             print(e1);
+            onProxyShutdown(null);
+            return;
         }
-        // TODO reloadable
         try {
-            String langFileName = "lang/" + config.getConfig().getString("lang").orElse("") + ".yml";
-            Language.load(this, new File(getDataFolder(), langFileName), () -> getResource(langFileName), () -> getResource("lang/en-us.yml"));
+            Language.load(this);
         } catch (FileNotFoundException e1) {
             warning("Language file not found");
         } catch (Exception e1) {
@@ -126,12 +138,6 @@ public final class AuxProtectVelocity implements IAuxProtect {
 
         if (UpdateChecker.isDevelopmentBuild(getPluginVersion())) {
             warning("AuxProtect " + getPluginVersion() + " is a development build. The update checker is disabled.");
-        }
-
-        server.getCommandManager().register(getCommandPrefix(), new APVCommand(this, this.getCommandPrefix()), getCommandAlias(), "apb");
-        server.getEventManager().register(this, new APVListener(this));
-        if (getAPConfig().shouldCheckForUpdates() && UpdateChecker.isCheckable(getPluginVersion())) {
-            server.getScheduler().buildTask(this, this::checkForUpdates).delay(20, TimeUnit.SECONDS).repeat(1, TimeUnit.HOURS).schedule();
         }
 
         File sqliteFile = null;
@@ -167,56 +173,67 @@ public final class AuxProtectVelocity implements IAuxProtect {
         }
         try {
             sqlManager = new SQLManager(this, hostAndPort, database, getAPConfig().getTablePrefix(), sqliteFile, user, pass);
-        } catch (ClassNotFoundException e) {
-            warning("No driver for SQL found. Disabling");
-            onProxyShutdown(null);
-            throw new RuntimeException(e);
-        } catch (SQLException | IOException e) {
-            warning("Failed to create database instance");
-            onProxyShutdown(null);
-            throw new RuntimeException(e);
+        } catch (ClassNotFoundException | SQLException | IOException | RuntimeException | LinkageError e) {
+            failStart(e);
+            return;
         }
-
-        runAsync(() -> {
-            try {
-                sqlManager.init();
-                if (!config.isSkipRowCount()) sqlManager.count();
-            } catch (Exception e) {
-                print(e);
-                String msg = getAPConfig().isMySQL()
-                        ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
-                        : "Failed to connect to SQL database. Disabling.";
-                getLogger().severe(msg);
-                onProxyShutdown(null);
-            }
-        });
 
         dbRunnable = new DatabaseRunnable(this, sqlManager);
 
-        server.getScheduler().buildTask(this, dbRunnable).repeat(250, TimeUnit.MILLISECONDS).schedule();
+        // Only now: a proxy whose database could not be set up must not keep commands or listeners.
+        server.getCommandManager().register(getCommandPrefix(), new APVCommand(this, this.getCommandPrefix()), getCommandAlias(), COMMAND_ALIAS_OLD);
+        server.getEventManager().register(this, new APVListener(this));
+        if (getAPConfig().shouldCheckForUpdates() && UpdateChecker.isCheckable(getPluginVersion())) {
+            timers.add(server.getScheduler().buildTask(this, this::checkForUpdates).delay(20, TimeUnit.SECONDS).repeat(1, TimeUnit.HOURS).schedule());
+        }
+        timers.add(server.getScheduler().buildTask(this, dbRunnable).repeat(250, TimeUnit.MILLISECONDS).schedule());
 
-        dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, true, "AuxProtect", ""));
+        add(new DbEntry("#console", EntryAction.PLUGINLOAD, true, "AuxProtect", ""));
+
+        SQLManager starting = sqlManager;
+        runAsync(() -> {
+            try {
+                starting.init();
+                if (!config.isSkipRowCount()) starting.count();
+            } catch (Exception | LinkageError e) {
+                failStart(e);
+            }
+        });
+    }
+
+    /**
+     * Says once why the database cannot be used and shuts AuxProtect down.
+     */
+    private void failStart(Throwable e) {
+        boolean mysql = getAPConfig().isMySQL();
+        StartRefusedException refused = StartRefusedException.in(e);
+        if (MissingDriver.isCause(e, mysql)) {
+            getLogger().severe(mysql
+                    ? "AuxProtect cannot use MySQL on this proxy: no MySQL driver (com.mysql.cj.jdbc.Driver) was found, and Velocity does not include one. Install a plugin that provides it, or set MySQL.use to false."
+                    : "AuxProtect cannot use SQLite on this proxy: no SQLite driver was found, and Velocity does not include one. Install a plugin that provides it.");
+        } else {
+            if (refused != null) warning(refused.getMessage());
+            else print(e);
+            getLogger().severe(mysql
+                    ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
+                    : "Failed to connect to SQL database. Disabling.");
+        }
+        onProxyShutdown(null);
     }
 
     @Subscribe
-    public void onProxyShutdown(ProxyShutdownEvent event) {
+    public synchronized void onProxyShutdown(ProxyShutdownEvent event) {
         enabled = false;
         isShuttingDown = true;
         server.getEventManager().unregisterListeners(this);
-//        server.getCommandManager().unregisterCommands(this); TODO necessary?
+        for (String command : List.of(getCommandPrefix(), getCommandAlias(), COMMAND_ALIAS_OLD)) {
+            server.getCommandManager().unregister(command);
+        }
         if (dbRunnable != null) {
-            dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, false, "AuxProtect", ""));
-            try {
-                info("Logging final entries... (If you are reloading the plugin, this may cause lag)");
-                sqlManager.markAsShuttingDown();
-                sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 30000L);
-                int left = dbRunnable.queueSize();
-                if (left > 0) warning(left + " queued entries could not be written before shutdown and were lost.");
-            } catch (BusyException e) {
-                warning("Database busy, " + dbRunnable.queueSize() + " queued entries were lost.");
-            } catch (SQLException e) {
-                warning("Error while logging final entries, " + dbRunnable.queueSize() + " queued entries were lost.");
-                print(e);
+            if (sqlManager != null && sqlManager.isReady()) {
+                logFinalEntries();
+            } else if (dbRunnable.queueSize() > 0) {
+                warning("The database never became ready; " + dbRunnable.queueSize() + " queued entries were lost.");
             }
             dbRunnable = null;
         }
@@ -224,8 +241,27 @@ public final class AuxProtectVelocity implements IAuxProtect {
             sqlManager.close();
             sqlManager = null;
         }
+        // Last, because cancelling interrupts a timer that is still writing.
+        timers.forEach(ScheduledTask::cancel);
+        timers.clear();
         info("Done disabling.");
         AuxProtectAPI.clearInstance(this);
+    }
+
+    private void logFinalEntries() {
+        dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, false, "AuxProtect", ""));
+        try {
+            info("Logging final entries... (If you are reloading the plugin, this may cause lag)");
+            sqlManager.markAsShuttingDown();
+            sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 30000L);
+            int left = dbRunnable.queueSize();
+            if (left > 0) warning(left + " queued entries could not be written before shutdown and were lost.");
+        } catch (BusyException e) {
+            warning("Database busy, " + dbRunnable.queueSize() + " queued entries were lost.");
+        } catch (SQLException | RuntimeException e) {
+            warning("Error while logging final entries, " + dbRunnable.queueSize() + " queued entries were lost.");
+            print(e);
+        }
     }
 
     @Override
@@ -277,12 +313,12 @@ public final class AuxProtectVelocity implements IAuxProtect {
     }
 
     private void logToStackLog(String msg) {
-        stackLog += "[" + LocalDateTime.now().format(ERROR_TIME_FORMAT) + "] " + msg + "\n";
+        stackLog.add("[" + LocalDateTime.now().format(ERROR_TIME_FORMAT) + "] " + msg);
     }
 
     @Override
     public String getStackLog() {
-        return stackLog;
+        return stackLog.toString();
     }
 
     @Override
@@ -297,7 +333,9 @@ public final class AuxProtectVelocity implements IAuxProtect {
 
     @Override
     public void add(DbEntry dbEntry) {
-        dbRunnable.add(dbEntry);
+        // An event can still be in flight after a failed start or a shutdown.
+        DatabaseRunnable runnable = dbRunnable;
+        if (runnable != null) runnable.add(dbEntry);
     }
 
     @Override
@@ -431,7 +469,8 @@ public final class AuxProtectVelocity implements IAuxProtect {
 
     @Override
     public int queueSize() {
-        return dbRunnable.queueSize();
+        DatabaseRunnable runnable = dbRunnable;
+        return runnable == null ? 0 : runnable.queueSize();
     }
 
     @Override
@@ -446,7 +485,8 @@ public final class AuxProtectVelocity implements IAuxProtect {
 
     @Override
     public void addRemoveEntryListener(Consumer<DbEntry> consumer, boolean add) {
-        dbRunnable.addRemoveEntryListener(consumer, add);
+        DatabaseRunnable runnable = dbRunnable;
+        if (runnable != null) runnable.addRemoveEntryListener(consumer, add);
     }
 
     @Override

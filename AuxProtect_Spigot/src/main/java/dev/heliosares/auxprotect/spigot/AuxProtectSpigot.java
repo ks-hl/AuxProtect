@@ -17,6 +17,7 @@ import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.SpigotDatabaseRunnable;
 import dev.heliosares.auxprotect.database.SpigotSQLManager;
+import dev.heliosares.auxprotect.database.StartRefusedException;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.spigot.commands.ClaimInvCommand;
 import dev.heliosares.auxprotect.spigot.listeners.AuctionHouseListener;
@@ -43,8 +44,10 @@ import dev.heliosares.auxprotect.towny.TownyListener;
 import dev.heliosares.auxprotect.towny.TownyManager;
 import dev.heliosares.auxprotect.utils.MinecraftVersion;
 import dev.heliosares.auxprotect.utils.Pane;
+import dev.heliosares.auxprotect.utils.StackLog;
 import dev.heliosares.auxprotect.utils.StackUtil;
 import dev.heliosares.auxprotect.utils.UpdateChecker;
+import dev.heliosares.auxprotect.utils.yaml.ConfigSyntaxException;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionConsumer;
 import jakarta.annotation.Nullable;
@@ -80,6 +83,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -111,7 +115,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     @Getter
     private APSCommand apcommand;
     private boolean isShuttingDown;
-    private String stackLog = "";
+    private final StackLog stackLog = new StackLog();
     @Setter
     @Getter
     private boolean defaultChatLogging = true;
@@ -129,16 +133,16 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             return "$" + ((Player) o).getUniqueId();
         }
         if (o instanceof Entity) {
-            return "#" + ((Entity) o).getType().name().toLowerCase();
+            return "#" + ((Entity) o).getType().name().toLowerCase(Locale.ROOT);
         }
         if (o instanceof Container) {
-            return "#" + ((Container) o).getBlock().getType().toString().toLowerCase();
+            return "#" + ((Container) o).getBlock().getType().toString().toLowerCase(Locale.ROOT);
         }
         if (o instanceof Block) {
-            return "#" + ((Block) o).getType().toString().toLowerCase();
+            return "#" + ((Block) o).getType().toString().toLowerCase(Locale.ROOT);
         }
         if (o instanceof Material) {
-            return o.toString().toLowerCase();
+            return o.toString().toLowerCase(Locale.ROOT);
         }
         return "#null";
     }
@@ -156,19 +160,20 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         }
         getServer().getServicesManager().register(IAuxProtect.class, this, this, ServicePriority.Normal);
         this.saveDefaultConfig();
-        super.reloadConfig();
-        this.getConfig().options().copyDefaults(true);
 
         try {
             config.load(this, new File(this.getRootDirectory(), "config.yml"), () -> getResource("config.yml"));
+        } catch (ConfigSyntaxException e1) {
+            warning(e1.getMessage() + ". AuxProtect is disabled until it is fixed.");
+            setEnabled(false);
+            return;
         } catch (IOException e1) {
             warning("Failed to load config");
             print(e1);
         }
 
         try {
-            String langFileName = "lang/" + config.getConfig().getString("lang").orElse("en-us") + ".yml";
-            Language.load(this, new File(getDataFolder(), langFileName), () -> getResource(langFileName), () -> getResource("lang/en-us.yml"));
+            Language.load(this);
         } catch (FileNotFoundException e1) {
             warning("Language file not found");
         } catch (IOException e1) {
@@ -236,13 +241,22 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         getServer().getPluginManager().registerEvents(new CommandListener(this), this);
         registerIfPresent("org.bukkit.event.entity.EntityMountEvent", () -> new MountListener(this));
         registerIfPresent("org.bukkit.event.block.BlockDispenseLootEvent", () -> new LootDispenseListener(this));
+        if (taskScheduler.isFolia()) {
+            getServer().getPluginManager().registerEvents(TaskSchedulers.createFoliaRespawnListener(this), this);
+        }
 
         // this feels cursed to run setupEconomy() like this...
         Telemetry.reportHook(this, "Vault", setupEconomy());
 
-        EntryAction.SHOP_SGP.setEnabled(hook(() -> new ShopGUIPlusListener(this), "ShopGuiPlus"));
-        EntryAction.SHOP_ESG.setEnabled(hook(() -> new EconomyShopGUIListener(this), "EconomyShopGUI", "EconomyShopGUI-Premium"));
-        EntryAction.SHOP_CS.setEnabled(hook(() -> new ChestShopListener(this), "ChestShop"));
+        if (!hook(() -> new ShopGUIPlusListener(this), "ShopGuiPlus")) {
+            EntryAction.SHOP_SGP.setEnabled(false);
+        }
+        if (!hook(() -> new EconomyShopGUIListener(this), "EconomyShopGUI", "EconomyShopGUI-Premium")) {
+            EntryAction.SHOP_ESG.setEnabled(false);
+        }
+        if (!hook(() -> new ChestShopListener(this), "ChestShop")) {
+            EntryAction.SHOP_CS.setEnabled(false);
+        }
 
         boolean auctionHook = hook(() -> new AuctionHouseListener(this), "AuctionHouse");
         if (hook(() -> new PlayerAuctionsListener(this), "PlayerAuctions")) auctionHook = true;
@@ -294,6 +308,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         // immediate periodic logs
         for (Player player : Bukkit.getOnlinePlayers()) {
             this.getAPPlayer(player).logHotbarSlot();
+            PlayerListener.logLogin(this, player);
             if (taskScheduler.isFolia()) {
                 startPlayerTasks(player);
             }
@@ -344,7 +359,7 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
         // Towny balances are polled once for the server, not per player; on Paper this was already off the main thread.
         taskScheduler.runAsyncTimer(() -> {
-            if (!isEnabled() || sqlManager == null || !sqlManager.isConnected()) return;
+            if (!isEnabled() || sqlManager == null || !sqlManager.isReady()) return;
             TownyManager towny = getTownyManager();
             if (towny != null) towny.run();
         }, 40, 4);
@@ -522,7 +537,9 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
             sqlManager.init();
             if (!config.isSkipRowCount()) sqlManager.count();
         } catch (Exception e) {
-            print(e);
+            StartRefusedException refused = StartRefusedException.in(e);
+            if (refused != null) warning(refused.getMessage());
+            else print(e);
             String msg = getAPConfig().isMySQL()
                     ? "Failed to connect to the MySQL database " + getAPConfig().getDatabase() + " at " + getAPConfig().getHost() + ":" + getAPConfig().getPort() + ". Disabling."
                     : "Failed to connect to SQL database. Disabling.";
@@ -627,6 +644,31 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         });
     }
 
+    private void logFinalEntries() {
+        // The server fires no quit event for a plugin that is already disabled.
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            try {
+                PlayerListener.logLogout(this, player);
+            } catch (Throwable t) {
+                warning("Could not log the logout of " + player.getName());
+                print(t);
+            }
+        }
+        dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, false, "AuxProtect", ""));
+        try {
+            info("Logging final entries... (If you are reloading the plugin, this may cause lag)");
+            sqlManager.markAsShuttingDown();
+            sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 30000L);
+            int left = dbRunnable.queueSize();
+            if (left > 0) warning(left + " queued entries could not be written before shutdown and were lost.");
+        } catch (BusyException e) {
+            warning("Database busy, " + dbRunnable.queueSize() + " queued entries were lost.");
+        } catch (SQLException | RuntimeException e) {
+            warning("Error while logging final entries, " + dbRunnable.queueSize() + " queued entries were lost.");
+            print(e);
+        }
+    }
+
     @Override
     public void onDisable() {
         // The claim-menu save in Pane.shutdown() writes on this thread, which KshLib refuses until shutdown is marked.
@@ -634,18 +676,10 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
         Pane.shutdown();
         isShuttingDown = true;
         if (dbRunnable != null) {
-            dbRunnable.add(new DbEntry("#console", EntryAction.PLUGINLOAD, false, "AuxProtect", ""));
-            try {
-                info("Logging final entries... (If you are reloading the plugin, this may cause lag)");
-                sqlManager.markAsShuttingDown();
-                sqlManager.execute((ConnectionConsumer) connection -> dbRunnable.run(true), 30000L);
-                int left = dbRunnable.queueSize();
-                if (left > 0) warning(left + " queued entries could not be written before shutdown and were lost.");
-            } catch (BusyException e) {
-                warning("Database busy, " + dbRunnable.queueSize() + " queued entries were lost.");
-            } catch (SQLException e) {
-                warning("Error while logging final entries, " + dbRunnable.queueSize() + " queued entries were lost.");
-                print(e);
+            if (sqlManager.isReady()) {
+                logFinalEntries();
+            } else if (dbRunnable.queueSize() > 0) {
+                warning("The database never became ready; " + dbRunnable.queueSize() + " queued entries were lost.");
             }
             dbRunnable = null;
         }
@@ -757,12 +791,12 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
     }
 
     private void logToStackLog(String msg) {
-        stackLog += "[" + LocalDateTime.now().format(ERROR_TIME_FORMAT) + "] " + msg + "\n";
+        stackLog.add("[" + LocalDateTime.now().format(ERROR_TIME_FORMAT) + "] " + msg);
     }
 
     @Override
     public String getStackLog() {
-        return stackLog;
+        return stackLog.toString();
     }
 
     @Override
@@ -866,7 +900,12 @@ public class AuxProtectSpigot extends JavaPlugin implements IAuxProtect {
 
     @Override
     public void broadcast(String msg, APPermission node) {
-        Bukkit.broadcast(msg, node.node);
+        // Bukkit.broadcast only reaches players subscribed to the permission, which leaves out operators.
+        List<CommandSender> receivers = new ArrayList<>(Bukkit.getOnlinePlayers());
+        receivers.add(Bukkit.getConsoleSender());
+        for (CommandSender receiver : receivers) {
+            if (receiver.hasPermission(node.node)) receiver.sendMessage(msg);
+        }
     }
 
     @Override

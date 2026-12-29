@@ -54,7 +54,7 @@ public class TransactionEntry extends SpigotDbEntry {
         if (itemStack == null || !InvSerialization.isCustom(itemStack)) return;
 
         itemStack = itemStack.clone();
-        itemStack.setAmount(quantity);
+        itemStack.setAmount(this.quantity);
         try {
             setBlob(InvSerialization.toByteArray(itemStack));
         } catch (IOException e) {
@@ -69,6 +69,13 @@ public class TransactionEntry extends SpigotDbEntry {
         this.cost = cost;
         this.balance = balance;
         this.target_id2 = target_id2;
+    }
+
+    /**
+     * The amount as it fits the quantity column; a larger one is stored as the largest possible value.
+     */
+    public static short toQuantity(int amount) {
+        return (short) Math.max(0, Math.min(Short.MAX_VALUE, amount));
     }
 
     public ItemStack getItem() throws SQLException, BusyException, IOException, ClassNotFoundException {

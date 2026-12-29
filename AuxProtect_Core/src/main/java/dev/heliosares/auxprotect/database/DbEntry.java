@@ -19,6 +19,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.Locale;
 import java.util.TimeZone;
 
 public class DbEntry {
@@ -60,6 +61,7 @@ public class DbEntry {
     private long blobid = -1;
     @Setter
     private byte[] blob;
+    private transient QueueWriter.State writeState;
 
     DbEntry(String userLabel, EntryAction action, boolean state, String world, int x, int y, int z, int pitch,
             int yaw, String targetLabel, String data, SQLManager sql) {
@@ -101,6 +103,14 @@ public class DbEntry {
         this.target_id = target_id;
         this.data = data;
         this.sql = sql;
+    }
+
+    /**
+     * What earlier failed writes left on this entry while it waits in the queue.
+     */
+    QueueWriter.State writeState() {
+        if (writeState == null) writeState = new QueueWriter.State();
+        return writeState;
     }
 
     public long getTime() {
@@ -314,7 +324,7 @@ public class DbEntry {
      */
     public static boolean hidesSessionIp(EntryAction action, SenderAdapter<?, ?> sender) {
         return EntryAction.SESSION.equals(action) && sender != null
-                && !APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender);
+                && !APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase(Locale.ROOT)).dot("ip").hasPermission(sender);
     }
 
     /**
@@ -383,7 +393,7 @@ public class DbEntry {
                 if (APPermission.INV.hasPermission(sender)) {
                     message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW + "]")
                             .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                                    String.format(commandPrefix + " inv %d", index)))
+                                    String.format(Locale.ROOT, commandPrefix + " inv %d", index)))
                             .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
                 }
             }
@@ -391,7 +401,7 @@ public class DbEntry {
                 if (APPermission.INV.hasPermission(sender) && !getTarget().startsWith("#")) {
                     message.append(" " + GenericTextColor.COLOR_CHAR + "a[" + Language.L.RESULTS__VIEW_INV + "]")
                             .click(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                                    String.format(commandPrefix + " l u:%s a:inventory target:death time:%de+-20e",
+                                    String.format(Locale.ROOT, commandPrefix + " l u:%s a:inventory target:death time:%de+-20e",
                                             getTarget(), getTime())))
                             .hover(Language.L.RESULTS__CLICK_TO_VIEW.translate());
                 }
@@ -404,12 +414,12 @@ public class DbEntry {
     public void appendCoordinates(SenderAdapter<?, ?> senderAdapter, GenericBuilder message) {
         String tpCommand = "/" + AuxProtectAPI.getInstance().getCommandPrefix() + " tp ";
 
-        tpCommand += String.format("%d.5 %d %d.5 ", getX(), getY(), getZ());
+        tpCommand += String.format(Locale.ROOT, "%d.5 %d %d.5 ", getX(), getY(), getZ());
 
         tpCommand += getWorld();
         if (getAction().getTable().hasLook()) {
             // TODO is this necessary since PosEntry overrides?
-            tpCommand += String.format(" %d %d", getPitch(), getYaw());
+            tpCommand += String.format(Locale.ROOT, " %d %d", getPitch(), getYaw());
         }
         message.append("\n" + " ".repeat(17));
         message.append(String.format(GenericTextColor.COLOR_CHAR + "7(x%d/y%d/z%d/%s)", getX(), getY(), getZ(), getWorld()));

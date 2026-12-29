@@ -14,6 +14,7 @@ import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.PlatformException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
+import dev.heliosares.auxprotect.utils.yaml.ConfigSyntaxException;
 import dev.kshl.kshlib.function.ConnectionFunction;
 
 import java.io.File;
@@ -80,6 +81,12 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
             out.addAll(plugin.getSqlManager().getUserManager().getCachedUsernames());
         }
         return out;
+    }
+
+    private void tellSyntaxError(SA sender, ConfigSyntaxException e) {
+        String msg = e.getMessage() + ".";
+        if (!sender.isConsole()) sender.sendMessageRaw(msg);
+        plugin.warning(msg);
     }
 
     @Override
@@ -151,9 +158,13 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                 }
                 try {
                     plugin.getAPConfig().setDebug(verbosity);
+                } catch (ConfigSyntaxException e) {
+                    tellSyntaxError(sender, e);
+                    return;
                 } catch (IOException e) {
                     sender.sendLang(Language.L.ERROR);
                     plugin.print(e);
+                    return;
                 }
                 sender.sendMessageRaw("Debug " + (verbosity > 0 ? "&aenabled. &7Level: " + verbosity : "&cdisabled."));
                 return;
@@ -167,13 +178,17 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                 }
                 try {
                     plugin.getAPConfig().reload();
+                } catch (ConfigSyntaxException e) {
+                    tellSyntaxError(sender, e);
+                    return;
                 } catch (IOException e) {
                     plugin.print(e);
                     sender.sendLang(Language.L.ERROR);
+                    return;
                 }
                 sender.sendLang(Language.L.COMMAND__AP__CONFIG_RELOADED);
                 try {
-                    Language.reload();
+                    Language.load(plugin);
                     String msg = Language.L.COMMAND__AP__LANG_RELOADED.translate(Language.getLocale());
                     if (!sender.isConsole()) sender.sendMessageRaw(msg);
                     plugin.info(msg);
@@ -220,7 +235,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                     sender.sendLang(Language.L.TRANSFER_MYSQLONLY);
                     return;
                 }
-                String subcommand = args[0].toLowerCase();
+                String subcommand = args[0].toLowerCase(Locale.ROOT);
                 String usage = "/" + plugin.getCommandAlias() + " " + subcommand + " <filename> [-confirm]";
                 TransferCommandParser.Parsed parsed = TransferCommandParser.parse(args);
                 if (!parsed.ok()) {
@@ -357,7 +372,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                 }
             }
         }
-        final String currentArg_ = currentArg.toLowerCase();
-        return out.stream().filter((s) -> s.toLowerCase().startsWith(currentArg_)).collect(Collectors.toList());
+        final String currentArg_ = currentArg.toLowerCase(Locale.ROOT);
+        return out.stream().filter((s) -> s.toLowerCase(Locale.ROOT).startsWith(currentArg_)).collect(Collectors.toList());
     }
 }

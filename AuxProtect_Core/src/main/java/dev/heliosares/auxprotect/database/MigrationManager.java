@@ -19,7 +19,9 @@ import jakarta.annotation.Nullable;
 import lombok.Getter;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -274,7 +276,7 @@ public class MigrationManager {
             String version = sql.query(connection, "SELECT VERSION()", rs -> rs.next() ? rs.getString(1) : null);
             String unsupported = unsupportedServer(version);
             if (unsupported != null) {
-                throw new SQLException("This database server (" + unsupported + ") is too old to upgrade AuxProtect's data. "
+                throw new StartRefusedException("This database server (" + unsupported + ") is too old to upgrade AuxProtect's data. "
                         + "MySQL 8.0 or MariaDB 10.2 or newer is needed. Nothing was changed.");
             }
         }
@@ -282,12 +284,12 @@ public class MigrationManager {
                 && (plugin.getAPConfig() == null || plugin.getAPConfig().isMigrationFreeSpaceCheck())) {
             java.io.File dbFile = sql.getSqliteFile().getAbsoluteFile();
             java.io.File folder = dbFile.getParentFile();
-            long databaseBytes = dbFile.length() + new java.io.File(dbFile.getPath() + "-wal").length();
+            long databaseBytes = databaseBytes(connection);
             long freeBytes = freeSpaceOverride != null ? freeSpaceOverride.applyAsLong(folder) : folder.getUsableSpace();
             boolean backupSkipped = plugin.getAPConfig() != null && plugin.getAPConfig().isSkipMigrationBackup();
             String refusal = MigrationDiskCheck.refusal(freeBytes, databaseBytes, backupSkipped, folder.getPath());
             if (refusal != null) {
-                throw new SQLException(refusal);
+                throw new StartRefusedException(refusal);
             }
         }
         backups.backup(storedVersion);
@@ -297,6 +299,21 @@ public class MigrationManager {
             acquireLock(lockConnection);
         }
         backups.pruneBackups();
+    }
+
+    /**
+     * The size of an SQLite database, without the pages its write-ahead log holds more than once.
+     */
+    static long databaseBytes(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            long pages;
+            try (ResultSet rs = statement.executeQuery("PRAGMA page_count")) {
+                pages = rs.next() ? rs.getLong(1) : 0;
+            }
+            try (ResultSet rs = statement.executeQuery("PRAGMA page_size")) {
+                return rs.next() ? pages * rs.getLong(1) : 0;
+            }
+        }
     }
 
     private int readStoredVersion(Connection connection) throws SQLException {
@@ -314,7 +331,7 @@ public class MigrationManager {
             lockHeld = true;
         } catch (SQLException e) {
             if (sql.isConstraintViolation(e)) {
-                throw new SQLException("Another server is migrating this database. If no other server is running, "
+                throw new StartRefusedException("Another server is migrating this database. If no other server is running, "
                         + "the lock is stale and can be cleared with: " + clearLockStatement(), e);
             }
             throw e;

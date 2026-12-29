@@ -168,7 +168,7 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
                     }
                     plugin.getTaskScheduler().runFor(player, player::closeInventory);
                     plugin.runAsync(() -> {
-                        byte[] recover = serializeForRecovery(output, InvSerialization::toByteArray, plugin, player);
+                        byte[] recover = serializeForRecovery(output, items -> InvSerialization.toByteArray(items, inv.exp()), plugin, player);
                         if (recover == null) return;
                         try {
                             int targetUid = plugin.getSqlManager().getUserManager().getUID("$" + target.getUniqueId(), true);

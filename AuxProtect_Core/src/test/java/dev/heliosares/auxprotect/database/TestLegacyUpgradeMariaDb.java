@@ -107,6 +107,7 @@ public class TestLegacyUpgradeMariaDb {
                     st.execute("UPDATE auxprotect_lasts SET value=0 WHERE name=4");
                 }
             }
+            LegacyCompare.addLaterColumns(r);
             List<String> diffs = LegacyCompare.differences(d, r, "", 2, 0);
             assertEquals(String.join("\n", diffs), 0, diffs.size());
 

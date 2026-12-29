@@ -13,6 +13,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
+import java.util.Locale;
+
 public class AuctionHouseListener implements Listener {
     private final AuxProtectSpigot plugin;
 
@@ -36,7 +38,7 @@ public class AuctionHouseListener implements Listener {
                 EntryAction.AUCTIONLIST,
                 false,
                 l,
-                e.getItem().getType().toString().toLowerCase(),
+                e.getItem().getType().toString().toLowerCase(Locale.ROOT),
                 plugin.formatMoney(e.getPrice()),
                 e.getItem()
         ));
@@ -61,7 +63,7 @@ public class AuctionHouseListener implements Listener {
                 EntryAction.AUCTIONBUY,
                 false,
                 l,
-                e.getItem().getType().toString().toLowerCase(),
+                e.getItem().getType().toString().toLowerCase(Locale.ROOT),
                 "From " + e.getSeller().getName() + " for " + plugin.formatMoney(e.getPrice()), e.getItem()
         ));
     }

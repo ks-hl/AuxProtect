@@ -9,6 +9,7 @@ import dev.heliosares.auxprotect.core.Language.L;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 
@@ -26,7 +27,7 @@ public class HelpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         if (args.length < 2) {
             helpOn = this;
         } else {
-            String arg = args[1].toLowerCase();
+            String arg = args[1].toLowerCase(Locale.ROOT);
             try {
                 helpOn = commands.stream().filter(c -> c.matches(arg)).findAny().orElseThrow();
             } catch (NoSuchElementException e) {
@@ -57,7 +58,7 @@ public class HelpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     public List<String> onTabComplete(SA sender, String label, String[] args) {
         return commands.stream().filter(
                         c -> c.hasPermission(sender) && Language.L.COMMAND__HELP.translateSubcategoryList(c.getLabel()) != null)
-                .map(c -> c.getLabel().toLowerCase()).collect(Collectors.toList());
+                .map(c -> c.getLabel().toLowerCase(Locale.ROOT)).collect(Collectors.toList());
     }
 
     @Override

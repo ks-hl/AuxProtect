@@ -15,13 +15,19 @@ public class DbEntryGroup extends DbEntry {
     private long lastTime;
 
     protected DbEntryGroup(DbEntry root, Parameters params) {
-        super(0, 0, EntryAction.GROUPING, false, root.getWorld(), root.getX(), root.getY(), root.getZ(), root.getPitch(), root.getYaw(), null, 0, "", root.sql);
+        super(0, 0, EntryAction.GROUPING, false, root.getWorld(), root.getX(), root.getY(), root.getZ(), root.getPitch(), root.getYaw(), "", 0, "", root.sql);
         if (root instanceof DbEntryGroup) throw new IllegalArgumentException("Tried to add a group to a group!");
+        // Set here because GROUPING has no table to resolve a target with.
+        this.target = "";
         this.range = Math.pow(params.getGroupRange(), 2);
-        try {
-            this.params = params.clone().group(0).clearRadius().addRadius((int) Math.ceil(range), false).setLocation(root.getWorld(), root.getX(), root.getY(), root.getZ());
-        } catch (ParseException e) {
-            throw new AssertionError(e);
+        this.params = params.clone().group(0).clearRadius();
+        // Rows of a proxy have no world, so there is no place to search around.
+        if (root.getWorld() != null) {
+            try {
+                this.params.addRadius((int) Math.ceil(range), false).setLocation(root.getWorld(), root.getX(), root.getY(), root.getZ());
+            } catch (ParseException e) {
+                throw new AssertionError(e);
+            }
         }
         entries.add(root);
         firstTime = lastTime = root.getTime();

@@ -182,9 +182,10 @@ public final class AuxProtectAPI {
      *                                  database.
      * @throws NullPointerException     if the plugin, key, or ntext is null or zero length.
      * @throws IllegalArgumentException if the plugin, key, or ntext is null or zero length.
-     * @throws BusyException            if the database is busy
+     * @throws BusyException            if the database is busy, or has not finished starting.
+     *                                  Nothing was created then; try again once it is ready,
+     *                                  for example from {@link SQLManager#runWhenReady(Runnable)}.
      */
-
     public static synchronized EntryAction createAction(@Nonnull String plugin, @Nonnull String key, @Nonnull String ntext, @Nullable String ptext) throws AlreadyExistsException, SQLException, BusyException {
         try {
             return getSQLManager().createAction(plugin, key, ntext, ptext);

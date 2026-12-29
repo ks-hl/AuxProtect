@@ -11,17 +11,20 @@ public final class CommandRedaction {
 
     /**
      * Returns the command with its arguments replaced by three asterisks when its label is hidden.
-     * The command starts with a slash; a namespace prefix on the label is ignored when matching.
+     * The command starts with a slash; spaces after the slash and a namespace prefix on the label are
+     * ignored when matching.
      */
     public static String redact(String command, Collection<String> hiddenLabels) {
         if (command == null || command.isEmpty() || !command.startsWith("/")) return command;
-        int space = command.indexOf(' ');
+        int start = 1;
+        while (start < command.length() && command.charAt(start) == ' ') start++;
+        int space = command.indexOf(' ', start);
         if (space < 0 || command.substring(space + 1).isBlank()) return command;
-        String typed = command.substring(1, space);
+        String typed = command.substring(start, space);
         String label = typed.substring(typed.lastIndexOf(':') + 1);
         for (String hidden : hiddenLabels) {
             if (hidden.equalsIgnoreCase(label)) {
-                return "/" + typed + " ***";
+                return command.substring(0, space) + " ***";
             }
         }
         return command;

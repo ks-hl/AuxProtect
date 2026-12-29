@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 public class PurgeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
@@ -32,7 +33,7 @@ public class PurgeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, 
         Table table_ = null;
         if (!args[1].equalsIgnoreCase("all")) {
             try {
-                table_ = Table.valueOf(args[1].toUpperCase());
+                table_ = Table.valueOf(args[1].toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException ignored) {
             }
             if (table_ == null || !table_.exists(plugin)) {

@@ -101,11 +101,13 @@ public class SpigotSQLManager extends SQLManager {
     }
 
     @Override
-    protected void tickPuts(Connection connection, boolean force) {
-        super.tickPuts(connection, force);
-        if (invDiffManager != null) {
-            invDiffManager.put(connection);
-        }
+    protected boolean tickPuts(Connection connection, boolean force) {
+        return super.tickPuts(connection, force) && (invDiffManager == null || invDiffManager.put(connection));
+    }
+
+    @Override
+    protected int pendingEntries() {
+        return super.pendingEntries() + (invDiffManager == null ? 0 : invDiffManager.queue.size());
     }
 
     @Override

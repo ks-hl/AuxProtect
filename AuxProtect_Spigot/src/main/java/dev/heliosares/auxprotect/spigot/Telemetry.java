@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.spigot;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.TelemetryBuckets;
+import dev.heliosares.auxprotect.database.SQLManager;
 
 import java.util.Map;
 import java.util.Map.Entry;
@@ -11,7 +12,20 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Telemetry {
     private static final ConcurrentHashMap<String, Boolean> hooks = new ConcurrentHashMap<>();
 
+    /**
+     * The last measured latency bucket, null when there is none; charts are collected on the main thread, where queries are refused.
+     */
+    private static volatile String latency;
+
+    private static void measureLatency(AuxProtectSpigot plugin) {
+        plugin.runAsync(() -> {
+            SQLManager sql = plugin.getSqlManager();
+            if (sql != null && sql.isMySQL()) latency = TelemetryBuckets.latency(sql.measureLatency(10, 3000));
+        });
+    }
+
     public static void init(AuxProtectSpigot plugin, int pluginId) {
+        measureLatency(plugin);
         Metrics metrics = new Metrics(plugin, pluginId);
 
         metrics.addCustomChart(new Metrics.SingleLineChart("entries", () -> (int) Math.min(Integer.MAX_VALUE, plugin.getSqlManager().getCount())));
@@ -47,7 +61,11 @@ public class Telemetry {
 
         metrics.addCustomChart(new Metrics.SimplePie("language", () -> TelemetryBuckets.language(Language.getLocale())));
 
-        metrics.addCustomChart(new Metrics.SimplePie("mysqlLatency", () -> plugin.getSqlManager().isMySQL() ? TelemetryBuckets.latency(plugin.getSqlManager().measureLatency(10, 3000)) : null));
+        metrics.addCustomChart(new Metrics.SimplePie("mysqlLatency", () -> {
+            String last = latency;
+            measureLatency(plugin);
+            return last;
+        }));
 
         for (Entry<String, Boolean> entry : hooks.entrySet()) {
             metrics.addCustomChart(new Metrics.SimplePie(entry.getKey(), () -> entry.getValue() ? "Enabled" : "Disabled"));

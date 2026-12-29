@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -98,6 +101,31 @@ class TestItemBreakScheduling {
         assertSame(handle, result, "the handle returned by runAtLater must be returned unchanged");
     }
 
+    @Test
+    void scheduleItemBreakCheckOnce_severalHitsInOneTick_checksOncePerItem() {
+        RecordingScheduler scheduler = new RecordingScheduler();
+        Set<UUID> pending = new HashSet<>();
+        Item item = itemAt(new Location(null, 1, 2, 3), new AtomicInteger());
+        List<String> checked = new ArrayList<>();
+
+        EntityListener.scheduleItemBreakCheckOnce(pending, scheduler, item, () -> checked.add("first"));
+        Runnable firstCheck = scheduler.atRun;
+        EntityListener.scheduleItemBreakCheckOnce(pending, scheduler, item, () -> checked.add("second"));
+        assertEquals(1, scheduler.runAtLaterCalls, "one check per item");
+
+        Item other = itemAt(new Location(null, 4, 5, 6), new AtomicInteger());
+        EntityListener.scheduleItemBreakCheckOnce(pending, scheduler, other, () -> checked.add("other"));
+        assertEquals(2, scheduler.runAtLaterCalls, "another item has its own check");
+
+        firstCheck.run();
+        assertEquals(List.of("first"), checked);
+
+        EntityListener.scheduleItemBreakCheckOnce(pending, scheduler, item, () -> checked.add("third"));
+        assertEquals(3, scheduler.runAtLaterCalls, "an item that survived is checked again on its next damage");
+        scheduler.atRun.run();
+        assertEquals(List.of("first", "third"), checked);
+    }
+
     private static Item itemAt(Location location, AtomicInteger locationReads) {
         return (Item) Proxy.newProxyInstance(TestItemBreakScheduling.class.getClassLoader(),
                 new Class<?>[]{Item.class}, (proxy, method, args) -> {
@@ -106,6 +134,8 @@ class TestItemBreakScheduling {
                         return location;
                     }
                     switch (method.getName()) {
+                        case "getUniqueId":
+                            return new UUID(0, System.identityHashCode(proxy));
                         case "toString":
                             return "fake-item";
                         case "hashCode":

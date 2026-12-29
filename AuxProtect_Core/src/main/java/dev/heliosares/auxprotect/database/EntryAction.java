@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -247,9 +248,9 @@ public class EntryAction {
 
     private String getLang(boolean state) {
         if (hasDual) {
-            return toString().toLowerCase() + "." + (state ? "p" : "n");
+            return toString().toLowerCase(Locale.ROOT) + "." + (state ? "p" : "n");
         }
-        return toString().toLowerCase();
+        return toString().toLowerCase(Locale.ROOT);
     }
 
     public boolean exists() {
@@ -320,13 +321,13 @@ public class EntryAction {
         if (this == LOOKUP) {
             return APPermission.ADMIN.node;
         }
-        return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase()).node;
+        return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase(Locale.ROOT)).node;
     }
 
     public boolean hasPermission(SenderAdapter sender) {
         if (this == LOOKUP) {
             return APPermission.ADMIN.hasPermission(sender);
         }
-        return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase()).hasPermission(sender);
+        return APPermission.LOOKUP_ACTION.dot(toString().toLowerCase(Locale.ROOT)).hasPermission(sender);
     }
 }

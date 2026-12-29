@@ -7,6 +7,7 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.comments.CommentLine;
 import org.yaml.snakeyaml.constructor.Constructor;
+import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -135,8 +136,21 @@ public class YamlConfig {
 
     private YamlConfig loadFromStream(InputStream in) throws IOException {
         byte[] bytes = in.readAllBytes();
+        String name = file == null ? "the built-in file" : file.getName();
+        try {
+            return loadFromBytes(bytes, name);
+        } catch (YAMLException e) {
+            throw ConfigSyntaxException.of(name, new String(bytes, StandardCharsets.UTF_8), e);
+        }
+    }
+
+    private YamlConfig loadFromBytes(byte[] bytes, String name) throws ConfigSyntaxException {
         Yaml yaml = new Yaml(new Constructor(new LoaderOptions()), new Representer(new DumperOptions()), new DumperOptions(), booleanNarrowingResolver());
-        this.data = new DataMap(yaml.load(new ByteArrayInputStream(bytes)));
+        Object content = yaml.load(new ByteArrayInputStream(bytes));
+        if (content != null && !(content instanceof LinkedHashMap)) {
+            Node node = yaml.compose(new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8));
+            throw new ConfigSyntaxException(name, node.getStartMark().getLine() + 1, "expected lines of the form 'key: value'");
+        }
 
         Map<List<String>, CommentSet> loaded = new HashMap<>();
         List<CommentLine> rootEnd = null;
@@ -148,6 +162,8 @@ public class YamlConfig {
             collectComments(mapping, List.of(), loaded);
             rootEnd = mapping.getEndComments();
         }
+        // Only now, so a file that cannot be read leaves the loaded values as they were.
+        this.data = new DataMap((LinkedHashMap<?, ?>) content);
         this.comments = loaded;
         this.rootEndComments = rootEnd;
         return this;

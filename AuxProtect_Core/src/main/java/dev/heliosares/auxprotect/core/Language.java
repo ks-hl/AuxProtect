@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.core;
 
 import dev.heliosares.auxprotect.adapters.message.ColorTranslator;
+import dev.heliosares.auxprotect.utils.yaml.ConfigSyntaxException;
 import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import jakarta.annotation.Nullable;
 
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -36,6 +38,15 @@ public class Language {
     private static String c1;
     private static String c2;
     private static String c3;
+
+    /**
+     * Loads the language that {@code lang:} in config.yml names, en-us when it names none.
+     */
+    public static void load(IAuxProtect plugin) throws IOException {
+        String locale = APConfig.text(plugin.getAPConfig().getConfig(), "lang").filter(text -> !text.isBlank()).orElse("en-us");
+        String fileName = "lang/" + locale + ".yml";
+        load(plugin, new File(plugin.getDataFolder(), fileName), () -> plugin.getResource(fileName), () -> plugin.getResource("lang/en-us.yml"));
+    }
 
     public static void load(IAuxProtect plugin, File langFile, Supplier<InputStream> jarCopy, Supplier<InputStream> englishCopy) throws IOException {
         Language.plugin = plugin;
@@ -126,8 +137,13 @@ public class Language {
         if (langFile.exists()) {
             // No supplier: a supplier would make YamlConfig copy the jar's full file to disk.
             lang = new YamlConfig(langFile, null);
-            lang.load();
-            if (lang.containsKey("version") && defaultLang != null) moveOldFile();
+            try {
+                lang.load();
+                if (lang.containsKey("version") && defaultLang != null) moveOldFile();
+            } catch (ConfigSyntaxException e) {
+                lang = null;
+                plugin.warning("lang/" + e.getMessage() + ". Using AuxProtect's own messages.");
+            }
         } else {
             lang = null;
             plugin.warning("Language file lang/" + langFile.getName() + " not found. Using English.");
@@ -456,7 +472,7 @@ public class Language {
 
         L(String... format) {
             this.format = format;
-            this.name = super.toString().replace("__", ".").replace("_", "-").toLowerCase();
+            this.name = super.toString().replace("__", ".").replace("_", "-").toLowerCase(Locale.ROOT);
             if (format != null) for (String line : format) {
                 if (!line.matches("[a-zA-Z0-9_-]+")) {
                     throw new IllegalArgumentException("Non alphanumeric translation key: " + line + " in " + name);
@@ -484,7 +500,7 @@ public class Language {
             String message = null;
             String name = this.name;
             if (subcategory != null && !subcategory.isEmpty()) {
-                name += "." + subcategory.toLowerCase();
+                name += "." + subcategory.toLowerCase(Locale.ROOT);
             }
             try {
                 if (lang != null && !rejectedKeys.contains(name)) {
@@ -533,7 +549,7 @@ public class Language {
             List<String> message = null;
             String name = this.name;
             if (subcategory != null && !subcategory.isEmpty()) {
-                name += "." + subcategory.toLowerCase();
+                name += "." + subcategory.toLowerCase(Locale.ROOT);
             }
             if (lang != null) {
                 message = lang.getStringList(name).orElse(null);

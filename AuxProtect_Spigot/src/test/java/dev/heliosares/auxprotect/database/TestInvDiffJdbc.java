@@ -1,5 +1,8 @@
 package dev.heliosares.auxprotect.database;
 
+import dev.heliosares.auxprotect.utils.InvSerialization.PlayerInventoryRecord;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -167,6 +171,23 @@ class TestInvDiffJdbc {
                 }
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3})
+    void listToPlayerInv_extraSlots_keepsEveryItemInItsSlot(int extraSlots) {
+        // Compared by identity: there is no server to compare items with.
+        List<ItemStack> contents = new ArrayList<>();
+        for (int i = 0; i < 36 + 4 + extraSlots + 27; i++) contents.add(new ItemStack(Material.STONE));
+
+        PlayerInventoryRecord inv = InvDiffManager.listToPlayerInv(contents, 5, extraSlots);
+
+        assertEquals(extraSlots, inv.extra().length);
+        assertSame(contents.get(40), inv.extra()[0]);
+        for (int i = 0; i < 27; i++) assertSame(contents.get(40 + extraSlots + i), inv.ender()[i]);
+        List<ItemStack> back = InvDiffManager.playerInvToList(inv, true);
+        assertEquals(contents.size(), back.size());
+        for (int i = 0; i < back.size(); i++) assertSame(contents.get(i), back.get(i));
     }
 
     private static void createDiffTables(Connection connection) throws SQLException {

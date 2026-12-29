@@ -8,6 +8,7 @@ import dev.heliosares.auxprotect.api.AuxProtectAPI;
 import dev.heliosares.auxprotect.core.APPermission;
 import org.bukkit.Location;
 
+import java.util.Locale;
 import java.util.Objects;
 
 public class PosEntry extends SpigotDbEntry {
@@ -107,7 +108,7 @@ public class PosEntry extends SpigotDbEntry {
         String tpCommand = "/" + AuxProtectAPI.getInstance().getCommandPrefix() + " tp ";
         tpCommand += String.format("%s %s %s ", getDoubleX(), getDoubleY(), getDoubleZ());
         tpCommand += getWorld();
-        tpCommand += String.format(" %d %d", getPitch(), getYaw());
+        tpCommand += String.format(Locale.ROOT, " %d %d", getPitch(), getYaw());
 
         message.newLine();
         message.append(" ".repeat(17));

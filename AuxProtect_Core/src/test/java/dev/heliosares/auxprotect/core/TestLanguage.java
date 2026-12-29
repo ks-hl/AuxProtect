@@ -514,4 +514,34 @@ public class TestLanguage {
         assertEquals(WARNINGS.toString(), 2, count(expected));
         assertEquals(Language.convert("Skip 4m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("4m"));
     }
+
+    private static final String BROKEN = COLORS + "command:\n  purge:\n    vacuum: 'hunter2' x\n";
+
+    private static void assertSyntaxWarning() {
+        List<String> lines = WARNINGS.stream().filter(w -> w.contains("syntax error")).toList();
+        assertEquals(WARNINGS.toString(), 1, lines.size());
+        assertTrue(lines.get(0), lines.get(0).startsWith("lang/pt-br.yml has a syntax error on line 7: "));
+        assertTrue(lines.get(0), lines.get(0).endsWith(". Using AuxProtect's own messages."));
+        assertFalse(lines.get(0), lines.get(0).contains("hunter2"));
+    }
+
+    @Test
+    public void load_brokenServerFile_warnsAndUsesTheJarTexts() throws Exception {
+        File file = write("pt-br.yml", BROKEN);
+        load(file, COLORS + "command:\n  purge:\n    vacuum: Jar vacuum\n");
+        assertSyntaxWarning();
+        assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        assertEquals("the admin's file is left alone", BROKEN, Files.readString(file.toPath()));
+    }
+
+    @Test
+    public void reload_fileBecameBroken_warnsAndUsesTheJarTexts() throws Exception {
+        File file = write("pt-br.yml", COLORS + "command:\n  purge:\n    vacuum: Server vacuum\n");
+        load(file, COLORS + "command:\n  purge:\n    vacuum: Jar vacuum\n");
+        assertEquals("Server vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        write("pt-br.yml", BROKEN);
+        Language.reload();
+        assertSyntaxWarning();
+        assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+    }
 }

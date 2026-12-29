@@ -12,6 +12,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Locale;
+
 public class ShopGUIPlusListener implements Listener {
     private final AuxProtectSpigot plugin;
 
@@ -22,6 +24,7 @@ public class ShopGUIPlusListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShopPostTransactionEvent(ShopPostTransactionEvent e) {
         ShopTransactionResult result = e.getResult();
+        if (result.getResult() != ShopTransactionResult.ShopTransactionResultType.SUCCESS) return;
         if (result.getAmount() == 0) return;
         boolean state = result.getShopAction() == ShopAction.BUY;
         ItemStack item = result.getShopItem().getItem();
@@ -33,9 +36,9 @@ public class ShopGUIPlusListener implements Listener {
                 EntryAction.SHOP_SGP,
                 state,
                 result.getPlayer().getLocation(),
-                item.getType().toString().toLowerCase(),
+                item.getType().toString().toLowerCase(Locale.ROOT),
                 "",
-                (short) result.getAmount(),
+                TransactionEntry.toQuantity(result.getAmount()),
                 result.getPrice(),
                 balance,
                 item,

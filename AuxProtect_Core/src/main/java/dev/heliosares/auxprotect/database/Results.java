@@ -66,7 +66,7 @@ public class Results {
             if (time) {
                 message.append(Language.L.RESULTS__TIME.translate(TimeUtil.millisToString(System.currentTimeMillis() - group.getFirstTime()) +
                                 "-" + TimeUtil.millisToString(System.currentTimeMillis() - group.getLastTime())))
-                        .hover(TimeUtil.format(group.getFirstTime(), TimeUtil.entryTimeFormat, timeZone.toZoneId()) + " -\n" + TimeUtil.format(group.getLastTime(), TimeUtil.entryTimeFormat, apPlayer.getTimeZone().toZoneId())
+                        .hover(TimeUtil.format(group.getFirstTime(), TimeUtil.entryTimeFormat, timeZone.toZoneId()) + " -\n" + TimeUtil.format(group.getLastTime(), TimeUtil.entryTimeFormat, timeZone.toZoneId())
                                 + "\n" + Language.L.RESULTS__CLICK_TO_COPY_TIME.translate(entry.getTime()))
                         .click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, group.getFormattedEpoch()));
             }

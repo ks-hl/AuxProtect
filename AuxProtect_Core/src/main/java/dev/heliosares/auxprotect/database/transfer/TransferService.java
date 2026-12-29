@@ -274,6 +274,10 @@ public class TransferService {
                 if (hasData && !confirm) {
                     return TransferResult.of(Status.DATA_EXISTS, null);
                 }
+                List<String> unknown = unknownColumns(from, directory, sql);
+                if (!unknown.isEmpty()) {
+                    return TransferResult.of(Status.FAILED, "Unknown columns: " + String.join(", ", unknown) + ". Nothing was changed.");
+                }
                 try {
                     rows = sql.execute((ConnectionFunction<Map<String, Long>>) connection -> {
                         UidImport uids = UidImport.stage(from, connection, prefix, listener);
@@ -323,6 +327,23 @@ public class TransferService {
             return TransferResult.failed(e);
         } finally {
             sql.endTransfer();
+        }
+    }
+
+    /**
+     * The columns of the file that a new database of this version does not have.
+     *
+     * <p>Compared with a fresh schema: the live tables may still hold columns an import drops with them.
+     */
+    private List<String> unknownColumns(Connection from, File directory, SQLManager sql) throws SQLException, IOException {
+        File fresh = File.createTempFile("import-check-", ".tmp", directory);
+        try {
+            SQLManager.buildEmptySqliteDatabase(plugin, fresh, sql);
+            try (Connection to = openSqlite(fresh)) {
+                return TableCopier.unknownColumns(from, "", to, "");
+            }
+        } finally {
+            for (String suffix : List.of("", "-wal", "-shm")) deleteQuietly(new File(fresh.getPath() + suffix));
         }
     }
 

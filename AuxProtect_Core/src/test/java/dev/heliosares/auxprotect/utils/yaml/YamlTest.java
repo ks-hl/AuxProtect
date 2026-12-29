@@ -216,4 +216,59 @@ public class YamlTest {
         assertTrue(raw.contains(needle));
         assertEquals(Optional.of("привет 你好"), new YamlConfig(file, null).load().getString("greeting"));
     }
+
+    private ConfigSyntaxException syntaxError(String content) throws IOException {
+        java.nio.file.Files.writeString(file.toPath(), content);
+        return assertThrows(ConfigSyntaxException.class, () -> new YamlConfig(file, null).load());
+    }
+
+    @Test
+    public void load_brokenLine_namesFileLineAndProblemWithoutItsText() throws IOException {
+        for (String value : List.of("'hunter2' x", "*hunter2", "!hunter2 x", "@hunter2", "\"hunter2\\q\"", "!h!hunter2 x",
+                "|hunter2", "!<hunter2", "hunter2: a: b", "[hunter2", "!!hunter2 x", "%hunter2", "\thunter2: x: y", "&hunter2 *hunter2x")) {
+            ConfigSyntaxException e = syntaxError("MySQL:\n  use: true\n  password: " + value + "\n  user: a\n");
+            String message = e.getMessage();
+            assertTrue(message, message.startsWith("test.yaml has a syntax error on line " + e.getLine() + ": "));
+            assertTrue(message, e.getLine() == 3 || e.getLine() == 4);
+            assertTrue(message, !e.getProblem().isBlank());
+            StringBuilder everything = new StringBuilder();
+            for (Throwable t = e; t != null; t = t.getCause()) everything.append(t);
+            assertFalse(value + " in " + everything, everything.toString().contains("unter2"));
+        }
+    }
+
+    @Test
+    public void load_keyWithoutColon_isReportedOnItsLine() throws IOException {
+        ConfigSyntaxException e = syntaxError("a: 1\nhunter2\nb: 2\n");
+        assertEquals("could not find expected ':'", e.getProblem());
+        assertFalse(e.getMessage().contains("hunter2"));
+    }
+
+    @Test
+    public void load_rootIsNotAMap_isASyntaxError() throws IOException {
+        ConfigSyntaxException e = syntaxError("\n# comment\nhunter2\n");
+        assertEquals(3, e.getLine());
+        assertFalse(e.getMessage().contains("hunter2"));
+        assertEquals(1, syntaxError("- hunter2\n- b\n").getLine());
+    }
+
+    @Test
+    public void load_controlCharacter_isReportedOnItsLine() throws IOException {
+        assertEquals(2, syntaxError("a: 1\nb: hun\u0001ter2\n").getLine());
+    }
+
+    @Test
+    public void load_brokenFile_keepsTheLoadedValues() throws IOException {
+        java.nio.file.Files.writeString(file.toPath(), "a: 1\n");
+        YamlConfig config = new YamlConfig(file, null).load();
+        java.nio.file.Files.writeString(file.toPath(), "a: 2\nb: [\n");
+        assertThrows(ConfigSyntaxException.class, config::load);
+        assertEquals(1, (int) config.getInt("a").orElse(0));
+    }
+
+    @Test
+    public void load_emptyFile_isAnEmptyConfig() throws IOException {
+        java.nio.file.Files.writeString(file.toPath(), "# nothing yet\n");
+        assertTrue(new YamlConfig(file, null).load().getData().isEmpty());
+    }
 }
