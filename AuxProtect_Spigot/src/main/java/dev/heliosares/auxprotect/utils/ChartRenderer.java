@@ -13,7 +13,7 @@ import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 import org.bukkit.map.MinecraftFont;
 
-import java.awt.Color;
+import java.awt.*;
 import java.util.Arrays;
 
 public class ChartRenderer extends MapRenderer {

@@ -34,6 +34,19 @@ public class TestTimestampDedupe {
     private static final long BASE = MILLIS * Snowflake.COUNTER_FACTOR;
 
     @Test
+    public void constructor_nonPositiveChunkSize_throws() {
+        IllegalArgumentException zero = assertThrows(IllegalArgumentException.class, () -> new TimestampDedupe(0));
+        assertEquals("chunkSize must be greater than 0: 0", zero.getMessage());
+        IllegalArgumentException negative = assertThrows(IllegalArgumentException.class, () -> new TimestampDedupe(-1));
+        assertEquals("chunkSize must be greater than 0: -1", negative.getMessage());
+    }
+
+    @Test
+    public void constructor_chunkSizeOne_isAccepted() {
+        new TimestampDedupe(1);
+    }
+
+    @Test
     public void duplicatesMoveWithinTheirOwnMillisecond() throws Exception {
         try (Probe probe = probe(false)) {
             run(probe, connection -> {
@@ -79,19 +92,6 @@ public class TestTimestampDedupe {
     }
 
     @Test
-    public void mysqlPlanDividesByTheSnowflakeFactorWithDiv() {
-        String sql = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_main",
-                Snowflake.COUNTER_FACTOR, true);
-        assertTrue(sql, sql.contains("DIV"));
-        assertFalse("MySQL must not divide the timestamp with decimal division: " + sql, sql.contains(" / "));
-        // Both partition clauses, the outer WHERE, and both places inside the subquery.
-        assertEquals("the truncated millisecond is used in every clause", 5,
-                occurrences(sql, "time DIV " + Snowflake.COUNTER_FACTOR));
-        assertTrue(sql.contains("auxprotect_main"));
-        assertTrue(sql.contains("ap_migration_row"));
-    }
-
-    @Test
     public void sqlitePlanDividesByTheSnowflakeFactorWithSlash() {
         String sql = TimestampDedupe.dedupePlanQuery("rowid", "auxprotect_chat",
                 Snowflake.COUNTER_FACTOR, false);
@@ -101,18 +101,6 @@ public class TestTimestampDedupe {
                 occurrences(sql, "time / " + Snowflake.COUNTER_FACTOR));
         assertTrue(sql.contains("auxprotect_chat"));
         assertTrue(sql.contains("rowid"));
-    }
-
-    @Test
-    public void bothPlansNameTheSameTableAndIdColumn() {
-        String mysql = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
-                Snowflake.COUNTER_FACTOR, true);
-        String sqlite = TimestampDedupe.dedupePlanQuery("ap_migration_row", "auxprotect_longterm",
-                Snowflake.COUNTER_FACTOR, false);
-        assertTrue(mysql.contains("auxprotect_longterm"));
-        assertTrue(sqlite.contains("auxprotect_longterm"));
-        assertTrue("both plans target the same id column", mysql.contains("ap_migration_row AS ap_id"));
-        assertTrue("both plans target the same id column", sqlite.contains("ap_migration_row AS ap_id"));
     }
 
     private static int occurrences(String haystack, String needle) {

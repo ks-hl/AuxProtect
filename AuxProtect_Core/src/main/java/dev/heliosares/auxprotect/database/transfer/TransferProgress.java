@@ -25,6 +25,8 @@ public final class TransferProgress {
     private String table = "";
     private long lastLine;
     private boolean lastWasComplete;
+    private long lastDone;
+    private String lastTable;
 
     public TransferProgress(long total, Sink sink, LongSupplier clockMillis, long intervalMillis) {
         this.total = total;
@@ -50,13 +52,15 @@ public final class TransferProgress {
     }
 
     /**
-     * Records a finished table and always reports.
+     * Records a finished table and reports unless the last line already showed the same table and count.
      */
     public void tableDone(String base, long rows) {
         table = base;
         doneTables += rows;
         current = 0;
-        emit();
+        if (lastTable == null || !lastTable.equals(base) || lastDone != doneTables) {
+            emit();
+        }
     }
 
     /**
@@ -78,5 +82,7 @@ public final class TransferProgress {
         sink.progress(done, total, percent, table);
         lastLine = clock.getAsLong();
         lastWasComplete = done == total;
+        lastDone = done;
+        lastTable = table;
     }
 }

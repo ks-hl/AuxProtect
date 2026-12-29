@@ -1,6 +1,9 @@
 package dev.heliosares.auxprotect.database;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.sql.rowset.serial.SerialBlob;
 import java.io.IOException;
@@ -8,7 +11,6 @@ import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.sql.Blob;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -26,15 +28,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Covers the two ways the inventory command reads diff blobs: the real SQLite LEFT JOIN (where a
- * NULL column comes back as SQL NULL) and the MySQL driver contract, where a nullable BLOB column
- * is returned as a null {@link Blob} rather than as null bytes.
+ * Reads inventory-change rows through the real query on SQLite and on MariaDB. Two fakes remain for what
+ * a server cannot be made to show: that a blob is fetched once with its stream closed, and a failing stream.
  */
+@ExtendWith(BothDatabases.class)
 class TestInvDiffJdbc {
 
-    @Test
-    void diffQuery_sqliteLeftJoin_preservesQtyOnlyClearReplacementAndMissingBlob() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void diffQuery_leftJoin_preservesQtyOnlyClearReplacementAndMissingBlob(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createDiffTables(connection);
             byte[] replacement = new byte[]{1, 2, 3, 4};
             insertBlob(connection, 500L, replacement);
@@ -54,7 +57,7 @@ class TestInvDiffJdbc {
                 statement.setLong(3, 200_000L);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) {
-                        rows.add(InvDiffManager.readDiffRow(rs, false));
+                        rows.add(InvDiffManager.readDiffRow(rs, mysql));
                     }
                 }
             }
@@ -89,31 +92,6 @@ class TestInvDiffJdbc {
             assertNull(states.get(2).qty());
             assertNull(states.get(3).blob());
         }
-    }
-
-    @Test
-    void readDiffRow_mysqlNullBlob_returnsNullWithoutDereferencing() throws Exception {
-        InvDiffReconstruction.DiffRow row = InvDiffManager.readDiffRow(
-                mysqlResultSet(0, 6, null, null, null), true);
-
-        assertEquals(0, row.slot());
-        assertEquals(6, row.qty());
-        assertNull(row.damage());
-        assertNull(row.blob());
-    }
-
-    @Test
-    void readDiffRow_mysqlPartialNulls_preservesWasNullPerColumn() throws Exception {
-        InvDiffReconstruction.DiffRow cleared = InvDiffManager.readDiffRow(
-                mysqlResultSet(1, 0, null, null, null), true);
-        assertEquals(0, cleared.qty(), "an intentional zero survives wasNull");
-        assertNull(cleared.blob());
-
-        InvDiffReconstruction.DiffRow replacement = InvDiffManager.readDiffRow(
-                mysqlResultSet(2, null, 7, new SerialBlob(new byte[]{9, 8}), null), true);
-        assertNull(replacement.qty());
-        assertEquals(7, replacement.damage());
-        assertArrayEquals(new byte[]{9, 8}, replacement.blob());
     }
 
     @Test
@@ -170,9 +148,10 @@ class TestInvDiffJdbc {
         assertEquals("boom", thrown.getCause().getMessage());
     }
 
-    @Test
-    void readDiffRow_sqliteValue_returnsNullForNullColumnAndBytesForValue() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readDiffRow_value_returnsNullForNullColumnAndBytesForValue(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createDiffTables(connection);
             insertBlob(connection, 500L, new byte[]{7});
             insertDiff(connection, 1L, 1, 0, null, 500L, null);
@@ -182,7 +161,7 @@ class TestInvDiffJdbc {
                             + " LEFT JOIN " + Table.AUXPROTECT_INVDIFFBLOB + " USING (blobid)")) {
                 try (ResultSet rs = statement.executeQuery()) {
                     assertTrue(rs.next());
-                    InvDiffReconstruction.DiffRow row = InvDiffManager.readDiffRow(rs, false);
+                    InvDiffReconstruction.DiffRow row = InvDiffManager.readDiffRow(rs, mysql);
                     assertArrayEquals(new byte[]{7}, row.blob());
                     assertNull(row.qty());
                 }

@@ -1,5 +1,6 @@
 package dev.heliosares.auxprotect.core;
 
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
 import org.junit.Test;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -15,6 +16,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -91,6 +93,7 @@ public class TestLangFiles {
     public void everyLocale_matchesEnglishKeysKindsAndPlaceholders() throws Exception {
         Map<String, Object> english = load(new File(langDir(), "en-us.yml"));
         List<String> problems = new ArrayList<>();
+        if (english.containsKey("version")) problems.add("en-us.yml: version key must be removed");
         for (File file : localeFiles()) {
             String locale = file.getName();
             Map<String, Object> lang = load(file);
@@ -135,9 +138,113 @@ public class TestLangFiles {
             for (String key : lang.keySet()) {
                 if (!english.containsKey(key)) problems.add(locale + ": " + key + " is not in en-us.yml");
             }
-            Object version = lang.get("version");
-            if (!(version instanceof Integer v) || v <= 0) {
-                problems.add(locale + ": version must be an integer above 0, found " + version);
+            if (lang.containsKey("version")) {
+                problems.add(locale + ": version key must be removed");
+            }
+        }
+        if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));
+    }
+
+    /**
+     * Loads a bundled file the way Language loads the jar copies: an in-memory YamlConfig read from a stream.
+     */
+    private static YamlConfig loadLikeLanguage(File file) throws Exception {
+        try {
+            return new YamlConfig(null, () -> {
+                try {
+                    return Files.newInputStream(file.toPath());
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }).load();
+        } catch (RuntimeException e) {
+            throw new AssertionError(file.getName() + " failed to load through YamlConfig: " + e.getMessage(), e);
+        }
+    }
+
+    private static String kind(Object value) {
+        if (value instanceof List<?>) return "list";
+        if (value instanceof String) return "text";
+        return value == null ? "nothing" : value.getClass().getSimpleName() + " " + value;
+    }
+
+    @Test
+    public void everyLocale_throughYamlConfig_returnsTheSameKindAsEnglish() throws Exception {
+        YamlConfig english = loadLikeLanguage(new File(langDir(), "en-us.yml"));
+        // Leaf paths as the plugin sees them: stock SnakeYAML reads the keys yes/no as true/false, YamlConfig does not.
+        List<String> englishLeaves = Language.leafPaths(english);
+        assertEquals("leaf count through YamlConfig and SnakeYAML", load(new File(langDir(), "en-us.yml")).size(), englishLeaves.size());
+        List<File> files = new ArrayList<>(localeFiles());
+        List<String> problems = new ArrayList<>();
+        Map<String, String> englishKinds = new LinkedHashMap<>();
+        for (String key : englishLeaves) {
+            Optional<Object> value = english.get(key);
+            if (value.isEmpty()) {
+                problems.add("en-us.yml: " + key + " is null through YamlConfig");
+                continue;
+            }
+            String kind = kind(value.get());
+            if (!kind.equals("text") && !kind.equals("list")) {
+                problems.add("en-us.yml: " + key + " must be text or a list through YamlConfig, found " + kind);
+                continue;
+            }
+            englishKinds.put(key, kind);
+        }
+        for (File file : files) {
+            YamlConfig lang = loadLikeLanguage(file);
+            for (Map.Entry<String, String> entry : englishKinds.entrySet()) {
+                String kind = kind(lang.get(entry.getKey()).orElse(null));
+                if (!kind.equals(entry.getValue())) {
+                    problems.add(file.getName() + ": " + entry.getKey() + " must be " + entry.getValue()
+                            + " through YamlConfig, found " + kind);
+                }
+            }
+        }
+        if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));
+    }
+
+    private static final Pattern VARIABLE = Pattern.compile("<([a-zA-Z0-9_-]+)>");
+
+    /**
+     * Returns the L constant whose name is the key, or else the one with the longest name that is a section prefix of it.
+     */
+    private static Language.L owner(String key) {
+        Language.L best = null;
+        for (Language.L l : Language.L.values()) {
+            if (l.name.equals(key)) return l;
+            if (key.startsWith(l.name + ".") && (best == null || l.name.length() > best.name.length())) best = l;
+        }
+        return best;
+    }
+
+    @Test
+    public void everyBundledMessage_usesOnlyDeclaredVariables() throws Exception {
+        List<File> files = new ArrayList<>();
+        files.add(new File(langDir(), "en-us.yml"));
+        files.addAll(localeFiles());
+        List<String> problems = new ArrayList<>();
+        for (File file : files) {
+            for (Map.Entry<String, Object> entry : load(file).entrySet()) {
+                // Lists are skipped: their <params>-style text is literal.
+                if (entry.getValue() instanceof List<?> || entry.getValue() == null) continue;
+                String key = entry.getKey();
+                Matcher m = VARIABLE.matcher(String.valueOf(entry.getValue()));
+                Language.L owner = null;
+                boolean looked = false;
+                while (m.find()) {
+                    if (!looked) {
+                        owner = owner(key);
+                        looked = true;
+                        if (owner == null) {
+                            problems.add(file.getName() + ": " + key + " has variables but no Language.L constant owns it");
+                            break;
+                        }
+                    }
+                    if (!owner.variables().contains(m.group(1))) {
+                        problems.add(file.getName() + ": " + key + " uses <" + m.group(1) + ">, which "
+                                + owner.name() + " does not declare " + owner.variables());
+                    }
+                }
             }
         }
         if (!problems.isEmpty()) fail(problems.size() + " problem(s):\n" + String.join("\n", problems));

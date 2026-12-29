@@ -44,6 +44,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
         add(new TimeCommand<>(plugin));
         add(new DumpCommand<>(plugin));
         add(new PlaytimeCommand<>(plugin));
+        add(new DismissUpdateCommand<S, P, SA>(plugin).setTabComplete(false));
     }
 
     public void add(Command<S, P, SA> command) {
@@ -232,7 +233,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                     sender.sendLang(Language.L.COMMAND__AP__TRANSFER_STARTED, action, parsed.file());
                     TransferService.TransferResult result;
                     try {
-                        TransferService service = new TransferService(plugin, true);
+                        TransferService service = new TransferService(plugin);
                         TransferProgress.Sink sink = (done, total, percent, table) -> sender.sendLang(
                                 Language.L.COMMAND__AP__TRANSFER_PROGRESS, importing ? "Import" : "Export",
                                 String.format(Locale.ROOT, "%,d", done), String.format(Locale.ROOT, "%,d", total),
@@ -292,7 +293,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                 + (APPermission.ADMIN.hasPermission(sender) ? (" &7v" + plugin.getPluginVersion()) : ""));
         sender.sendMessageRaw("&7" + Language.L.COMMAND__AP__DEVELOPED_BY.translate() + " &9Heliosares");
         if (APPermission.ADMIN.hasPermission(sender)) {
-            sender.sendMessageRaw("&7&ohttps://www.spigotmc.org/resources/auxprotect.99147/");
+            sender.sendMessageRaw("&7&ohttps://github.com/ks-hl/AuxProtect");
         }
     }
 

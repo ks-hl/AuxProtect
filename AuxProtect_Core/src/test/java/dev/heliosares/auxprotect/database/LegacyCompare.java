@@ -62,7 +62,8 @@ public final class LegacyCompare {
                 Map<List<Object>, Integer> a = rows(direct, t, names, dm, "");
                 Map<List<Object>, Integer> b = rows(reference, t, names, rm, "WHERE action_id NOT IN (1504,1505)");
                 Map<List<Object>, Integer> missing = minus(b, a);
-                if (!missing.isEmpty()) out.add("transactions rows missing from the direct database: " + sample(missing));
+                if (!missing.isEmpty())
+                    out.add("transactions rows missing from the direct database: " + sample(missing));
                 int da = total(a), db = total(b);
                 if (da - db != extraTransactions)
                     out.add("transactions: " + da + " direct rows, " + db + " reference rows, expected " + extraTransactions + " extra");

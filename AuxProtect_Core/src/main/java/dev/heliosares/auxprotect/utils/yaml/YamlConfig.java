@@ -543,7 +543,8 @@ public class YamlConfig {
 
     private void checkKey(String key) {
         if (key == null) throw new IllegalArgumentException("Key can not be null");
-        if (key.endsWith(".") || key.startsWith(".")) throw new IllegalArgumentException("Key can not start or end with '.'");
+        if (key.endsWith(".") || key.startsWith("."))
+            throw new IllegalArgumentException("Key can not start or end with '.'");
         if (key.isBlank()) throw new IllegalArgumentException("Key can not be blank");
     }
 
@@ -613,11 +614,6 @@ public class YamlConfig {
 
     public boolean isEmpty() {
         return data.isEmpty();
-    }
-
-    public void delete() {
-        //noinspection ResultOfMethodCallIgnored
-        Objects.requireNonNull(file).delete();
     }
 
     public @Nullable File getFile() {

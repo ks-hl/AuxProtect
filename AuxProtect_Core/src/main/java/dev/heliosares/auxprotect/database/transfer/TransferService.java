@@ -47,15 +47,9 @@ public class TransferService {
     private static final long TRANSFER_TIMEOUT_MS = 10L * 60L * 1000L;
 
     private final IAuxProtect plugin;
-    private final boolean requireMySQL;
 
-    /**
-     * @param requireMySQL false only in tests, where SQLite stands in for MySQL; production always
-     *                     passes true
-     */
-    public TransferService(IAuxProtect plugin, boolean requireMySQL) {
+    public TransferService(IAuxProtect plugin) {
         this.plugin = plugin;
-        this.requireMySQL = requireMySQL;
     }
 
     public enum Status {
@@ -218,6 +212,7 @@ public class TransferService {
             return TransferResult.ok(rows, skipped, 0);
         } catch (Throwable e) {
             deleteQuietly(temp);
+            plugin.print(e);
             return TransferResult.failed(e);
         } finally {
             sql.endTransfer();
@@ -324,6 +319,7 @@ public class TransferService {
             }
             return TransferResult.ok(rows, skipped, mergedHolder.get());
         } catch (Throwable e) {
+            plugin.print(e);
             return TransferResult.failed(e);
         } finally {
             sql.endTransfer();
@@ -334,7 +330,7 @@ public class TransferService {
      * Checks both directions share, in the order the round prescribes.
      */
     private TransferResult precheck(SQLManager sql) {
-        if (requireMySQL && !sql.isMySQL()) {
+        if (!sql.isMySQL()) {
             return TransferResult.of(Status.NOT_MYSQL, null);
         }
         if (!sql.isConnectedAndInitDone()) {

@@ -48,7 +48,10 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     private static final String BUSY = "busy (no answer within 3 s)";
     private static final String SLOW = "slow (no answer within 3 s)";
     private static final String SKIPPED = "skipped (time limit)";
-    private static final long COUNT_TIME_LIMIT_MS = 10_000L;
+    /**
+     * How long table counting may run before the rest are skipped; tests shorten it.
+     */
+    static long countTimeLimitMs = 10_000L;
     /**
      * Replaced by tests so no test reaches mclo.gs.
      */
@@ -97,7 +100,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
             if (stalled) {
                 busyCount++;
                 arr = new String[]{table.toString(), BUSY};
-            } else if (System.nanoTime() - countStart >= COUNT_TIME_LIMIT_MS * 1_000_000L) {
+            } else if (System.nanoTime() - countStart >= countTimeLimitMs * 1_000_000L) {
                 skippedCount++;
                 arr = new String[]{table.toString(), SKIPPED};
             } else {
@@ -261,7 +264,11 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         }
 
         heading(trace, "Error log");
-        trace.append(tailStackLog(plugin.getStackLog())).append("\n");
+        String errorLog = tailStackLog(plugin.getStackLog());
+        trace.append(errorLog);
+        if (!errorLog.isEmpty() && !errorLog.endsWith("\n")) {
+            trace.append("\n");
+        }
 
         if (!simple) {
             heading(trace, "Threads");

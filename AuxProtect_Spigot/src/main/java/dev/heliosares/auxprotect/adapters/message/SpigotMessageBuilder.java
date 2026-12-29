@@ -50,12 +50,14 @@ public class SpigotMessageBuilder extends MessageBuilder {
                 builder.event((net.md_5.bungee.api.chat.HoverEvent) null);
             } else {
                 switch (component.hoverEvent.action) {
-                    case SHOW_TEXT -> builder.event(new net.md_5.bungee.api.chat.HoverEvent(net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT, new Text(component.hoverEvent.value)));
-                    case SHOW_ITEM -> builder.event(new net.md_5.bungee.api.chat.HoverEvent(net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_ITEM, new Item( //
-                            component.hoverEvent.itemKey, //
-                            component.hoverEvent.quantity, //
-                            ItemTag.ofNbt(component.hoverEvent.nbt) //
-                    )));
+                    case SHOW_TEXT ->
+                            builder.event(new net.md_5.bungee.api.chat.HoverEvent(net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT, new Text(component.hoverEvent.value)));
+                    case SHOW_ITEM ->
+                            builder.event(new net.md_5.bungee.api.chat.HoverEvent(net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_ITEM, new Item( //
+                                    component.hoverEvent.itemKey, //
+                                    component.hoverEvent.quantity, //
+                                    ItemTag.ofNbt(component.hoverEvent.nbt) //
+                            )));
                 }
             }
         }

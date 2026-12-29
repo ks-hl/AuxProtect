@@ -5,6 +5,7 @@ import dev.heliosares.auxprotect.database.TransactionEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import me.gypopo.economyshopgui.api.events.PostTransactionEvent;
 import me.gypopo.economyshopgui.objects.ShopItem;
+import net.milkbowl.vault.economy.Economy;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -22,6 +23,8 @@ public class EconomyShopGUIListener implements Listener {
         for (ShopItem shopItem : e.getItems().keySet()) {
             ItemStack item = shopItem.getItemToGive();
             boolean state = e.getTransactionType().toString().contains("BUY");
+            Economy econ = plugin.getEconomy();
+            Double balance = econ == null ? null : econ.getBalance(e.getPlayer());
 
             plugin.add(new TransactionEntry(
                     AuxProtectSpigot.getLabel(e.getPlayer()),
@@ -32,7 +35,7 @@ public class EconomyShopGUIListener implements Listener {
                     "",
                     (short) 0,
                     e.getPrice(),
-                    plugin.getEconomy().getBalance(e.getPlayer()),
+                    balance,
                     item,
                     "#server"
             ));

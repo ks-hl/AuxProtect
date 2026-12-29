@@ -50,6 +50,37 @@ public class TestTransferProgress {
     }
 
     @Test
+    public void tableDone_afterIntervalLineForSameCount_addsNoDuplicate() {
+        TransferProgress progress = make(1000);
+        now.set(10000);
+        progress.table("a", 500);
+        assertEquals(List.of(line(500, 1000, 50, "a")), lines);
+        progress.tableDone("a", 500);
+        assertEquals(1, lines.size());
+        progress.table("b", 1);
+        assertEquals(1, lines.size());
+        progress.tableDone("b", 500);
+        assertEquals(List.of(line(500, 1000, 50, "a"), line(1000, 1000, 100, "b")), lines);
+    }
+
+    @Test
+    public void tableDone_afterIntervalLineWithFewerRows_reportsFinalCount() {
+        TransferProgress progress = make(1000);
+        now.set(10000);
+        progress.table("a", 400);
+        progress.tableDone("a", 500);
+        assertEquals(List.of(line(400, 1000, 40, "a"), line(500, 1000, 50, "a")), lines);
+    }
+
+    @Test
+    public void tableDone_emptyTableAfterSameTotal_reportsNewTable() {
+        TransferProgress progress = make(10);
+        progress.tableDone("a", 5);
+        progress.tableDone("b", 0);
+        assertEquals(List.of(line(5, 10, 50, "a"), line(5, 10, 50, "b")), lines);
+    }
+
+    @Test
     public void tableDone_percentRoundsDown() {
         make(3).tableDone("a", 1);
         assertEquals(List.of(line(1, 3, 33, "a")), lines);

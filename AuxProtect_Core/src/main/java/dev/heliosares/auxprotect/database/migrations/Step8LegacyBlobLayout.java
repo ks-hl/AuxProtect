@@ -47,9 +47,12 @@ public final class Step8LegacyBlobLayout implements MigrationStep {
             }
         }
         if (sql.tableExists(c, inventory)) {
-            if (!sql.columnExists(c, inventory, "blobid")) sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN blobid BIGINT");
-            if (!sql.columnExists(c, inventory, "damage")) sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN damage INT");
-            if (!sql.columnExists(c, inventory, "qty")) sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN qty INT");
+            if (!sql.columnExists(c, inventory, "blobid"))
+                sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN blobid BIGINT");
+            if (!sql.columnExists(c, inventory, "damage"))
+                sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN damage INT");
+            if (!sql.columnExists(c, inventory, "qty"))
+                sql.execute(c, "ALTER TABLE " + inventory + " ADD COLUMN qty INT");
             if (sql.columnExists(c, inventory, "hasblob")) {
                 sql.execute(c, "UPDATE " + inventory + " SET blobid=time WHERE hasblob=1");
                 sql.execute(c, "UPDATE " + inventory + " SET hasblob=NULL WHERE hasblob IS NOT NULL");

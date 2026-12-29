@@ -5,9 +5,12 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import dev.heliosares.auxprotect.adapters.sender.VelocitySenderAdapter;
+import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
@@ -16,6 +19,7 @@ import dev.heliosares.auxprotect.velocity.events.APCommandLoggedEvent;
 import dev.kshl.kshlib.exceptions.BusyException;
 
 import java.sql.SQLException;
+import java.util.concurrent.TimeUnit;
 
 public class APVListener {
     private final AuxProtectVelocity plugin;
@@ -80,6 +84,16 @@ public class APVListener {
             plugin.add(new DbEntry(AuxProtectVelocity.getLabel(e.getPlayer()), EntryAction.SESSION, false, "", ""));
             plugin.removeOfflineAPPlayers(e.getPlayer().getUniqueId());
         }
+    }
+
+    @Subscribe
+    public void onPostLogin(PostLoginEvent e) {
+        if (plugin.update == null) return;
+        VelocitySenderAdapter sender = new VelocitySenderAdapter(plugin, e.getPlayer());
+        if (!APPermission.ADMIN.hasPermission(sender)) return;
+        plugin.getProxy().getScheduler().buildTask(plugin, () -> {
+            if (e.getPlayer().isActive()) plugin.tellAboutUpdate(sender);
+        }).delay(1, TimeUnit.SECONDS).schedule();
     }
 
     @Subscribe(order = PostOrder.LATE)

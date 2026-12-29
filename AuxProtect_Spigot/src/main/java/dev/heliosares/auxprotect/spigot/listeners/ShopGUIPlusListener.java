@@ -6,6 +6,7 @@ import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import net.brcdev.shopgui.event.ShopPostTransactionEvent;
 import net.brcdev.shopgui.shop.ShopManager.ShopAction;
 import net.brcdev.shopgui.shop.ShopTransactionResult;
+import net.milkbowl.vault.economy.Economy;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -24,6 +25,8 @@ public class ShopGUIPlusListener implements Listener {
         if (result.getAmount() == 0) return;
         boolean state = result.getShopAction() == ShopAction.BUY;
         ItemStack item = result.getShopItem().getItem();
+        Economy econ = plugin.getEconomy();
+        Double balance = econ == null ? null : econ.getBalance(result.getPlayer());
 
         plugin.add(new TransactionEntry(
                 AuxProtectSpigot.getLabel(result.getPlayer()),
@@ -34,7 +37,7 @@ public class ShopGUIPlusListener implements Listener {
                 "",
                 (short) result.getAmount(),
                 result.getPrice(),
-                plugin.getEconomy().getBalance(result.getPlayer()),
+                balance,
                 item,
                 "#server"
         ));

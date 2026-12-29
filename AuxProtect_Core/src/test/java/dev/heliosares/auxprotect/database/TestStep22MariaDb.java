@@ -111,6 +111,20 @@ public class TestStep22MariaDb {
     }
 
     @Test
+    public void getBlob_mariaDbNullZeroBinaryAndMissingRows_returnsEachValueOrNull() throws Exception {
+        try (TestPlugin plugin = open(); Connection connection = openSchemaConnection()) {
+            TestSQLManager.assertGetBlobReturnsEachValueOrNull(plugin.getSqlManager(), connection);
+        }
+    }
+
+    @Test
+    public void getMultipleBlobs_mariaDbMixedRows_eachEntryGetsOwnValueInAnyOrder() throws Exception {
+        try (TestPlugin plugin = open(); Connection connection = openSchemaConnection()) {
+            TestSQLManager.assertGetMultipleBlobsGivesEachEntryItsOwnValue(plugin.getSqlManager(), connection);
+        }
+    }
+
+    @Test
     public void v21WithoutDuplicates_keysTheTableAndKeepsTheRows() throws Exception {
         long time = System.currentTimeMillis() - 1000;
         try (Connection connection = openSchemaConnection()) {
