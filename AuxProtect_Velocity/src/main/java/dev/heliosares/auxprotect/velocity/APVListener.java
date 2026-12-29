@@ -14,6 +14,7 @@ import dev.heliosares.auxprotect.core.APPermission;
 import dev.heliosares.auxprotect.core.commands.LookupCommand;
 import dev.heliosares.auxprotect.database.DbEntry;
 import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.utils.CommandRedaction;
 import dev.heliosares.auxprotect.velocity.events.APCommandLoggedEvent;
 import dev.kshl.kshlib.exceptions.BusyException;
@@ -65,9 +66,10 @@ public class APVListener {
 
         final java.util.UUID loginUuid = e.getPlayer().getUniqueId();
         final String loginName = e.getPlayer().getUsername();
-        plugin.getSqlManager().runWhenReady(() -> {
+        SQLManager sql = plugin.getSqlManager();
+        if (sql != null) sql.runWhenReady(() -> {
             try {
-                plugin.getSqlManager().getUserManager().updateUsernameAndIP(loginUuid, loginName, ip);
+                sql.getUserManager().updateUsernameAndIP(loginUuid, loginName, ip);
             } catch (BusyException ex) {
                 plugin.warning("Database Busy: Unable to update username/ip for " + loginName + ", this may cause issues with lookups but will resolve when they relog and the database is not busy.");
             } catch (SQLException ex) {
@@ -103,6 +105,8 @@ public class APVListener {
 
     @Subscribe
     public void onPlayerDisconnectEvent(DisconnectEvent e) {
+        // A refused second login of someone who is still online: a logout row would end that session.
+        if (e.getLoginStatus() == DisconnectEvent.LoginStatus.CONFLICTING_LOGIN) return;
         plugin.add(new DbEntry(AuxProtectVelocity.getLabel(e.getPlayer()), EntryAction.SESSION, false, "", ""));
         plugin.removeOfflineAPPlayers(e.getPlayer().getUniqueId());
         LookupCommand.forgetResults(e.getPlayer().getUniqueId());

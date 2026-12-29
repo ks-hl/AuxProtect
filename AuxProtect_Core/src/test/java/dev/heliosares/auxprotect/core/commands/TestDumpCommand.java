@@ -107,6 +107,23 @@ public class TestDumpCommand {
     }
 
     @Test
+    public void dump_mysqlInUse_redactsBareValuesInTheErrorLog() throws Exception {
+        String config = """
+                MySQL:
+                  use: true
+                  host: dbhost-one
+                  username: hunter
+                  password: hunter-two
+                  database: mydb
+                """;
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
+            plugin.setStackLog("Table 'mydb.x' doesn't exist\ncannot reach dbhost-one now\ntried hunter-two there\n");
+            String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
+            assertTrue(report, report.contains("Table 'REDACTED.x' doesn't exist\ncannot reach REDACTED now\ntried REDACTED there\n"));
+        }
+    }
+
+    @Test
     public void redactSecrets_secretOnlyAsWholeWord() {
         assertEquals("table auxprotect_spigot locked; db REDACTED down",
                 DumpCommand.redactSecrets("table auxprotect_spigot locked; db auxprotect down", List.of("auxprotect")));
@@ -422,7 +439,9 @@ public class TestDumpCommand {
 
             String report = contentsOf(DumpCommand.dump(plugin, false, false, false, false));
 
-            assertTrue(report.contains("(100 earlier lines omitted)"));
+            assertTrue(report.contains("(100 earlier lines omitted)\nlog line 101\n"));
+            plugin.setStackLog("one\ntwo");
+            assertTrue(plugin.getStackLog(), plugin.getStackLog().equals("one\ntwo\n"));
             assertFalse(report.contains("log line 100\n"));
             assertTrue(report.contains("log line 101\n"));
             assertTrue(report.contains("log line 600\n"));

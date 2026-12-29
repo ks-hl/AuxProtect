@@ -231,14 +231,13 @@ public class APPlayerSpigot extends APPlayer<Player> {
                 continue;
             }
             ItemStack item = null;
-            int qty = -1;
+            int qty;
 
             if (newItem == null) {
                 qty = 0;
             } else {
-                if (!sameqty) {
-                    qty = newItem.getAmount();
-                }
+                // Also for an unchanged count: the stored item always has amount 1.
+                qty = newItem.getAmount();
                 if (!similar) {
                     item = newItem.clone();
                     item.setAmount(1);

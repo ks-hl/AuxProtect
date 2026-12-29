@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.spigot.commands;
 import dev.heliosares.auxprotect.core.IAuxProtect;
 import dev.heliosares.auxprotect.core.Language;
 import dev.heliosares.auxprotect.core.Language.L;
+import dev.heliosares.auxprotect.utils.InvSerialization;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,29 @@ class TestInvCommandRecover {
         assertTrue(warnings.isEmpty());
         assertTrue(printed.isEmpty());
         assertTrue(staffMessages.isEmpty());
+    }
+
+    // Without a server only empty slots can be written and read.
+    @Test
+    void pendingItems_withExperience_readsBothAndOldReadersStillWork() throws Exception {
+        byte[] blob = InvSerialization.toByteArray(new ItemStack[45], 1234);
+
+        InvSerialization.PendingItems pending = InvSerialization.toPendingItems(blob);
+        assertEquals(45, pending.items().length);
+        assertEquals(1234, pending.exp());
+        assertEquals(45, InvSerialization.toItemStackArray(blob).length);
+    }
+
+    @Test
+    void pendingItems_storedWithoutExperience_isZero() throws Exception {
+        InvSerialization.PendingItems pending = InvSerialization.toPendingItems(InvSerialization.toByteArray(new ItemStack[45]));
+        assertEquals(45, pending.items().length);
+        assertEquals(0, pending.exp());
+    }
+
+    @Test
+    void pendingItems_unknownExperience_isStoredAsZero() throws Exception {
+        assertEquals(0, InvSerialization.toPendingItems(InvSerialization.toByteArray(new ItemStack[45], -1)).exp());
     }
 
     private static Object defaultValue(Class<?> type) {

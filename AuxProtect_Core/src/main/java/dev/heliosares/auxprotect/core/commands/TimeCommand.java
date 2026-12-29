@@ -24,7 +24,7 @@ import java.util.function.BiConsumer;
 public class TimeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
     public TimeCommand(P plugin) {
-        super(plugin, "time", APPermission.LOOKUP, false, "t");
+        super(plugin, "time", APPermission.LOOKUP, true, "t");
     }
 
     @Override

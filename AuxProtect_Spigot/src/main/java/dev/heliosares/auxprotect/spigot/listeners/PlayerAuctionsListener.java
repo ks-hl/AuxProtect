@@ -10,6 +10,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
+import java.util.Locale;
+
 public class PlayerAuctionsListener implements Listener {
     private final AuxProtectSpigot plugin;
 
@@ -20,14 +22,14 @@ public class PlayerAuctionsListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onListItemEvent(PlayerAuctionSellEvent e) {
         DbEntry entry = new SingleItemEntry("$" + e.getSeller().getUniqueId(), EntryAction.AUCTIONLIST, false, e.getSeller().getLocation(),
-                e.getPlayerAuction().getItem().getType().toString().toLowerCase(), plugin.formatMoney(e.getPlayerAuction().getPrice()), e.getPlayerAuction().getItem());
+                e.getPlayerAuction().getItem().getType().toString().toLowerCase(Locale.ROOT), plugin.formatMoney(e.getPlayerAuction().getPrice()), e.getPlayerAuction().getItem());
         plugin.add(entry);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPurchaseItemEvent(PlayerAuctionBuyEvent e) {
         DbEntry entry = new SingleItemEntry("$" + e.getBuyer().getUniqueId(), EntryAction.AUCTIONBUY, false, e.getBuyer().getLocation(),
-                e.getPlayerAuction().getItem().getType().toString().toLowerCase(),
+                e.getPlayerAuction().getItem().getType().toString().toLowerCase(Locale.ROOT),
                 "From " + e.getPlayerAuction().getAuctionPlayer().getName() + " for " + plugin.formatMoney(e.getPrice()), e.getPlayerAuction().getItem());
         plugin.add(entry);
     }

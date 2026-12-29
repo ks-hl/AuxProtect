@@ -25,11 +25,9 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Event.Result;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityPlaceEvent;
@@ -38,6 +36,7 @@ import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerAnimationType;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -59,11 +58,13 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionType;
 
+import java.net.InetSocketAddress;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -157,15 +158,12 @@ public class PlayerListener implements Listener {
         }
         if (e.getRightClicked() instanceof final ItemFrame itemFrame) {
             if (itemFrame.getItem().getType() == Material.AIR) {
-                ItemStack added = e.getPlayer().getInventory().getItemInMainHand();
-                if (added.getType() == Material.AIR) {
-                    added = e.getPlayer().getInventory().getItemInOffHand();
-                }
-                if (added.getType() != Material.AIR) {
-                    String data = "";
-                    DbEntry entry = new SingleItemEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.ITEMFRAME, true,
-                            itemFrame.getLocation(), added.getType().toString().toLowerCase(), data, added);
-                    plugin.add(entry);
+                // The event comes once per hand, and a frame takes one item of a stack
+                if (item != null && item.getType() != Material.AIR) {
+                    ItemStack added = item.clone();
+                    added.setAmount(1);
+                    plugin.add(new SingleItemEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.ITEMFRAME, true,
+                            itemFrame.getLocation(), added.getType().toString().toLowerCase(Locale.ROOT), "", added));
                 }
             }
         }
@@ -174,17 +172,16 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerInteractEvent(PlayerInteractEvent e) {
         plugin.getAPPlayer(e.getPlayer()).addActivity(e.getClickedBlock() == null ? Activity.INTERACT_AIR : Activity.INTERACT_BLOCK);
+    }
 
-        if (e.useInteractedBlock() == Result.DENY) {
-            return;
-        }
-
-        if (e.getAction() == Action.RIGHT_CLICK_BLOCK && e.getClickedBlock() != null) {
-            if ((e.getItem() != null && buckets.contains(e.getItem().getType()))) {
-                plugin.add(new SingleItemEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.BUCKET, false,
-                        e.getClickedBlock().getLocation(), e.getItem().getType().toString().toLowerCase(), "", e.getItem()));
-            }
-        }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerBucketEmptyEvent(PlayerBucketEmptyEvent e) {
+        if (!buckets.contains(e.getBucket())) return;
+        // The event's own item is the empty bucket the player gets back
+        ItemStack bucket = e.getPlayer().getInventory().getItem(e.getHand());
+        if (bucket == null) return;
+        plugin.add(new SingleItemEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.BUCKET, false,
+                e.getBlock().getLocation(), e.getBucket().toString().toLowerCase(Locale.ROOT), "", bucket.clone()));
     }
 
     /**
@@ -242,11 +239,11 @@ public class PlayerListener implements Listener {
                 plugin.debug("Failed to get type of potion due to " + error.getClass().getName());
             }
             if (type != null) {
-                sup = type.toString().toLowerCase();
+                sup = type.toString().toLowerCase(Locale.ROOT);
             }
         }
         DbEntry entry = new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.CONSUME, false,
-                e.getPlayer().getLocation(), e.getItem().getType().toString().toLowerCase(), sup);
+                e.getPlayer().getLocation(), e.getItem().getType().toString().toLowerCase(Locale.ROOT), sup);
         plugin.add(entry);
     }
 
@@ -259,9 +256,7 @@ public class PlayerListener implements Listener {
         logMoney(plugin, e.getPlayer(), "join");
         if (e.getPlayer().getAddress() != null) {
             String ip = e.getPlayer().getAddress().getHostString();
-            String target = "";
-            if (plugin.getAPConfig().isSessionLogIP()) target = ip;
-            logSession(e.getPlayer(), true, target);
+            logLogin(plugin, e.getPlayer());
             final java.util.UUID joinUuid = e.getPlayer().getUniqueId();
             final String joinName = e.getPlayer().getName();
             plugin.getSqlManager().runWhenReady(() -> {
@@ -368,7 +363,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerQuitEvent(PlayerQuitEvent e) {
         logMoney(plugin, e.getPlayer(), "leave");
-        logSession(e.getPlayer(), false, "");
+        logLogout(plugin, e.getPlayer());
 
         plugin.getAPPlayer(e.getPlayer()).logInventory("quit");
 
@@ -382,7 +377,20 @@ public class PlayerListener implements Listener {
                 e.getPlayer().getLocation(), "", e.getReason()));
     }
 
-    protected void logSession(Player player, boolean login, String target) {
+    /**
+     * Logs a login, with the address when Actions.session.LogIP is on; a player without an address gets no row.
+     */
+    public static void logLogin(AuxProtectSpigot plugin, Player player) {
+        InetSocketAddress address = player.getAddress();
+        if (address == null) return;
+        logSession(plugin, player, true, plugin.getAPConfig().isSessionLogIP() ? address.getHostString() : "");
+    }
+
+    public static void logLogout(AuxProtectSpigot plugin, Player player) {
+        logSession(plugin, player, false, "");
+    }
+
+    private static void logSession(AuxProtectSpigot plugin, Player player, boolean login, String target) {
         plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.SESSION, login, player.getLocation(), target, ""));
     }
 
@@ -425,8 +433,14 @@ public class PlayerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerRespawnEvent(PlayerRespawnEvent e) {
-        plugin.add(new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getPlayer()), EntryAction.RESPAWN, false,
-                e.getRespawnLocation(), "", ""));
+        plugin.add(respawnEntry(e.getPlayer(), e.getRespawnLocation()));
+    }
+
+    /**
+     * The RESPAWN entry for a player who came back at a location.
+     */
+    public static DbEntry respawnEntry(Player player, Location location) {
+        return new SpigotDbEntry(AuxProtectSpigot.getLabel(player), EntryAction.RESPAWN, false, location, "", "");
     }
 
     /**

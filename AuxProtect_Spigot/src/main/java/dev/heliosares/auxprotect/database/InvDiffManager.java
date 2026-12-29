@@ -10,6 +10,7 @@ import org.bukkit.inventory.meta.Damageable;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.sql.Blob;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -26,7 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class InvDiffManager extends BlobManager {
@@ -103,7 +104,7 @@ public class InvDiffManager extends BlobManager {
      */
     static final int HISTORY_UID_CHUNK = 500;
 
-    protected final ConcurrentLinkedQueue<InvDiffRecord> queue = new ConcurrentLinkedQueue<>();
+    protected final ConcurrentLinkedDeque<QueuedDiff> queue = new ConcurrentLinkedDeque<>();
     private final SQLManager sql;
     private final IAuxProtect plugin;
 
@@ -311,15 +312,25 @@ public class InvDiffManager extends BlobManager {
         }
     }
 
+    /**
+     * Rebuilds an inventory from a list with Paper's three extra slots, as the recover menu has them.
+     */
     public static PlayerInventoryRecord listToPlayerInv(List<ItemStack> contents, int exp) {
+        return listToPlayerInv(contents, exp, 3);
+    }
+
+    /**
+     * Reverses {@link #playerInvToList}; plain Spigot has one extra slot where Paper has three.
+     */
+    public static PlayerInventoryRecord listToPlayerInv(List<ItemStack> contents, int exp, int extraSlots) {
         ItemStack[] storage = new ItemStack[36];
         ItemStack[] armor = new ItemStack[4];
-        ItemStack[] extra = new ItemStack[3];
+        ItemStack[] extra = new ItemStack[extraSlots];
         ItemStack[] ender = new ItemStack[27];
         int storageEnd = storage.length; // 36
         int armorEnd = storageEnd + armor.length; // 40
-        int extraEnd = armorEnd + extra.length; // 43
-        int enderEnd = extraEnd + ender.length; // 70
+        int extraEnd = armorEnd + extra.length; // 43 on Paper
+        int enderEnd = extraEnd + ender.length; // 70 on Paper
         for (int i = 0; i < contents.size(); i++) {
             ItemStack item = contents.get(i);
             if (i < 27) {
@@ -355,45 +366,62 @@ public class InvDiffManager extends BlobManager {
     }
 
     public void logInvDiff(UUID uuid, int slot, int qty, ItemStack item) {
-        queue.add(new InvDiffRecord(Snowflake.getNextSnowflake(), uuid, slot, qty, item));
+        queue.add(new QueuedDiff(new InvDiffRecord(Snowflake.getNextSnowflake(), uuid, slot, qty, item)));
     }
 
-    protected void put(Connection connection) {
+    /**
+     * Writes the queued differences; rows that could not be stored go back to the front.
+     *
+     * @return false when the connection was lost
+     */
+    protected boolean put(Connection connection) {
         Map<UUID, Integer> uids = new HashMap<>();
-        for (InvDiffRecord diff; (diff = queue.poll()) != null; ) {
-            byte[] blob = null;
-            Integer damage = null;
-            if (diff.qty() != 0 && diff.item() != null) {
-                if (diff.item().getItemMeta() != null && diff.item().getItemMeta() instanceof Damageable meta) {
-                    damage = meta.getDamage();
-                    meta.setDamage(0);
-                    diff.item().setItemMeta(meta);
-                }
-                try {
-                    blob = InvSerialization.toByteArraySingle(diff.item());
-                } catch (IOException e) {
-                    plugin.print(e);
-                    continue;
-                }
+        QueueWriter<QueuedDiff> writer = new QueueWriter<>(queue, sql) {
+            @Override
+            void write(Connection connection, List<QueuedDiff> diffs) throws SQLException, BusyException {
+                insert(connection, diffs, uids, this::executing);
             }
-            try {
-                long blobid = getBlobId(connection, blob, diff.snowflake());
-                // A known player's uid is resolved once per flush; an unknown one is retried on
-                // every row, as before, and still inserts the row with uid -1.
-                Integer uid = uids.get(diff.uuid());
-                if (uid == null) {
-                    uid = sql.getUserManager().getUID("$" + diff.uuid(), false);
-                    if (uid > 0) {
-                        uids.put(diff.uuid(), uid);
-                    }
-                }
-                String stmt = "INSERT INTO " + Table.AUXPROTECT_INVDIFF + " (time, uid, slot, qty, blobid, damage) VALUES (?,?,?,?,?,?)";
 
-                sql.execute(connection, stmt, diff.snowflake(), uid, diff.slot(), diff.qty() >= 0 ? diff.qty() : null, blobid >= 0 ? blobid : null, damage);
-            } catch (SQLException | BusyException e) {
-                plugin.print(e);
+            @Override
+            State state(QueuedDiff diff) {
+                return diff.state;
             }
+
+            @Override
+            String describe(QueuedDiff diff) {
+                return "inventory difference entry to " + Table.AUXPROTECT_INVDIFF;
+            }
+        };
+        while (true) {
+            QueueWriter.Result result = writer.writeBatch(connection);
+            if (result.stop() != null) return result.stop() != QueueWriter.Failure.CONNECTION;
+            if (result.taken() == 0) return true;
         }
+    }
+
+    private void insert(Connection connection, List<QueuedDiff> diffs, Map<UUID, Integer> uids, Runnable executing)
+            throws SQLException, BusyException {
+        List<Object> values = new ArrayList<>();
+        for (QueuedDiff queued : diffs) {
+            queued.encode();
+            InvDiffRecord diff = queued.record;
+            long blobid = getBlobId(connection, queued.blob, diff.snowflake());
+            // A known player's uid is resolved once per flush; an unknown one is retried on
+            // every row, as before, and still inserts the row with uid -1.
+            Integer uid = uids.get(diff.uuid());
+            if (uid == null) {
+                uid = sql.getUserManager().getUID("$" + diff.uuid(), false);
+                if (uid > 0) {
+                    uids.put(diff.uuid(), uid);
+                }
+            }
+            Collections.addAll(values, diff.snowflake(), uid, diff.slot(), diff.qty() >= 0 ? diff.qty() : null,
+                    blobid >= 0 ? blobid : null, queued.damage);
+        }
+        String stmt = "INSERT INTO " + Table.AUXPROTECT_INVDIFF + " (time, uid, slot, qty, blobid, damage) VALUES "
+                + String.join(",", Collections.nCopies(diffs.size(), "(?,?,?,?,?,?)"));
+        executing.run();
+        sql.execute(connection, stmt, values.toArray());
     }
 
     public DiffInventoryRecord getContentsAt(int uid, final long time) throws SQLException, BusyException, IOException, ClassNotFoundException {
@@ -436,14 +464,13 @@ public class InvDiffManager extends BlobManager {
             }
 
             ItemStack item = output.get(i);
+            int baseAmount = item == null ? 1 : item.getAmount();
             if (state.blob() != null) {
                 item = InvSerialization.toItemStack(state.blob());
             }
             if (item != null) {
-                if (state.qty() != null) {
-                    item.setAmount(InvDiffReconstruction.resolveAmount(state.qty(), item.getAmount()));
-                }
-                plugin.debug("setting slot " + i + " to " + state.qty());
+                item.setAmount(InvDiffReconstruction.resolveAmount(state, baseAmount));
+                plugin.debug("setting slot " + i + " to " + item.getAmount());
                 if (state.damage() != null && item.getItemMeta() instanceof Damageable meta) {
                     meta.setDamage(state.damage());
                     item.setItemMeta(meta);
@@ -451,7 +478,7 @@ public class InvDiffManager extends BlobManager {
             }
             output.set(i, item);
         }
-        return new DiffInventoryRecord(base.time() / Snowflake.COUNTER_FACTOR, numberOfDifferences.get(), listToPlayerInv(output, inv.exp()));
+        return new DiffInventoryRecord(base.time() / Snowflake.COUNTER_FACTOR, numberOfDifferences.get(), listToPlayerInv(output, inv.exp(), inv.extra().length));
     }
 
     /**
@@ -483,6 +510,39 @@ public class InvDiffManager extends BlobManager {
             return stream.readAllBytes();
         } catch (IOException e) {
             throw new SQLException("Failed to read " + label + " blob", e);
+        }
+    }
+
+    /**
+     * A difference waiting to be written, with its item encoded once so a retry writes the same row.
+     */
+    static final class QueuedDiff {
+        private final InvDiffRecord record;
+        private final QueueWriter.State state = new QueueWriter.State();
+        private boolean encoded;
+        private byte[] blob;
+        private Integer damage;
+
+        QueuedDiff(InvDiffRecord record) {
+            this.record = record;
+        }
+
+        private void encode() {
+            if (encoded) return;
+            ItemStack item = record.item();
+            if (record.qty() != 0 && item != null) {
+                if (damage == null && item.getItemMeta() instanceof Damageable meta) {
+                    damage = meta.getDamage();
+                    meta.setDamage(0);
+                    item.setItemMeta(meta);
+                }
+                try {
+                    blob = InvSerialization.toByteArraySingle(item);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+            encoded = true;
         }
     }
 

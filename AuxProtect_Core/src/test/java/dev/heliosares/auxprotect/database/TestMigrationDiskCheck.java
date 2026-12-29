@@ -5,6 +5,8 @@ import org.junit.After;
 import org.junit.Test;
 
 import java.io.File;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.Locale;
 
 import static org.junit.Assert.assertEquals;
@@ -68,13 +70,9 @@ public class TestMigrationDiskCheck {
         File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
         MigrationManager.freeSpaceOverride = f -> 0L;
         Exception e = assertThrows(Exception.class, () -> TestMigration.open(file));
-        boolean found = false;
-        for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t.getMessage() != null && t.getMessage().contains("Not enough free disk space to upgrade the database")) {
-                found = true;
-            }
-        }
-        assertTrue("refusal message in cause chain", found);
+        StartRefusedException refused = StartRefusedException.in(e);
+        assertNotNull("a refusal in the cause chain", refused);
+        assertTrue(refused.getMessage(), refused.getMessage().contains("Not enough free disk space to upgrade the database"));
         assertEquals(15, TestMigration.readVersion(file));
         assertEquals(0, TestMigration.backupFiles(file).length);
     }
@@ -88,23 +86,46 @@ public class TestMigrationDiskCheck {
         }
     }
 
+    private static long databaseBytes(File file) throws Exception {
+        try (Connection connection = TestMigration.openConnection(file)) {
+            return MigrationManager.databaseBytes(connection);
+        }
+    }
+
+    @Test
+    public void upgrade_largeWriteAheadLog_isNotCounted() throws Exception {
+        File file = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
+        // The open connection keeps the log, which holds the same pages many times over.
+        try (Connection holder = TestMigration.openConnection(file); Statement statement = holder.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+            statement.execute("PRAGMA wal_autocheckpoint=0");
+            for (int i = 0; i < 40; i++) statement.execute("PRAGMA user_version=" + i);
+            assertTrue("setup: the log must be there", new File(file.getPath() + "-wal").length() > 40 * 4096);
+            long bytes = MigrationManager.databaseBytes(holder);
+            MigrationManager.freeSpaceOverride = f -> bytes * 5;
+            try (TestPlugin ignored = TestMigration.open(file)) {
+                assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(file));
+            }
+        }
+    }
+
     @Test
     public void upgrade_requirementFollowsBackupSetting() throws Exception {
         File skip = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        long dbSkip = skip.length() + new File(skip.getPath() + "-wal").length();
+        long dbSkip = databaseBytes(skip);
         MigrationManager.freeSpaceOverride = f -> dbSkip * 4;
         try (TestPlugin ignored = new TestPlugin(null, null, null, skip, null, null, "SkipMigrationBackup: true\n")) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(skip));
         }
 
         File four = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        long db4 = four.length() + new File(four.getPath() + "-wal").length();
+        long db4 = databaseBytes(four);
         MigrationManager.freeSpaceOverride = f -> db4 * 4;
         assertThrows(Exception.class, () -> TestMigration.open(four));
         assertEquals(15, TestMigration.readVersion(four));
 
         File five = new MigrationFixtures(MigrationFixtures.newDirectory()).v15();
-        long db5 = five.length() + new File(five.getPath() + "-wal").length();
+        long db5 = databaseBytes(five);
         MigrationManager.freeSpaceOverride = f -> db5 * 5;
         try (TestPlugin ignored = TestMigration.open(five)) {
             assertEquals(MigrationManager.TARGET_DB_VERSION, TestMigration.readVersion(five));

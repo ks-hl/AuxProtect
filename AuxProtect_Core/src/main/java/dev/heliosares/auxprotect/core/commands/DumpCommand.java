@@ -33,9 +33,9 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -264,7 +264,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         }
 
         heading(trace, "Error log");
-        String errorLog = tailStackLog(plugin.getStackLog());
+        String errorLog = plugin.getStackLog();
         trace.append(errorLog);
         if (!errorLog.isEmpty() && !errorLog.endsWith("\n")) {
             trace.append("\n");
@@ -502,6 +502,8 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     private static Collection<String> secretValues(IAuxProtect plugin) {
         List<String> values = new ArrayList<>();
         collectSecretValues(plugin, "", values);
+        // Longest first: a short value inside a longer one would leave the rest of it readable.
+        values.sort(Comparator.comparingInt(String::length).reversed());
         return values;
     }
 
@@ -526,7 +528,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
             return;
         }
         if (shouldRedact(parent)) {
-            Object value = plugin.getAPConfig().getConfig().get(parent);
+            Object value = plugin.getAPConfig().getConfig().get(parent).orElse(null);
             if (value != null && !isShippedPlaceholder(value.toString())) {
                 out.add(value.toString());
             }
@@ -534,28 +536,12 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
     }
 
     private static boolean mysqlInUse(IAuxProtect plugin) {
-        return String.valueOf(plugin.getAPConfig().getConfig().get("MySQL.use")).equalsIgnoreCase("true");
+        return plugin.getAPConfig().getConfig().get("MySQL.use").map(String::valueOf).orElse("").equalsIgnoreCase("true");
     }
 
     private static boolean isShippedPlaceholder(String value) {
         return value.equalsIgnoreCase("localhost") || value.equalsIgnoreCase("database")
                 || value.equalsIgnoreCase("username") || value.equalsIgnoreCase("password");
-    }
-
-    private static String tailStackLog(String stackLog) {
-        if (stackLog == null || stackLog.isEmpty()) {
-            return "";
-        }
-        String[] lines = stackLog.split("\\R", -1);
-        int count = lines.length;
-        if (count > 0 && lines[count - 1].isEmpty()) {
-            count--;
-        }
-        if (count <= 500) {
-            return stackLog;
-        }
-        return "(" + (count - 500) + " earlier lines omitted)\n"
-                + String.join("\n", Arrays.copyOfRange(lines, count - 500, count));
     }
 
     private static boolean shouldRedact(String path) {
@@ -621,7 +607,7 @@ public class DumpCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P
         boolean stats = args[0].equalsIgnoreCase("stats");
         if (!stats) {
             for (int i = 1; i < args.length; i++) {
-                switch (args[i].toLowerCase()) {
+                switch (args[i].toLowerCase(Locale.ROOT)) {
                     case "chat" -> chat = true;
                     case "simple" -> simple = true;
                     case "config" -> config = true;

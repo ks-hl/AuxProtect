@@ -1,7 +1,21 @@
 package dev.heliosares.auxprotect.core;
 
+import dev.heliosares.auxprotect.core.commands.APCommand;
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import dev.heliosares.auxprotect.utils.yaml.YamlConfig;
+import org.junit.Before;
 import org.junit.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -107,6 +121,135 @@ public class TestAPConfig {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, config)) {
             assertEquals(-1L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
             assertTrue(plugin.getAPConfig().isAutoPurgePerTable());
+        }
+    }
+
+    /**
+     * Records warnings; static because the config is loaded in the super constructor.
+     */
+    private static class WarningPlugin extends TestPlugin {
+        static final List<String> WARNINGS = new CopyOnWriteArrayList<>();
+
+        WarningPlugin(String config) throws Exception {
+            super(null, null, null, null, null, null, config);
+        }
+
+        @Override
+        public void warning(String msg) {
+            WARNINGS.add(msg);
+            super.warning(msg);
+        }
+    }
+
+    @Before
+    public void clearWarnings() {
+        WarningPlugin.WARNINGS.clear();
+    }
+
+    @Test
+    public void autoPurge_unreadablePeriodicity_warnsAndUsesThreeDays() throws Exception {
+        try (TestPlugin plugin = new WarningPlugin("AutoPurge:\n  Enabled: true\n  default: 90d\n  periodicity: often\n")) {
+            assertEquals(3 * 86_400_000L, plugin.getAPConfig().getAutoPurgePeriodicity());
+            assertTrue(WarningPlugin.WARNINGS.toString(),
+                    WarningPlugin.WARNINGS.contains("AutoPurge.periodicity 'often' is not a valid time; using 3d."));
+        }
+    }
+
+    @Test
+    public void autoPurge_unreadableInterval_warnsWithoutALanguageKey() throws Exception {
+        Language.unloadForTests();
+        try (TestPlugin plugin = new WarningPlugin("AutoPurge:\n  Enabled: true\n  default: 9x\n  periodicity: 3d\n")) {
+            assertEquals(-1L, plugin.getAPConfig().getAutoPurgeDefaultInterval());
+            List<String> lines = WarningPlugin.WARNINGS.stream().filter(w -> w.contains("9x")).toList();
+            assertEquals(lines.toString(), 1, lines.size());
+            assertFalse(lines.toString(), lines.get(0).toLowerCase(Locale.ROOT).contains("invalid"));
+        }
+    }
+
+    private static void reload(TestPlugin plugin, TestPlugin.TestSender sender) {
+        ap(plugin, sender, "reload");
+    }
+
+    private static void ap(TestPlugin plugin, TestPlugin.TestSender sender, String... args) {
+        new APCommand<Object, IAuxProtect, TestPlugin.TestSender>(plugin, "auxprotect", "ap").onCommand(sender, "ap", args);
+    }
+
+    @Test
+    public void reload_brokenConfig_tellsTheSenderAndKeepsTheSettings() throws Exception {
+        try (TestPlugin plugin = new WarningPlugin("Actions:\n  pos:\n    Interval: 1234\n")) {
+            WarningPlugin.WARNINGS.clear();
+            Files.writeString(new File(plugin.getDataFolder(), "config.yml").toPath(),
+                    "Actions:\n  pos:\n    Interval: 99\nMySQL:\n  password: 'hunter2' x\n");
+            TestPlugin.TestSender sender = new TestPlugin.TestSender(false, UUID.randomUUID(), Set.of("auxprotect.admin", "auxprotect.command"));
+            reload(plugin, sender);
+
+            String said = String.join("\n", sender.getMessages());
+            assertEquals(said, 1, sender.getMessages().size());
+            assertTrue(said, said.contains("config.yml has a syntax error on line 5: "));
+            assertFalse(said, said.contains("hunter2"));
+            assertFalse(said, said.contains("disabled"));
+            assertEquals(1, WarningPlugin.WARNINGS.size());
+            assertFalse(WarningPlugin.WARNINGS.toString(), WarningPlugin.WARNINGS.toString().contains("hunter2"));
+            assertEquals(1234L, plugin.getAPConfig().getPosInterval());
+        }
+    }
+
+    private static TestPlugin.TestSender admin() {
+        return new TestPlugin.TestSender(false, UUID.randomUUID(), Set.of("auxprotect.admin"));
+    }
+
+    @Test
+    public void debug_editNotReloadedYet_staysInTheFile() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "SkipRowCount: false\n")) {
+            File file = new File(plugin.getDataFolder(), "config.yml");
+            Files.writeString(file.toPath(), Files.readString(file.toPath()).replace("SkipRowCount: false", "SkipRowCount: true"));
+            ap(plugin, admin(), "debug", "3");
+
+            YamlConfig stored = new YamlConfig(file, null).load();
+            assertEquals(true, stored.getBoolean("SkipRowCount").orElse(null));
+            assertEquals(3, (int) stored.getInt("debug").orElse(-1));
+            assertEquals(3, plugin.getAPConfig().getDebug());
+            assertFalse("the edit is not applied before a reload", plugin.getAPConfig().isSkipRowCount());
+        }
+    }
+
+    @Test
+    public void debug_brokenFile_isLeftAloneAndReported() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "")) {
+            File file = new File(plugin.getDataFolder(), "config.yml");
+            Files.writeString(file.toPath(), "a: 'hunter2' x\n");
+            TestPlugin.TestSender sender = admin();
+            ap(plugin, sender, "debug", "3");
+
+            assertEquals("a: 'hunter2' x\n", Files.readString(file.toPath()));
+            assertEquals(0, plugin.getAPConfig().getDebug());
+            assertEquals(1, sender.getMessages().size());
+            assertTrue(sender.getMessages().get(0), sender.getMessages().get(0).contains("syntax error on line 1"));
+        }
+    }
+
+    @Test
+    public void reload_changedLang_isUsed() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null, "lang: en-us\n") {
+            @Override
+            public String getCommandAlias() {
+                return "ap";
+            }
+
+            @Override
+            public InputStream getResource(String name) {
+                return new ByteArrayInputStream("color: {p: '9', s: 'f', t: '7'}\n".getBytes(StandardCharsets.UTF_8));
+            }
+        }) {
+            Language.load(plugin);
+            assertEquals("en-us", Language.getLocale());
+            Files.writeString(new File(plugin.getDataFolder(), "lang/xx-yy.yml").toPath(), "command:\n  purge:\n    vacuum: Changed\n");
+            Files.writeString(new File(plugin.getDataFolder(), "config.yml").toPath(), "lang: xx-yy\n");
+            reload(plugin, admin());
+            assertEquals("xx-yy", Language.getLocale());
+            assertEquals("Changed", Language.L.COMMAND__PURGE__VACUUM.translate());
+        } finally {
+            Language.unloadForTests();
         }
     }
 }

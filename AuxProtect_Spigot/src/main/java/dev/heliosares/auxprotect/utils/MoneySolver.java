@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -55,7 +56,7 @@ public class MoneySolver extends ChartRenderer {
                 }
                 try {
                     double multiplier = 1;
-                    String parse = result.getData().replaceAll("[^\\d.]", "").toLowerCase();
+                    String parse = result.getData().replaceAll("[^\\d.]", "").toLowerCase(Locale.ROOT);
                     if (parse.endsWith("k")) {
                         multiplier = 1000;
                         parse = parse.substring(0, parse.length() - 1);

@@ -25,6 +25,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -130,33 +131,37 @@ public class Parameters implements Cloneable {
         String userstr = null;
         for (int i = 1; i < args.length; i++) {
             String line = args[i];
+            if (line.isEmpty()) continue; // two spaces in a row
             if (!sessionIpPermitted && line.regionMatches(true, 0, "target:", 0, 7)) {
                 rejectIpTarget(line.substring(7));
             }
             if (line.startsWith("#")) {
-                Flag flag = null;
+                Flag flag;
                 try {
-                    String flagName = line.toUpperCase().substring(1).replaceAll("-", "_");
+                    String flagName = line.toUpperCase(Locale.ROOT).substring(1).replaceAll("-", "_");
                     flag = Flag.valueOf(flagName);
-                } catch (Exception ignored) {
+                } catch (IllegalArgumentException e) {
+                    throw new ParseException(L.INVALID_PARAMETER, line);
                 }
-                if (flag != null) {
-                    if (!flag.hasPermission(sender)) {
-                        throw new ParseException(Language.L.NO_PERMISSION_FLAG);
-                    }
-                    if (!flag.isEnabled()) {
-                        throw new ParseException(Language.L.ACTION_DISABLED);
-                    }
-                    if (flag == Flag.ONLY_USER2 && parameters.table != Table.AUXPROTECT_TRANSACTIONS) {
-                        throw new ParseException(Language.L.COMMAND__LOOKUP__WRONG_FLAG, flag.toString().toLowerCase(), parameters.table);
-                    }
-                    parameters.flags.add(flag);
-                    continue;
+                if (!flag.hasPermission(sender)) {
+                    throw new ParseException(Language.L.NO_PERMISSION_FLAG);
                 }
+                if (!flag.isEnabled()) {
+                    throw new ParseException(Language.L.ACTION_DISABLED);
+                }
+                if (flag == Flag.ONLY_USER2 && parameters.table != Table.AUXPROTECT_TRANSACTIONS) {
+                    throw new ParseException(Language.L.COMMAND__LOOKUP__WRONG_FLAG, flag.toString().toLowerCase(Locale.ROOT), parameters.table);
+                }
+                parameters.flags.add(flag);
+                continue;
             }
-            String[] split = line.split(":");
+            // Only the first colon separates: a value may hold more of them.
+            String[] split = line.split(":", 2);
+            if (split.length < 2 || split[0].isEmpty() || split[1].isEmpty()) {
+                throw new ParseException(L.INVALID_PARAMETER, line);
+            }
 
-            String token = split[0].toLowerCase();
+            String token = split[0].toLowerCase(Locale.ROOT);
             token = replaceAlias(token, "a", "action");
             token = replaceAlias(token, "t", "time");
             token = replaceAlias(token, "u", "user");
@@ -165,79 +170,76 @@ public class Parameters implements Cloneable {
             token = replaceAlias(token, "a", "action");
             token = replaceAlias(token, "g", "group");
 
-            if (split.length == 2) {
-                String param = split[1];
-                count++;
-                switch (token) {
-                    case "user" -> {
-                        parameters.user(param);
-                        userstr = userstr == null ? param : userstr + "," + param;
-                    }
-                    case "target" -> targetstr = param;
-                    case "data" -> datastr = param;
-                    case "action" -> parameters.action(sender, param);
-                    case "before" -> parameters.time(param, true);
-                    case "after" -> parameters.time(param, false);
-                    case "time" -> parameters.time(param);
-                    case "radius" -> {
-                        if (sender == null)
-                            throw new ParseException(L.NOTPLAYERERROR);
-                        if (sender.getPlatform().getLevel() != PlatformType.Level.SERVER)
-                            throw new ParseException(L.INVALID_PARAMETER, line);
-                        if (sender instanceof PositionedSender positionedSender) {
-                            try {
-                                parameters.setLocation(
-                                        positionedSender.getLocation().getWorld(),
-                                        positionedSender.getLocation().getBlockX(),
-                                        positionedSender.getLocation().getBlockY(),
-                                        positionedSender.getLocation().getBlockZ()
-                                );
-                            } catch (NotPlayerException e) {
-                                throw new ParseException(L.NOTPLAYERERROR);
-                            }
-                            parameters.radius(param);
-                        } else {
-                            throw new ParseException(L.NOTPLAYERERROR);
-                        }
-                    }
-                    case "world" -> parameters.world(param);
-                    case "rating" -> {
-                        for (String str : param.split(",")) {
-                            try {
-                                parameters.ratings.add(Short.parseShort(str));
-                            } catch (NumberFormatException e) {
-                                throw new ParseException(L.INVALID_PARAMETER, line);
-                            }
-                        }
-                    }
-                    case "db" -> {
-                        if (!APPermission.ADMIN.hasPermission(sender)) {
-                            throw new ParseException(L.NO_PERMISSION);
-                        }
-                        try {
-                            parameters.table = Table.valueOf(param.toUpperCase());
-                        } catch (Exception e) {
-                            throw new ParseException(L.INVALID_PARAMETER, line);
-                        }
-                    }
-                    case "group" -> {
-                        if (!APPermission.LOOKUP_GROUP.hasPermission(sender)) {
-                            throw new ParseException(L.NO_PERMISSION);
-                        }
-                        double groupRange = 0;
-                        try {
-                            groupRange = Double.parseDouble(param);
-                        } catch (NumberFormatException ignored) {
-                        }
-                        if (groupRange <= 0) {
-                            throw new ParseException(L.INVALID_PARAMETER, line);
-                        }
-                        parameters.group(groupRange);
-                    }
-                    default -> throw new ParseException(L.INVALID_PARAMETER, line);
+            String param = split[1];
+            count++;
+            switch (token) {
+                case "user" -> {
+                    parameters.user(param);
+                    userstr = userstr == null ? param : userstr + "," + param;
                 }
+                case "target" -> targetstr = param;
+                case "data" -> datastr = param;
+                case "action" -> parameters.action(sender, param);
+                case "before" -> parameters.time(param, true);
+                case "after" -> parameters.time(param, false);
+                case "time" -> parameters.time(param);
+                case "radius" -> {
+                    if (sender == null)
+                        throw new ParseException(L.NOTPLAYERERROR);
+                    if (sender.getPlatform().getLevel() != PlatformType.Level.SERVER)
+                        throw new ParseException(L.INVALID_PARAMETER, line);
+                    if (sender instanceof PositionedSender positionedSender) {
+                        try {
+                            parameters.setLocation(
+                                    positionedSender.getLocation().getWorld(),
+                                    positionedSender.getLocation().getBlockX(),
+                                    positionedSender.getLocation().getBlockY(),
+                                    positionedSender.getLocation().getBlockZ()
+                            );
+                        } catch (NotPlayerException e) {
+                            throw new ParseException(L.NOTPLAYERERROR);
+                        }
+                        parameters.radius(param);
+                    } else {
+                        throw new ParseException(L.NOTPLAYERERROR);
+                    }
+                }
+                case "world" -> parameters.world(param);
+                case "rating" -> {
+                    for (String str : param.split(",")) {
+                        try {
+                            parameters.ratings.add(Short.parseShort(str));
+                        } catch (NumberFormatException e) {
+                            throw new ParseException(L.INVALID_PARAMETER, line);
+                        }
+                    }
+                }
+                case "db" -> {
+                    if (!APPermission.ADMIN.hasPermission(sender)) {
+                        throw new ParseException(L.NO_PERMISSION);
+                    }
+                    try {
+                        parameters.table = Table.valueOf(param.toUpperCase(Locale.ROOT));
+                    } catch (Exception e) {
+                        throw new ParseException(L.INVALID_PARAMETER, line);
+                    }
+                }
+                case "group" -> {
+                    if (!APPermission.LOOKUP_GROUP.hasPermission(sender)) {
+                        throw new ParseException(L.NO_PERMISSION);
+                    }
+                    double groupRange = 0;
+                    try {
+                        groupRange = Double.parseDouble(param);
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (groupRange <= 0) {
+                        throw new ParseException(L.INVALID_PARAMETER, line);
+                    }
+                    parameters.group(groupRange);
+                }
+                default -> throw new ParseException(L.INVALID_PARAMETER, line);
             }
-
         }
         if (count < 1) {
             throw new ParseException(Language.L.INVALID_NOTENOUGH);
@@ -260,7 +262,7 @@ public class Parameters implements Cloneable {
                 boolean permittedAny = false;
                 for (EntryAction action : EntryAction.values()) {
                     if (action.getTable() != Table.AUXPROTECT_MAIN) continue;
-                    if (APPermission.LOOKUP_ACTION.dot(action.toString().toLowerCase()).hasPermission(sender)) {
+                    if (APPermission.LOOKUP_ACTION.dot(action.toString().toLowerCase(Locale.ROOT)).hasPermission(sender)) {
                         permittedAny = true;
                     } else {
                         parameters.excludedActionIds.add(action.id);
@@ -281,7 +283,7 @@ public class Parameters implements Cloneable {
             parameters.combineUserTarget();
         }
         if ((!parameters.datas.isEmpty() || !parameters.targets.isEmpty()) && (parameters.actions.contains(EntryAction.SESSION.id) || parameters.actions.contains(EntryAction.SESSION.idPos))) {
-            if (!APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase()).dot("ip").hasPermission(sender)) {
+            if (!APPermission.LOOKUP_ACTION.dot(EntryAction.SESSION.toString().toLowerCase(Locale.ROOT)).dot("ip").hasPermission(sender)) {
                 throw new ParseException(Language.L.COMMAND__LOOKUP__ACTION_NONE);
             }
         }
@@ -306,7 +308,7 @@ public class Parameters implements Cloneable {
         }
         if (parameters.hasFlag(Flag.PLAYBACK)) {
             if (plugin.getPlatform().getLevel() != PlatformType.Level.SERVER || sender == null)
-                throw new ParseException(L.INVALID_PARAMETER, "#" + Flag.PLAYBACK.toString().toLowerCase());
+                throw new ParseException(L.INVALID_PARAMETER, "#" + Flag.PLAYBACK.toString().toLowerCase(Locale.ROOT));
             parameters.actions.clear();
             parameters.excludedActionIds.clear();
             parameters.actions.add(EntryAction.TP.id);
@@ -696,8 +698,8 @@ public class Parameters implements Cloneable {
             param = param.substring(1);
         }
         for (String str : param.split(",")) {
-            int wid = plugin.getSqlManager().getWID(str);
-            if (wid <= 0) {
+            int wid = plugin.getSqlManager().getLookupWID(str);
+            if (wid < 0) {
                 throw new ParseException(Language.L.COMMAND__LOOKUP__UNKNOWN_WORLD, str);
             }
             worlds.add(wid);
@@ -834,7 +836,7 @@ public class Parameters implements Cloneable {
     }
 
     public Parameters addWorld(String world) throws ParseException {
-        int wid = plugin.getSqlManager().getWID(world);
+        int wid = plugin.getSqlManager().getLookupWID(world);
         if (wid < 0) throw new ParseException(L.COMMAND__LOOKUP__UNKNOWN_WORLD);
         this.worlds.add(wid);
         return this;
@@ -866,7 +868,7 @@ public class Parameters implements Cloneable {
     }
 
     public Parameters setLocation(String world, int x, int y, int z) throws ParseException {
-        int wid = plugin.getSqlManager().getWID(world);
+        int wid = plugin.getSqlManager().getLookupWID(world);
         if (wid < 0) throw new ParseException(L.COMMAND__LOOKUP__UNKNOWN_WORLD);
         this.world = wid;
         this.x = x;
@@ -1127,7 +1129,7 @@ public class Parameters implements Cloneable {
         clone.negateWorld = negateWorld;
 
         clone.after = after;
-        clone.before = Long.MAX_VALUE;
+        clone.before = before;
         clone.table = table;
 
         clone.groupRange = groupRange;

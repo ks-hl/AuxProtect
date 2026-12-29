@@ -9,8 +9,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 import static dev.heliosares.auxprotect.database.Table.Characteristic.ACTION_ID;
 import static dev.heliosares.auxprotect.database.Table.Characteristic.AP_ENTRIES;
@@ -40,7 +41,7 @@ public enum Table {
     AUXPROTECT_INVDIFF(BLOB_ID), AUXPROTECT_UIDS, AUXPROTECT_WORLDS, AUXPROTECT_API_ACTIONS, AUXPROTECT_VERSION, AUXPROTECT_MIGRATION_TASKS, AUXPROTECT_INVBLOB, AUXPROTECT_LASTS, AUXPROTECT_INVDIFFBLOB, AUXPROTECT_USERDATA_PENDINV, AUXPROTECT_TRANSACTIONS_BLOB, AUXPROTECT_ENUM_IDS, AUXPROTECT_USERDATA_SETTINGS;
 
     public static final long MIN_PURGE_INTERVAL = 1000L * 60L * 60L * 24L * 14L;
-    final ConcurrentLinkedQueue<DbEntry> queue = new ConcurrentLinkedQueue<>();
+    final ConcurrentLinkedDeque<DbEntry> queue = new ConcurrentLinkedDeque<>();
     private final Set<Characteristic> characteristics;
     private final Set<Integer> usedids = new HashSet<>();
     private long autopurgeinterval;
@@ -66,8 +67,8 @@ public enum Table {
 
     @Override
     public String toString() {
-        if (SQLManager.getInstance() == null) return super.toString().toLowerCase();
-        return SQLManager.getInstance().getTablePrefix() + super.toString().toLowerCase();
+        if (SQLManager.getInstance() == null) return super.toString().toLowerCase(Locale.ROOT);
+        return SQLManager.getInstance().getTablePrefix() + super.toString().toLowerCase(Locale.ROOT);
     }
 
     public boolean exists(IAuxProtect plugin) {
@@ -208,8 +209,8 @@ public enum Table {
 
         if (this == AUXPROTECT_TRANSACTIONS) {
             map.put("quantity", "SMALLINT");
-            map.put("cost", "DECIMAL(12,3)");
-            map.put("balance", "DECIMAL(15,3)");
+            map.put("cost", "DECIMAL(18,3)");
+            map.put("balance", "DECIMAL(18,3)");
             map.put("target_id2", "INTEGER");
         }
 
@@ -307,7 +308,7 @@ public enum Table {
     }
 
     public String getName() {
-        return super.toString().toLowerCase();
+        return super.toString().toLowerCase(Locale.ROOT);
     }
 
     public long getAutoPurgeInterval() {

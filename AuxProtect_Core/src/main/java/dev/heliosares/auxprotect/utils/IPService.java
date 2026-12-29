@@ -19,6 +19,8 @@ public class IPService {
 
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
 
             if (conn.getResponseCode() != 200) throw new IOException();
 

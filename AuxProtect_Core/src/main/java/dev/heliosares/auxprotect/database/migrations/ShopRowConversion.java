@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -153,7 +154,7 @@ public final class ShopRowConversion {
                         }
                         long other = 0;
                         if (p.otherParty() != null) {
-                            String key = p.otherParty().toLowerCase();
+                            String key = p.otherParty().toLowerCase(Locale.ROOT);
                             Long cached = players.get(key);
                             if (cached == null) {
                                 cached = findPlayer(connection, longterm, uids, p.otherParty());

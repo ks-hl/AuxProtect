@@ -9,6 +9,7 @@ import dev.heliosares.auxprotect.utils.BidiMapCache;
 import dev.kshl.kshlib.concurrent.ConcurrentArrayList;
 import dev.kshl.kshlib.exceptions.BusyException;
 import dev.kshl.kshlib.function.ConnectionFunction;
+import jakarta.annotation.Nullable;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -69,6 +70,21 @@ public class LookupManager {
      * The SELECT {@link #lookup(Parameters)} runs for a request, without the legacy expansion.
      */
     private String lookupStatement(Parameters param, String[] sqlstmts) {
+        return lookupStatement(param, sqlstmts, SQLManager.MAX_LOOKUP_SIZE + 1);
+    }
+
+    /**
+     * Finds the newest row that matches, or returns null when none does.
+     */
+    @Nullable
+    public DbEntry newest(Parameters param) throws LookupException {
+        String[] sqlstmts = param.toSQL(plugin);
+        List<DbEntry> rows = lookup(param.getTable(), lookupStatement(param, sqlstmts, 1),
+                new ArrayList<>(Arrays.asList(sqlstmts).subList(1, sqlstmts.length)));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private String lookupStatement(Parameters param, String[] sqlstmts, int limit) {
         String stmt = "SELECT * FROM " + param.getTable().toString();
         if (!param.getActions().isEmpty() && plugin.getAPConfig().isIndexing()) {
             Table.Index index = null;
@@ -84,7 +100,7 @@ public class LookupManager {
         if (sqlstmts[0].length() > 1) {
             stmt += " WHERE " + sqlstmts[0];
         }
-        stmt += " ORDER BY time DESC LIMIT " + (SQLManager.MAX_LOOKUP_SIZE + 1) + ";";
+        stmt += " ORDER BY time DESC LIMIT " + limit + ";";
         return stmt;
     }
 

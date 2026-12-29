@@ -8,6 +8,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDispenseLootEvent;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Locale;
+
 /**
  * Logs loot dispensed by blocks; registered only on servers that have the event.
  */
@@ -26,7 +28,7 @@ public class LootDispenseListener implements Listener {
                     EntryAction.DROP,
                     false,
                     e.getBlock().getLocation(),
-                    loot.getType().toString().toLowerCase(),
+                    loot.getType().toString().toLowerCase(Locale.ROOT),
                     "",
                     loot
             );

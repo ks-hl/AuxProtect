@@ -47,6 +47,11 @@ public final class TableCopier {
     private static final Set<String> KEYED_BY_UID = Set.of("auxprotect_userdata_pendinv", "auxprotect_invdiff",
             "auxprotect_userdata_settings");
 
+    /**
+     * Unused columns of old databases that are left behind: base table name to lower-case column names.
+     */
+    private static final Map<String, Set<String>> DROPPED_COLUMNS = Map.of("auxprotect_inventory", Set.of("hasblob"));
+
     private TableCopier() {
     }
 
@@ -197,6 +202,29 @@ public final class TableCopier {
     }
 
     /**
+     * The columns of a source table to copy, in table order, without the dropped ones.
+     */
+    private static List<String> columnsToCopy(Connection src, String source, String base) throws SQLException {
+        Set<String> dropped = DROPPED_COLUMNS.getOrDefault(base, Set.of());
+        return columns(src, source).stream().filter(name -> !dropped.contains(name.toLowerCase(Locale.ROOT))).toList();
+    }
+
+    /**
+     * Lists the columns copyAll could not copy, as {@code table.column}, over every table it would copy.
+     */
+    public static List<String> unknownColumns(Connection src, String srcPrefix, Connection dst, String dstPrefix) throws SQLException {
+        List<String> unknown = new ArrayList<>();
+        for (TablePair pair : selectTables(src, srcPrefix, dst, dstPrefix, Set.of(), base -> {
+        })) {
+            Set<String> known = destinationColumns(dst, pair.target());
+            for (String name : columnsToCopy(src, pair.source(), pair.base())) {
+                if (!known.contains(name.toLowerCase(Locale.ROOT))) unknown.add(pair.base() + "." + name);
+            }
+        }
+        return unknown;
+    }
+
+    /**
      * Counts the rows of the tables copyAll would copy with the same arguments.
      *
      * @return the sum of the row counts of the source tables that exist in the destination
@@ -320,7 +348,14 @@ public final class TableCopier {
         boolean raised = streamsRows(src) && setNetWriteTimeout(src, String.valueOf(STREAMING_WRITE_TIMEOUT_SECONDS), base);
         try {
             Set<String> destinationColumns = destinationColumns(dst, target);
-            List<String> columnNames = new ArrayList<>();
+            List<String> columnNames = columnsToCopy(src, source, base);
+            for (String name : columnNames) {
+                requireSafeIdentifier(name);
+                if (!destinationColumns.contains(name.toLowerCase(Locale.ROOT))) {
+                    throw new SQLException("Column " + name + " of " + base
+                            + " does not exist in the destination.");
+                }
+            }
             List<Boolean> binaryColumns = new ArrayList<>();
             List<Boolean> uidColumns = new ArrayList<>();
             int uidIndex = -1;
@@ -328,19 +363,12 @@ public final class TableCopier {
 
             long rows = 0;
             try (Statement select = createSourceStatement(src, batchSize)) {
-                try (ResultSet rs = select.executeQuery("SELECT * FROM " + source)) {
+                try (ResultSet rs = select.executeQuery("SELECT " + String.join(", ", columnNames) + " FROM " + source)) {
                     ResultSetMetaData meta = rs.getMetaData();
                     int columnCount = meta.getColumnCount();
                     for (int i = 1; i <= columnCount; i++) {
-                        String name = meta.getColumnLabel(i);
-                        requireSafeIdentifier(name);
-                        if (!destinationColumns.contains(name.toLowerCase(Locale.ROOT))) {
-                            throw new SQLException("Column " + name + " of " + base
-                                    + " does not exist in the destination.");
-                        }
-                        columnNames.add(name);
                         binaryColumns.add(isBinary(meta.getColumnType(i)));
-                        String lowerName = name.toLowerCase(Locale.ROOT);
+                        String lowerName = columnNames.get(i - 1).toLowerCase(Locale.ROOT);
                         if (lowerName.equals("uid")) uidIndex = i;
                         if (lowerName.equals("time")) timeIndex = i;
                         uidColumns.add(!uidMap.isEmpty() && (lowerName.equals("uid")
@@ -458,11 +486,17 @@ public final class TableCopier {
 
     private static Set<String> destinationColumns(Connection dst, String target) throws SQLException {
         Set<String> out = new HashSet<>();
-        try (Statement statement = dst.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT * FROM " + target + " WHERE 1=0")) {
+        for (String name : columns(dst, target)) out.add(name.toLowerCase(Locale.ROOT));
+        return out;
+    }
+
+    private static List<String> columns(Connection connection, String table) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT * FROM " + table + " WHERE 1=0")) {
             ResultSetMetaData meta = rs.getMetaData();
             for (int i = 1; i <= meta.getColumnCount(); i++) {
-                out.add(meta.getColumnLabel(i).toLowerCase(Locale.ROOT));
+                out.add(meta.getColumnLabel(i));
             }
         }
         return out;

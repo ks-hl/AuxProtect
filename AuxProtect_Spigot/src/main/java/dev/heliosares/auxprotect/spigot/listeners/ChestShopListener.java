@@ -11,6 +11,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Locale;
+
 public class ChestShopListener implements Listener {
     private final AuxProtectSpigot plugin;
 
@@ -21,8 +23,8 @@ public class ChestShopListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShopPostTransactionEvent(TransactionEvent e) {
         boolean state = e.getTransactionType() == TransactionType.BUY;
-        short qty = 0;
-        for (ItemStack i : e.getStock()) qty += (short) i.getAmount();
+        int qty = 0;
+        for (ItemStack i : e.getStock()) qty += i.getAmount();
         if (qty == 0) return;
 
         String buyerLabel = AuxProtectSpigot.getLabel(e.getClient());
@@ -30,6 +32,6 @@ public class ChestShopListener implements Listener {
         Economy econ = plugin.getEconomy();
         Double balance = econ == null ? null : econ.getBalance(e.getClient());
 
-        plugin.add(new TransactionEntry(buyerLabel, EntryAction.SHOP_CS, state, e.getSign().getLocation(), e.getStock()[0].getType().toString().toLowerCase(), "", qty, e.getExactPrice().doubleValue(), balance, e.getStock()[0], sellerLabel));
+        plugin.add(new TransactionEntry(buyerLabel, EntryAction.SHOP_CS, state, e.getSign().getLocation(), e.getStock()[0].getType().toString().toLowerCase(Locale.ROOT), "", TransactionEntry.toQuantity(qty), e.getExactPrice().doubleValue(), balance, e.getStock()[0], sellerLabel));
     }
 }

@@ -1,9 +1,11 @@
 package dev.heliosares.auxprotect.spigot.listeners;
 
+import com.gamingmesh.jobs.Jobs;
 import com.gamingmesh.jobs.api.JobsExpGainEvent;
 import com.gamingmesh.jobs.api.JobsPrePaymentEvent;
 import com.gamingmesh.jobs.container.CurrencyType;
 import com.gamingmesh.jobs.container.Job;
+import com.gamingmesh.jobs.container.JobsPlayer;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.JobsEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
@@ -23,7 +25,23 @@ public class JobsListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPay(JobsPrePaymentEvent e) {
-        logGain(e.getPlayer(), e.getJob(), CurrencyType.MONEY, e.getAmount());
+        logGain(e.getPlayer(), e.getJob(), CurrencyType.MONEY, getPaidAmount(e));
+    }
+
+    /**
+     * The money Jobs pays after its boosts; the event only holds the amount before them.
+     */
+    private static double getPaidAmount(JobsPrePaymentEvent e) {
+        try {
+            JobsPlayer jobsPlayer = Jobs.getPlayerManager().getJobsPlayer(e.getPlayer().getUniqueId());
+            if (jobsPlayer == null) return e.getAmount();
+            return Jobs.getPlayerManager()
+                    .getFinalBonus(jobsPlayer, e.getJob(), e.getEntity(), e.getLivingEntity())
+                    .getFinalAmount(CurrencyType.MONEY, e.getAmount());
+        } catch (RuntimeException | LinkageError ignored) {
+            // The amount before boosts is better than no row
+            return e.getAmount();
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

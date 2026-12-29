@@ -4,7 +4,6 @@ import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -13,8 +12,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A replacement keeps the new item's own count instead of inheriting the previous item's, and a
- * slot emptied to zero stays empty.
+ * A replacement stored without a count keeps the count the slot had, and a slot emptied to zero stays empty.
  */
 public class TestInvDiffReconstruction {
 
@@ -22,20 +20,57 @@ public class TestInvDiffReconstruction {
     private static final byte[] OTHER = "other".getBytes(StandardCharsets.UTF_8);
     private static final byte[] EMERALDS = "emerald".getBytes(StandardCharsets.UTF_8);
 
-    @Test
-    public void replacedItemKeepsItsOwnCount() {
-        // Newest first: 64 emeralds replace 64 diamonds, and the replacement row carries no qty.
-        List<InvDiffReconstruction.DiffRow> rows = List.of(
-                new InvDiffReconstruction.DiffRow(0, null, null, EMERALDS),
-                new InvDiffReconstruction.DiffRow(0, 64, null, DIAMONDS));
+    private static InvDiffReconstruction.SlotState slotZero(InvDiffReconstruction.DiffRow... newestFirst) {
+        return InvDiffReconstruction.reconstruct(List.of(newestFirst)).get(0);
+    }
 
-        Map<Integer, InvDiffReconstruction.SlotState> states = InvDiffReconstruction.reconstruct(rows);
-        InvDiffReconstruction.SlotState state = states.get(0);
+    @Test
+    public void swapWithoutCount_takesTheCountOfTheOlderRow() {
+        InvDiffReconstruction.SlotState state = slotZero(
+                new InvDiffReconstruction.DiffRow(0, null, 7, EMERALDS),
+                new InvDiffReconstruction.DiffRow(1, 9, null, OTHER),
+                new InvDiffReconstruction.DiffRow(0, 5, 3, DIAMONDS));
 
         assertArrayEquals("the newest row's item wins", EMERALDS, state.blob());
-        assertNull("the previous row's count must not be borrowed", state.qty());
-        assertEquals("the item keeps its own amount", 64,
-                InvDiffReconstruction.resolveAmount(state.qty(), 64));
+        assertEquals(7, (int) state.damage());
+        assertEquals(5, InvDiffReconstruction.resolveAmount(state, 64));
+    }
+
+    @Test
+    public void twoSwapsWithoutCount_takeTheLastKnownCount() {
+        InvDiffReconstruction.SlotState state = slotZero(
+                new InvDiffReconstruction.DiffRow(0, null, null, EMERALDS),
+                new InvDiffReconstruction.DiffRow(0, null, null, DIAMONDS),
+                new InvDiffReconstruction.DiffRow(0, 12, null, null),
+                new InvDiffReconstruction.DiffRow(0, 5, null, OTHER));
+        assertArrayEquals(EMERALDS, state.blob());
+        assertEquals(12, InvDiffReconstruction.resolveAmount(state, 64));
+    }
+
+    @Test
+    public void swapWithoutCount_followedByACountChange_usesTheNewerCount() {
+        InvDiffReconstruction.SlotState state = slotZero(
+                new InvDiffReconstruction.DiffRow(0, 3, null, null),
+                new InvDiffReconstruction.DiffRow(0, null, null, EMERALDS),
+                new InvDiffReconstruction.DiffRow(0, 5, null, DIAMONDS));
+        assertArrayEquals(EMERALDS, state.blob());
+        assertEquals(3, InvDiffReconstruction.resolveAmount(state, 64));
+    }
+
+    @Test
+    public void swapWithoutCount_withOnlyTheSnapshotBefore_usesTheSnapshotsCount() {
+        InvDiffReconstruction.SlotState state = slotZero(new InvDiffReconstruction.DiffRow(0, null, null, EMERALDS));
+        assertTrue(state.baseCount());
+        assertArrayEquals(EMERALDS, state.blob());
+        assertEquals(64, InvDiffReconstruction.resolveAmount(state, 64));
+    }
+
+    @Test
+    public void swapWithoutCount_afterAnEmptySlot_isOneItem() {
+        InvDiffReconstruction.SlotState state = slotZero(
+                new InvDiffReconstruction.DiffRow(0, null, null, EMERALDS),
+                new InvDiffReconstruction.DiffRow(0, 0, null, null));
+        assertEquals(1, InvDiffReconstruction.resolveAmount(state, 64));
     }
 
     @Test

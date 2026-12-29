@@ -8,6 +8,7 @@ import jakarta.annotation.Nullable;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Locale;
 
 /**
  * Part of step 20. Gives every row in a table a unique timestamp without inventing values:
@@ -177,7 +178,7 @@ public final class TimestampDedupe {
      */
     public static String dedupePlanQuery(String idColumn, String table, int factor, boolean mysql) {
         String divide = mysql ? " DIV " : " / ";
-        return """
+        return String.format(Locale.ROOT, """
                 SELECT %1$s AS ap_id, time AS ap_time,
                        MAX(time) OVER (PARTITION BY time%4$s%2$d) AS ap_max,
                        ROW_NUMBER() OVER (PARTITION BY time%4$s%2$d ORDER BY time, uid) AS ap_rn,
@@ -185,6 +186,6 @@ public final class TimestampDedupe {
                 FROM %3$s
                 WHERE time%4$s%2$d IN (
                     SELECT time%4$s%2$d FROM %3$s GROUP BY time%4$s%2$d HAVING COUNT(*) > 1
-                )""".formatted(idColumn, factor, table, divide);
+                )""", idColumn, factor, table, divide);
     }
 }

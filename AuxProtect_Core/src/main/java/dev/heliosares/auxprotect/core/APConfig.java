@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.core;
 
 import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.utils.KeyUtil;
 import dev.heliosares.auxprotect.utils.TimeUtil;
@@ -10,7 +11,9 @@ import lombok.Getter;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Scanner;
 import java.util.function.Supplier;
@@ -54,6 +57,8 @@ public class APConfig {
     private KeyUtil key;
     @Getter
     private YamlConfig config;
+    private File file;
+    private Supplier<InputStream> streamSupplier;
     @Getter
     private int debug;
     private boolean mysql;
@@ -101,6 +106,8 @@ public class APConfig {
 
     public void load(IAuxProtect plugin, File file, Supplier<InputStream> streamSupplier) throws IOException {
         this.plugin = plugin;
+        this.file = file;
+        this.streamSupplier = streamSupplier;
         this.config = new YamlConfig(file, streamSupplier);
         reload();
     }
@@ -139,7 +146,7 @@ public class APConfig {
         sanitizeUnicode = config.getBoolean("SanitizeUnicode").orElse(false);
         sessionLogIP = config.getBoolean("Actions.session.LogIP").orElse(true);
         hiddenCommandArguments = config.getStringList("Actions.command.Hide-Arguments")
-                .orElse(List.of("login", "l", "log", "register", "reg", "changepassword", "changepass", "cp", "unregister"));
+                .orElse(List.of("login", "l", "log", "register", "reg", "changepassword", "changepass", "cp", "unregister", "2fa", "changepw"));
         skipRowCount = config.getBoolean("SkipRowCount").orElse(false);
         migrationBackupRetentionDays = config.getInt("MigrationBackupRetentionDays").orElse(30);
         skipMigrationBackup = config.getBoolean("SkipMigrationBackup").orElse(false);
@@ -153,17 +160,24 @@ public class APConfig {
                 action.setEnabled(true);
                 continue;
             }
-            boolean enabled = config.getBoolean("Actions." + action.toString().toLowerCase() + ".Enabled").orElse(true);
-            boolean priority = config.getBoolean("Actions." + action.toString().toLowerCase() + ".LowestPriority").orElse(false);
+            boolean enabled = config.getBoolean("Actions." + action.toString().toLowerCase(Locale.ROOT) + ".Enabled").orElse(true);
+            boolean priority = config.getBoolean("Actions." + action.toString().toLowerCase(Locale.ROOT) + ".LowestPriority").orElse(false);
             action.setEnabled(enabled);
             action.setLowestpriority(priority);
-            config.set("Actions." + action.toString().toLowerCase() + ".Enabled", enabled);
+            config.set("Actions." + action.toString().toLowerCase(Locale.ROOT) + ".Enabled", enabled);
         }
 
         autoPurgePeriodicity = 0;
         if (config.getBoolean("AutoPurge.Enabled").orElse(false)) {
-            autoPurgePeriodicity = TimeUtil.stringToMillis(text(config, "AutoPurge.periodicity").orElse(""));
+            String periodicity = config.get("AutoPurge.periodicity").map(String::valueOf).orElse("3d");
+            try {
+                autoPurgePeriodicity = TimeUtil.stringToMillis(periodicity);
+            } catch (NumberFormatException e) {
+                plugin.warning("AutoPurge.periodicity '" + periodicity + "' is not a valid time; using 3d.");
+                autoPurgePeriodicity = Duration.ofDays(3).toMillis();
+            }
         }
+        moveTurkishPurgeKeys();
         long autopurgeinterval = getAutoPurgeInterval("default", -1, "default");
         autoPurgeDefaultInterval = autopurgeinterval;
         autoPurgePerTable = false;
@@ -188,6 +202,23 @@ public class APConfig {
     }
 
     /**
+     * Moves purge times stored under a table name with a dotless i to the right key.
+     *
+     * <p>A Turkish-language Java wrote those keys and obeyed them, so their value wins.
+     */
+    private void moveTurkishPurgeKeys() {
+        for (Table table : Table.values()) {
+            String right = "AutoPurge.Table." + table.getName();
+            String old = "AutoPurge.Table." + SQLManager.dotless(table.getName());
+            if (old.equals(right)) continue;
+            Object value = config.get(old).orElse(null);
+            if (value == null) continue;
+            config.set(right, value);
+            config.set(old, null);
+        }
+    }
+
+    /**
      * The purge interval for one config key, written back as {@code missingDefault} when the key is
      * absent so the shipped value is visible in config.yml.
      */
@@ -209,7 +240,7 @@ public class APConfig {
                 plugin.warning("Auto purge interval for '" + table + "' too short: '" + interval + "', min 2w");
             }
         } catch (NumberFormatException e) {
-            plugin.warning("Error in config, (AutoPurge." + table + "=" + interval + "): " + e.getMessage());
+            plugin.warning("Error in config, (AutoPurge." + table + "=" + interval + ")");
         }
         return -1;
     }
@@ -252,9 +283,12 @@ public class APConfig {
     }
 
     public void setDebug(int debug) throws IOException {
-        this.debug = debug;
+        // A fresh copy of the file, so edits that were not reloaded yet stay in it.
+        YamlConfig onDisk = new YamlConfig(file, streamSupplier).load();
+        onDisk.set("debug", debug);
+        onDisk.save();
         config.set("debug", debug);
-        config.save();
+        this.debug = debug;
     }
 
     public boolean isMySQL() {

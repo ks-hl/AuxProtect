@@ -1,7 +1,12 @@
 package dev.heliosares.auxprotect.core;
 
+import dev.heliosares.auxprotect.database.DbEntry;
+import dev.heliosares.auxprotect.database.EntryAction;
+import dev.heliosares.auxprotect.database.Snowflake;
 import dev.heliosares.auxprotect.database.Table;
+import dev.heliosares.auxprotect.exceptions.ParseException;
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import dev.kshl.kshlib.function.ConnectionConsumer;
 import org.junit.Test;
 
 import java.sql.Connection;
@@ -11,9 +16,13 @@ import java.sql.Statement;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -150,6 +159,149 @@ public class TestParameters {
                     new String[]{"lookup", "a:session", "u:" + user, "target:" + target, "#combine_user_target"});
             assertEquals(Set.of(userId, targetId), parameters.getUIDs());
             assertEquals(Set.of(Integer.toString(userId), Integer.toString(targetId)), parameters.getTargets());
+        }
+    }
+
+    /**
+     * A plugin with two loaded worlds, "first" and "empty".
+     */
+    private static TestPlugin worldPlugin() throws Exception {
+        return new TestPlugin(null, null, null, null, null, null) {
+            @Override
+            public boolean doesWorldExist(String world) {
+                return "first".equals(world) || "empty".equals(world);
+            }
+        };
+    }
+
+    private static void logRow(TestPlugin plugin, String world) {
+        plugin.pauseQueue();
+        plugin.add(new WorldEntry(world));
+        plugin.drainForShutdown();
+    }
+
+    private static final class WorldEntry extends DbEntry {
+        WorldEntry(String world) {
+            super(Snowflake.getNextSnowflake(), 0, EntryAction.LEASH, false, world, 1, 2, 3, 0, 0, "#target", 0, "",
+                    dev.heliosares.auxprotect.database.SQLManager.getInstance());
+            this.userLabel = "#user";
+        }
+    }
+
+    private static int worldRows(TestPlugin plugin) throws Exception {
+        return plugin.getSqlManager().count(Table.AUXPROTECT_WORLDS);
+    }
+
+    @Test
+    public void parse_firstWorldWithIdZero_isAcceptedAndFindsItsRow() throws Exception {
+        try (TestPlugin plugin = worldPlugin()) {
+            logRow(plugin, "first");
+            assertEquals(0, plugin.getSqlManager().getWID("first"));
+            Parameters parameters = Parameters.parse(null, new String[]{"lookup", "w:first"});
+            assertEquals(Set.of(0), parameters.getWorld());
+            assertEquals(1, plugin.getSqlManager().getLookupManager().lookup(parameters).size());
+        }
+    }
+
+    @Test
+    public void parse_loadedWorldWithoutRows_insertsNothingAndFindsNothing() throws Exception {
+        try (TestPlugin plugin = worldPlugin()) {
+            logRow(plugin, "first");
+            Parameters parameters = Parameters.parse(null, new String[]{"lookup", "w:empty"});
+            assertEquals("a lookup must not store the world", 1, worldRows(plugin));
+            assertEquals(-1, plugin.getSqlManager().getWID("empty"));
+            assertEquals(0, plugin.getSqlManager().getLookupManager().lookup(parameters).size());
+        }
+    }
+
+    @Test
+    public void parse_unknownWorld_isRefused() throws Exception {
+        try (TestPlugin plugin = worldPlugin()) {
+            org.junit.Assert.assertThrows(dev.heliosares.auxprotect.exceptions.ParseException.class,
+                    () -> Parameters.parse(null, new String[]{"lookup", "w:nowhere"}));
+            assertEquals(0, worldRows(plugin));
+        }
+    }
+
+    @Test
+    public void parse_worldWithoutRowsWhileTheWriterHoldsTheConnection_returnsAtOnce() throws Exception {
+        try (TestPlugin plugin = worldPlugin()) {
+            plugin.pauseQueue();
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            CompletableFuture<Void> writer = CompletableFuture.runAsync(() -> {
+                try {
+                    plugin.getSqlManager().execute((ConnectionConsumer) connection -> {
+                        held.countDown();
+                        try {
+                            release.await();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }, 3000L);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            assertTrue(held.await(5, TimeUnit.SECONDS));
+            try {
+                Parameters parameters = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return Parameters.parse(null, new String[]{"lookup", "w:empty"});
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }).get(5, TimeUnit.SECONDS);
+                assertEquals(1, parameters.getWorld().size());
+            } finally {
+                release.countDown();
+                writer.get(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    public void parse_colonsInValues_areKept() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            assertEquals(Set.of("/minecraft:give*"),
+                    Parameters.parse(null, new String[]{"lookup", "a:command", "target:/minecraft:give*"}).getTargets());
+            assertEquals(Set.of("a:b::c"),
+                    Parameters.parse(null, new String[]{"lookup", "a:leash", "data:a:b::c"}).getDatas());
+        }
+    }
+
+    @Test
+    public void parse_wordsItDoesNotKnow_areRefusedByName() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            for (String word : new String[]{"word", ":value", "user:", "target:", "data:", ":", "#nosuchflag", "#", "foo:bar", "time:1:2", "t:"}) {
+                ParseException e = assertThrows(word, ParseException.class,
+                        () -> Parameters.parse(null, new String[]{"lookup", "a:command", word}));
+                assertEquals(word, Language.L.INVALID_PARAMETER, e.getLang());
+            }
+        }
+    }
+
+    @Test
+    public void parse_twoSpacesInARow_areIgnored() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            assertEquals(Set.of("/a"), Parameters.parse(null, new String[]{"lookup", "", "a:command", "", "target:/a"}).getTargets());
+        }
+    }
+
+    @Test
+    public void parse_repeatedTarget_lastOneWins() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            assertEquals(Set.of("/b"),
+                    Parameters.parse(null, new String[]{"lookup", "a:command", "target:/a", "target:/b"}).getTargets());
+        }
+    }
+
+    @Test
+    public void clone_keepsTheSearchedTime() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            Parameters parameters = Parameters.parse(null, new String[]{"lookup", "t:1000e-2000e"});
+            assertEquals(1000, parameters.clone().getAfter());
+            assertEquals(2000, parameters.clone().getBefore());
         }
     }
 }

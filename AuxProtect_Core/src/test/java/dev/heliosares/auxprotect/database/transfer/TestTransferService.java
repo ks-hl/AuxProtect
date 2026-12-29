@@ -324,6 +324,84 @@ public class TestTransferService {
         }
     }
 
+    private static void run(Connection connection, String... statements) throws SQLException {
+        try (connection; Statement statement = connection.createStatement()) {
+            for (String sql : statements) statement.execute(sql);
+        }
+    }
+
+    private static void assertNoCheckFileLeft(TestPlugin plugin) {
+        String[] left = databaseDirectory(plugin).list((dir, name) -> name.startsWith("import-check-"));
+        assertEquals("the temporary schema must be deleted", 0, left == null ? 0 : left.length);
+    }
+
+    @Test
+    public void import_fileWithTheOldHasblobColumn_importsEveryRow() throws Exception {
+        String live = server.freshSchema("transfer_import_hasblob");
+        try (TestPlugin plugin = server.plugin(live)) {
+            populate(plugin, live);
+            TransferService service = new TransferService(plugin);
+            assertEquals(Status.OK, service.export("out.db", false).getStatus());
+            File file = exportedFile(plugin, "out.db");
+            // An old table has the column in the middle, which would shift every later value.
+            run(open(file), "ALTER TABLE auxprotect_inventory RENAME TO moved",
+                    "CREATE TABLE auxprotect_inventory AS SELECT time, uid, action_id, 1 AS hasblob, world_id, x, y, z, target_id, data, blobid, qty, damage FROM moved",
+                    "DROP TABLE moved");
+            int before = count(live, "auxprotect_inventory");
+            assertTrue(before > 0);
+
+            TransferService.TransferResult result = service.importFile("out.db", true);
+
+            assertEquals(result.getDetail(), Status.OK, result.getStatus());
+            assertEquals(before, count(live, "auxprotect_inventory"));
+            try (Connection a = open(file); Statement s = a.createStatement();
+                 ResultSet old = s.executeQuery("SELECT time, blobid, data FROM auxprotect_inventory ORDER BY time");
+                 Connection b = server.open(live); Statement t = b.createStatement();
+                 ResultSet now = t.executeQuery("SELECT time, blobid, data FROM auxprotect_inventory ORDER BY time")) {
+                while (old.next()) {
+                    assertTrue(now.next());
+                    for (int i = 1; i <= 3; i++) assertEquals(old.getString(i), now.getString(i));
+                }
+            }
+            assertNoCheckFileLeft(plugin);
+        }
+    }
+
+    @Test
+    public void import_fileWithUnknownColumns_isRefusedAndTheLiveRowsStay() throws Exception {
+        String live = server.freshSchema("transfer_import_unknown");
+        try (TestPlugin plugin = server.plugin(live)) {
+            populate(plugin, live);
+            TransferService service = new TransferService(plugin);
+            assertEquals(Status.OK, service.export("out.db", false).getStatus());
+            run(open(exportedFile(plugin, "out.db")), "ALTER TABLE auxprotect_chat ADD COLUMN mood TEXT",
+                    "ALTER TABLE auxprotect_main ADD COLUMN extra TEXT", "DELETE FROM auxprotect_main");
+            int before = count(live, "auxprotect_main");
+            assertTrue(before > 0);
+
+            TransferService.TransferResult result = service.importFile("out.db", true);
+
+            assertEquals(Status.FAILED, result.getStatus());
+            assertEquals("Unknown columns: auxprotect_chat.mood, auxprotect_main.extra. Nothing was changed.", result.getDetail());
+            assertEquals(before, count(live, "auxprotect_main"));
+            assertNoCheckFileLeft(plugin);
+        }
+    }
+
+    @Test
+    public void export_databaseWithTheOldHasblobColumn_works() throws Exception {
+        String live = server.freshSchema("transfer_export_hasblob");
+        try (TestPlugin plugin = server.plugin(live)) {
+            populate(plugin, live);
+            run(server.open(live), "ALTER TABLE auxprotect_inventory ADD COLUMN hasblob BOOL AFTER action_id");
+
+            TransferService.TransferResult result = new TransferService(plugin).export("out.db", false);
+
+            assertEquals(result.getDetail(), Status.OK, result.getStatus());
+            assertEquals(count(live, "auxprotect_inventory"), (long) result.getRows().get("auxprotect_inventory"));
+        }
+    }
+
     @Test
     public void import_reloadsTheCachesSoUidsAndLookupsSeeTheFile() throws Exception {
         Sample sample = exportSample("transfer_cache_source");

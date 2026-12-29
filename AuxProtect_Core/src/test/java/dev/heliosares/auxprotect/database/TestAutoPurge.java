@@ -1,6 +1,7 @@
 package dev.heliosares.auxprotect.database;
 
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import dev.heliosares.auxprotect.utils.TimeUtil;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -192,6 +193,32 @@ public class TestAutoPurge {
                     stamped > 0 && System.currentTimeMillis() - stamped < 60_000L);
             assertTrue(plugin.warnings.toString(),
                     plugin.warnings.stream().noneMatch(w -> w.startsWith("Skipped the database vacuum")));
+        }
+    }
+
+    @Test
+    public void purge_timeLongerThanTheClock_keepsEveryRow() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "purge-huge.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            long old = oldTime();
+            insertMain(file, old);
+            for (long time : new long[]{TimeUtil.stringToMillis("9999999d"), Long.MAX_VALUE}) {
+                assertEquals(0, plugin.getSqlManager().purge(Table.AUXPROTECT_MAIN, time));
+                assertEquals("time " + time, 1, countTime(file, old));
+            }
+        }
+    }
+
+    @Test
+    public void purge_twoWeeks_deletesOnlyOlderRows() throws Exception {
+        File file = new File(MigrationFixtures.newDirectory(), "purge-2w.db");
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
+            long old = (System.currentTimeMillis() - 15 * DAY) * Snowflake.COUNTER_FACTOR;
+            long kept = (System.currentTimeMillis() - 13 * DAY) * Snowflake.COUNTER_FACTOR;
+            insertMain(file, old, kept);
+            assertEquals(1, plugin.getSqlManager().purge(Table.AUXPROTECT_MAIN, TimeUtil.stringToMillis("2w")));
+            assertEquals(0, countTime(file, old));
+            assertEquals(1, countTime(file, kept));
         }
     }
 }

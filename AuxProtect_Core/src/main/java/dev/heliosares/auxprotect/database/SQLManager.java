@@ -32,15 +32,21 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 public class SQLManager extends ConnectionManager {
     public static final int MAX_LOOKUP_SIZE = 500000;
@@ -52,6 +58,10 @@ public class SQLManager extends ConnectionManager {
      * Column width of the uid table, matching the uid manager's own construction.
      */
     public static final int UID_VARCHAR_LENGTH = 200;
+    /**
+     * The id a lookup uses for a loaded world without rows. world_id is SMALLINT, so no row can hold it.
+     */
+    public static final int UNLOGGED_WORLD_ID = 32768;
     private static SQLManager instance;
     /**
      * The manager {@link #getInstance()} answers with on this thread only. It is set while an empty
@@ -60,7 +70,7 @@ public class SQLManager extends ConnectionManager {
      */
     private static final ThreadLocal<SQLManager> instanceOverride = new ThreadLocal<>();
     private final IAuxProtect plugin;
-    private final HashMap<String, Integer> worlds = new HashMap<>();
+    private final Map<String, Integer> worlds = new ConcurrentHashMap<>();
     @Getter
     private final File sqliteFile;
     private final String host;
@@ -141,8 +151,8 @@ public class SQLManager extends ConnectionManager {
         this.sqliteFile = sqliteFile;
         // Built here rather than in field initialisers: those run before tablePrefix is assigned,
         // and Table.toString() would resolve to an unprefixed name.
-        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(), UID_VARCHAR_LENGTH);
-        enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase());
+        uidManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_UIDS.name().toLowerCase(Locale.ROOT), UID_VARCHAR_LENGTH);
+        enumIDManager = new SQLIDManager.Str(tablePrefix + Table.AUXPROTECT_ENUM_IDS.name().toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -253,6 +263,9 @@ public class SQLManager extends ConnectionManager {
             applyTempStoreDirectory(connection, plugin.getDataFolder());
         }
 
+        // Before the migration manager reads the version table, or the database would look new.
+        renameTurkishTables(connection);
+
         this.migrationmanager = new MigrationManager(this, connection, plugin);
         try {
             migrationmanager.prepare();
@@ -300,22 +313,104 @@ public class SQLManager extends ConnectionManager {
         isConnectedAndInitDone = true;
     }
 
+    /**
+     * Renames tables that 1.3.x created on a Turkish-language Java, where "I" lower-cases to a dotless i.
+     *
+     * <p>Names are compared here rather than with {@link #tableExists}: a MySQL collation may treat
+     * the two letters as equal.
+     */
+    private void renameTurkishTables(Connection connection) throws SQLException {
+        Set<String> existing = new HashSet<>();
+        try (ResultSet rs = connection.getMetaData().getTables(connection.getCatalog(), null, "%", new String[]{"TABLE"})) {
+            while (rs.next()) existing.add(rs.getString("TABLE_NAME"));
+        }
+        Map<String, String> renames = new LinkedHashMap<>();
+        for (Table table : Table.values()) {
+            String right = tablePrefix + table.getName();
+            String old = tablePrefix + dotless(table.getName());
+            if (old.equals(right) || !existing.contains(old)) continue;
+            if (existing.contains(right)) {
+                throw new StartRefusedException("Found both " + old + " and " + right + " in the database. AuxProtect cannot tell which one"
+                        + " holds your data. Rename or drop one of them, then restart.");
+            }
+            renames.put(old, right);
+        }
+        if (renames.isEmpty()) return;
+
+        if (isMySQL()) {
+            execute(connection, "RENAME TABLE " + renames.entrySet().stream()
+                    .map(e -> quote(e.getKey()) + " TO " + quote(e.getValue())).collect(Collectors.joining(", ")));
+            for (String table : renames.values()) dropTurkishIndexes(connection, table);
+        } else {
+            executeTransaction(connection, () -> {
+                for (Entry<String, String> rename : renames.entrySet()) {
+                    execute(connection, "ALTER TABLE " + quote(rename.getKey()) + " RENAME TO " + quote(rename.getValue()));
+                    dropTurkishIndexes(connection, rename.getValue());
+                }
+            });
+            // KshLib runs init in one transaction, and SQLite cannot back up a database with uncommitted changes.
+            if (!connection.getAutoCommit()) connection.commit();
+        }
+        plugin.info("Renamed " + renames.size() + " tables that an older version created with Turkish letters.");
+    }
+
+    /**
+     * Drops the indexes named after the old table name, which the schema creates again under the right name.
+     */
+    private void dropTurkishIndexes(Connection connection, String table) throws SQLException {
+        List<String> indexes = query(connection, isMySQL()
+                ? "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ?"
+                : "SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL AND tbl_name = ?", rs -> {
+            List<String> names = new ArrayList<>();
+            while (rs.next()) names.add(rs.getString(1));
+            return names;
+        }, table);
+        for (String index : indexes) {
+            if (index.indexOf(DOTLESS_I) < 0) continue;
+            execute(connection, "DROP INDEX " + quote(index) + (isMySQL() ? " ON " + quote(table) : ""));
+        }
+    }
+
+    private static final char DOTLESS_I = '\u0131';
+
+    /**
+     * The name as a Turkish-language Java lower-cased it.
+     */
+    public static String dotless(String name) {
+        return name.replace('i', DOTLESS_I);
+    }
+
+    private String quote(String identifier) {
+        String mark = isMySQL() ? "`" : "\"";
+        return mark + identifier.replace(mark, mark + mark) + mark;
+    }
+
     @Override
     protected void postInit() throws SQLException {
         if (truncateWalAfterInit) {
             // Outside init: a checkpoint cannot truncate while the init connection still has statements open.
             // The rewritten database would otherwise stay in the write-ahead log at full size.
             try {
-                execute((ConnectionConsumer) connection -> {
-                    try (Statement statement = connection.createStatement()) {
-                        statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
-                    }
-                }, 30000L);
+                truncateWal();
             } catch (SQLException | BusyException e) {
                 plugin.warning("Could not truncate the write-ahead log: " + e.getMessage());
             }
         }
         runAutoPurge();
+    }
+
+    /**
+     * Moves everything in SQLite's write-ahead log into the database file and empties the log.
+     *
+     * @return false when another connection kept part of the log from being moved
+     */
+    private boolean truncateWal() throws SQLException, BusyException {
+        return execute((ConnectionFunction<Boolean>) connection -> {
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("PRAGMA wal_checkpoint(TRUNCATE)")) {
+                return !rs.next() || rs.getInt(1) == 0;
+            }
+        }, 30000L);
     }
 
     /**
@@ -425,6 +520,21 @@ public class SQLManager extends ConnectionManager {
 
     public void close() {
         isConnected = false;
+        // KshLib closes the writing connection before the read-only ones, so SQLite would leave the log behind.
+        if (!isMySQL()) {
+            boolean moved;
+            try {
+                moved = truncateWal();
+            } catch (SQLException | BusyException e) {
+                moved = false;
+            } catch (IllegalStateException e) {
+                // Never initialized, already closed, or closed from a thread KshLib refuses.
+                moved = true;
+            }
+            if (!moved) {
+                plugin.warning("Could not write everything into auxprotect.db; keep auxprotect.db-wal with it when you copy it.");
+            }
+        }
         super.close();
     }
 
@@ -516,6 +626,12 @@ public class SQLManager extends ConnectionManager {
         }
 
         execute(connection, "CREATE TABLE IF NOT EXISTS " + Table.AUXPROTECT_API_ACTIONS + " (name varchar(255), nid SMALLINT, pid SMALLINT, ntext varchar(255), ptext varchar(255), owner varchar(255), created BIGINT)");
+        // Databases from 1.2.x have the table without these two.
+        for (String column : List.of("owner varchar(255)", "created BIGINT")) {
+            if (!columnExists(connection, Table.AUXPROTECT_API_ACTIONS.toString(), column.substring(0, column.indexOf(' ')))) {
+                execute(connection, "ALTER TABLE " + Table.AUXPROTECT_API_ACTIONS + " ADD COLUMN " + column);
+            }
+        }
 
         try (Statement statement = connection.createStatement()) {
             try (ResultSet results = statement.executeQuery("SELECT * FROM " + Table.AUXPROTECT_API_ACTIONS)) {
@@ -526,7 +642,15 @@ public class SQLManager extends ConnectionManager {
                     String ntext = results.getString("ntext");
                     String ptext = results.getString("ptext");
                     nextActionId = Math.max(nextActionId, Math.max(nid, pid) + 1);
-                    new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
+                    try {
+                        if (pid <= 0) {
+                            new EntryAction(key, nid, ntext, Table.AUXPROTECT_API);
+                        } else {
+                            new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
+                        }
+                    } catch (IllegalArgumentException e) {
+                        plugin.warning("Skipped the custom action '" + key + "': " + e.getMessage());
+                    }
                 }
             }
         }
@@ -597,6 +721,27 @@ public class SQLManager extends ConnectionManager {
     protected void postTables(Connection connection) throws SQLException {
         if (getLast(connection, LastKeys.LEGACY_POSITIONS) == 0)
             setLast(connection, LastKeys.LEGACY_POSITIONS, System.currentTimeMillis());
+        widenMoneyColumns(connection);
+    }
+
+    /**
+     * Widens the money columns of a MySQL table made before they held 18 digits.
+     *
+     * <p>Not a schema step: SQLite ignores the declared size, and any pending step would make every
+     * SQLite server take a full backup.
+     */
+    private void widenMoneyColumns(Connection connection) throws SQLException {
+        if (!isMySQL() || plugin.getPlatform() != PlatformType.SPIGOT) return;
+        String table = Table.AUXPROTECT_TRANSACTIONS.toString();
+        boolean narrow = query(connection, """
+                SELECT 1 FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('cost', 'balance')
+                AND NUMERIC_PRECISION < 18 LIMIT 1""", ResultSet::next, table);
+        if (!narrow) return;
+        plugin.info("Widening the money columns of " + table + ". This may take a while on a large table.");
+        Map<String, String> columns = Table.AUXPROTECT_TRANSACTIONS.getColumns(plugin.getPlatform());
+        execute(connection, "ALTER TABLE " + table + " MODIFY cost " + columns.get("cost")
+                + ", MODIFY balance " + columns.get("balance"));
     }
 
     /**
@@ -663,22 +808,30 @@ public class SQLManager extends ConnectionManager {
         return ConnectionManager.sanitize(text);
     }
 
-    protected int put(Connection connection, Table table, @Nullable List<DbEntry> entries) throws SQLException, BusyException {
-        long start = System.nanoTime();
-        if (entries == null || entries.isEmpty()) {
-            entries = new ArrayList<>();
-
-            DbEntry entry;
-            while (entries.size() < 128 && (entry = table.queue.poll()) != null) {
-                entries.add(entry);
+    /**
+     * Writes one batch of a table's queue; entries that could not be stored go back to its front.
+     */
+    QueueWriter.Result put(Connection connection, Table table) {
+        return new QueueWriter<>(table.queue, this) {
+            @Override
+            void write(Connection connection, List<DbEntry> entries) throws SQLException, BusyException {
+                insert(connection, table, entries, this::executing);
             }
-        }
 
-        if (entries.isEmpty()) {
-            return 0;
-        }
-        final int taken = entries.size();
+            @Override
+            State state(DbEntry entry) {
+                return entry.writeState();
+            }
 
+            @Override
+            String describe(DbEntry entry) {
+                return entry.getAction() + " entry to " + table;
+            }
+        }.writeBatch(connection);
+    }
+
+    private void insert(Connection connection, Table table, List<DbEntry> entries, Runnable executing) throws SQLException, BusyException {
+        long start = System.nanoTime();
         StringBuilder stmt = new StringBuilder("INSERT INTO " + table + " ");
         int numColumns = table.getNumColumns(plugin.getPlatform());
         String inc = Table.getValuesTemplate(numColumns);
@@ -696,89 +849,77 @@ public class SQLManager extends ConnectionManager {
                 stmt.append(",");
             }
         }
-        try {
-            try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
+        try (PreparedStatement statement = connection.prepareStatement(stmt.toString())) {
 
-                AtomicInteger i = new AtomicInteger(1);
-                for (DbEntry dbEntry : entries) {
-                    final int prior = i.get();
-                    statement.setLong(i.getAndIncrement(), dbEntry.getSnowflake());
-                    statement.setInt(i.getAndIncrement(), dbEntry.getUid());
-                    int action = dbEntry.getState() ? dbEntry.getAction().idPos : dbEntry.getAction().id;
+            AtomicInteger i = new AtomicInteger(1);
+            for (DbEntry dbEntry : entries) {
+                final int prior = i.get();
+                statement.setLong(i.getAndIncrement(), dbEntry.getSnowflake());
+                statement.setInt(i.getAndIncrement(), dbEntry.getUid());
+                int action = dbEntry.getState() ? dbEntry.getAction().idPos : dbEntry.getAction().id;
 
-                    if (hasAction) {
-                        statement.setInt(i.getAndIncrement(), action);
+                if (hasAction) {
+                    statement.setInt(i.getAndIncrement(), action);
+                }
+                if (hasLocation) {
+                    statement.setInt(i.getAndIncrement(), getOrCreateWID(connection, dbEntry.getWorld()));
+                    statement.setInt(i.getAndIncrement(), dbEntry.getX());
+                    statement.setInt(i.getAndIncrement(), Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
+                    statement.setInt(i.getAndIncrement(), dbEntry.getZ());
+
+                    if (!putPosEntry(statement, dbEntry, i) && table == Table.AUXPROTECT_POSITION) {
+                        statement.setByte(i.getAndIncrement(), (byte) 0);
                     }
-                    if (hasLocation) {
-                        statement.setInt(i.getAndIncrement(), getWID(dbEntry.getWorld()));
-                        statement.setInt(i.getAndIncrement(), dbEntry.getX());
-                        statement.setInt(i.getAndIncrement(), Math.max(Math.min(dbEntry.getY(), Short.MAX_VALUE), Short.MIN_VALUE));
-                        statement.setInt(i.getAndIncrement(), dbEntry.getZ());
+                }
+                if (hasLook) {
+                    statement.setInt(i.getAndIncrement(), dbEntry.getPitch());
+                    statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
+                }
+                if (table.hasStringTarget()) {
+                    String target = sanitizeText(dbEntry.getTargetUUID());
+                    statement.setString(i.getAndIncrement(), target);
+                    if (table == Table.AUXPROTECT_LONGTERM) {
+                        statement.setInt(i.getAndIncrement(), target.toLowerCase(Locale.ROOT).hashCode());
+                    }
+                } else {
+                    statement.setInt(i.getAndIncrement(), dbEntry.getTargetId());
+                }
 
-                        if (!putPosEntry(statement, dbEntry, i) && table == Table.AUXPROTECT_POSITION) {
-                            statement.setByte(i.getAndIncrement(), (byte) 0);
+                putXrayEntry(statement, dbEntry, i);
+
+                if (hasData) {
+                    statement.setString(i.getAndIncrement(), sanitizeText(dbEntry.getData()));
+                }
+                if (table.hasBlob()) {
+                    if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
+                        statement.setBytes(i.getAndIncrement(), dbEntry.getBlob());
+                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
+                } else if (table.hasBlobID()) {
+                    if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
+                        long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob(), dbEntry.getSnowflake());
+                        statement.setLong(i.getAndIncrement(), blobid);
+                    } else statement.setNull(i.getAndIncrement(), Types.NULL);
+                    if (table.hasItemMeta()) {
+                        if (!putSingleItemEntry(statement, dbEntry, i)) {
+                            statement.setNull(i.getAndIncrement(), Types.NULL);
+                            statement.setNull(i.getAndIncrement(), Types.NULL);
                         }
-                    }
-                    if (hasLook) {
-                        statement.setInt(i.getAndIncrement(), dbEntry.getPitch());
-                        statement.setInt(i.getAndIncrement(), dbEntry.getYaw());
-                    }
-                    if (table.hasStringTarget()) {
-                        String target = sanitizeText(dbEntry.getTargetUUID());
-                        statement.setString(i.getAndIncrement(), target);
-                        if (table == Table.AUXPROTECT_LONGTERM) {
-                            statement.setInt(i.getAndIncrement(), target.toLowerCase().hashCode());
-                        }
-                    } else {
-                        statement.setInt(i.getAndIncrement(), dbEntry.getTargetId());
-                    }
-
-                    putXrayEntry(statement, dbEntry, i);
-
-                    if (hasData) {
-                        statement.setString(i.getAndIncrement(), sanitizeText(dbEntry.getData()));
-                    }
-                    if (table.hasBlob()) {
-                        if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                            statement.setBytes(i.getAndIncrement(), dbEntry.getBlob());
-                        } else statement.setNull(i.getAndIncrement(), Types.NULL);
-                    } else if (table.hasBlobID()) {
-                        if (dbEntry.hasBlob() && dbEntry.getBlob() != null) {
-                            long blobid = getBlobManager(table).getBlobId(connection, dbEntry.getBlob(), dbEntry.getSnowflake());
-                            statement.setLong(i.getAndIncrement(), blobid);
-                        } else statement.setNull(i.getAndIncrement(), Types.NULL);
-                        if (table.hasItemMeta()) {
-                            if (!putSingleItemEntry(statement, dbEntry, i)) {
-                                statement.setNull(i.getAndIncrement(), Types.NULL);
-                                statement.setNull(i.getAndIncrement(), Types.NULL);
-                            }
-                        }
-                    }
-
-                    putTransaction(statement, dbEntry, i);
-
-                    if (i.get() - prior != numColumns) {
-                        plugin.warning("Incorrect number of columns provided inserting action "
-                                + dbEntry.getAction().toString() + " into " + table);
-                        plugin.warning(i.get() - prior + " =/= " + numColumns);
-                        plugin.warning("Statement: " + stmt);
-                        throw new IllegalArgumentException();
                     }
                 }
 
-                statement.executeUpdate();
+                putTransaction(statement, dbEntry, i);
+
+                if (i.get() - prior != numColumns) {
+                    plugin.warning("Incorrect number of columns provided inserting action "
+                            + dbEntry.getAction().toString() + " into " + table);
+                    plugin.warning(i.get() - prior + " =/= " + numColumns);
+                    plugin.warning("Statement: " + stmt);
+                    throw new IllegalArgumentException();
+                }
             }
-        } catch (RuntimeException e) {
-            if (entries.size() == 1) {
-                plugin.warning("Could not log one " + entries.get(0).getAction() + " entry to " + table
-                        + "; it was skipped: " + e);
-                return 1;
-            }
-            // One bad entry must not lose the rest of the batch: write them one at a time.
-            for (DbEntry entry : new ArrayList<>(entries)) {
-                put(connection, table, List.of(entry));
-            }
-            return taken;
+
+            executing.run();
+            statement.executeUpdate();
         }
 
         int count = entries.size();
@@ -786,7 +927,6 @@ public class SQLManager extends ConnectionManager {
         double elapsed = (System.nanoTime() - start) / 1000000.0;
         plugin.debug(table + ": Logged " + count + " entrie(s) in " + (Math.round(elapsed * 10.0) / 10.0) + "ms. ("
                 + (Math.round(elapsed / count * 10.0) / 10.0) + "ms each)", 3);
-        return taken;
     }
 
     public int purge(Table table, long time) throws SQLException, BusyException {
@@ -817,7 +957,8 @@ public class SQLManager extends ConnectionManager {
             }
             return count;
         }
-        long snowflake = (System.currentTimeMillis() - time) * Snowflake.COUNTER_FACTOR;
+        // A time longer than the clock would overflow below and delete every row.
+        long snowflake = Math.max(0, System.currentTimeMillis() - time) * Snowflake.COUNTER_FACTOR;
 
         count += executeReturnRows(connection, "DELETE FROM " + table + " WHERE (time < ?);", snowflake);
         if (table == Table.AUXPROTECT_INVENTORY) {
@@ -832,24 +973,38 @@ public class SQLManager extends ConnectionManager {
         return count;
     }
 
-    public synchronized int getWID(String world) {
-        if (worlds.containsKey(world)) {
-            return worlds.get(world);
-        }
+    /**
+     * The stored id of a world, or -1 when it has none. Never waits on the database.
+     */
+    public int getWID(String world) {
+        return world == null ? -1 : worlds.getOrDefault(world, -1);
+    }
 
-        if (!plugin.doesWorldExist(world)) {
-            return -1;
-        }
+    /**
+     * The world id a lookup searches for: the stored id, {@link #UNLOGGED_WORLD_ID} for a loaded
+     * world without rows, or -1 for an unknown world. Never waits on the database.
+     */
+    public int getLookupWID(String world) {
+        int wid = getWID(world);
+        if (wid >= 0) return wid;
+        return world != null && plugin.doesWorldExist(world) ? UNLOGGED_WORLD_ID : -1;
+    }
 
-        try {
-            execute("INSERT INTO " + Table.AUXPROTECT_WORLDS + " (name, wid) VALUES (?,?)", 300000L, world, nextWid);
-            worlds.put(world, nextWid);
-            rowcount++;
-            return nextWid++;
-        } catch (SQLException | BusyException e) {
-            plugin.print(e);
+    /**
+     * The id of a world, storing a new one for a loaded world. For the writer only.
+     *
+     * @param connection the writer's own connection
+     * @return the id, or -1 when no such world is loaded
+     */
+    private int getOrCreateWID(Connection connection, String world) throws SQLException {
+        int known = getWID(world);
+        if (known >= 0 || world == null || !plugin.doesWorldExist(world)) {
+            return known;
         }
-        return -1;
+        execute(connection, "INSERT INTO " + Table.AUXPROTECT_WORLDS + " (name, wid) VALUES (?,?)", world, nextWid);
+        worlds.put(world, nextWid);
+        rowcount++;
+        return nextWid++;
     }
 
     public String getWorld(int wid) {
@@ -880,6 +1035,9 @@ public class SQLManager extends ConnectionManager {
      */
     @SuppressWarnings("unused")
     public synchronized EntryAction createAction(@Nonnull String plugin, @Nonnull String key, @Nonnull String ntext, @Nullable String ptext) throws AlreadyExistsException, SQLException, BusyException {
+        if (!isConnectedAndInitDone() || !isReady()) {
+            throw new BusyException("AuxProtect's database is not ready yet. Create the action again once it is, for example from SQLManager.runWhenReady.");
+        }
         if (plugin == null || key == null || ntext == null) {
             throw new IllegalArgumentException("plugin, key and ntext must not be null");
         }
@@ -890,22 +1048,15 @@ public class SQLManager extends ConnectionManager {
         EntryAction preexisting = EntryAction.getAction(key);
         if (preexisting != null) throw new AlreadyExistsException(preexisting);
 
-        int pid, nid;
-        EntryAction action;
-
-        if (ptext == null) {
-            nid = nextActionId++;
-            pid = -1;
-            action = new EntryAction(key, nid, ntext, Table.AUXPROTECT_API);
-        } else {
-            nid = nextActionId++;
-            pid = nextActionId++;
-            action = new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
-        }
-
+        final int nid = nextActionId;
+        final int pid = ptext == null ? -1 : nid + 1;
 
         execute("INSERT INTO " + Table.AUXPROTECT_API_ACTIONS + " (name, nid, pid, ntext, ptext, owner, created) VALUES (?, ?, ?, ?, ?, ?, ?)", 30000L, key, nid, pid, ntext, ptext, plugin, System.currentTimeMillis());
-        return action;
+
+        // Registered only once it is stored, so a failed save leaves nothing behind.
+        nextActionId = Math.max(nid, pid) + 1;
+        if (ptext == null) return new EntryAction(key, nid, ntext, Table.AUXPROTECT_API);
+        return new EntryAction(key, nid, pid, ntext, ptext, Table.AUXPROTECT_API);
     }
 
     /**
@@ -1101,14 +1252,21 @@ public class SQLManager extends ConnectionManager {
         if (transferring.get()) return;
         try {
             execute((ConnectionConsumer) connection -> tickPuts(connection, force), 0L);
-        } catch (BusyException ignored) {
+        } catch (BusyException e) {
+            // On SQLite another thread holds the connection; on MySQL no connection could be made.
+            if (isMySQL() && !isClosed() && pendingEntries() > 0) reportConnectionLost();
         } catch (SQLException e) {
             plugin.print(e);
         }
         cleanup();
     }
 
-    protected void tickPuts(Connection connection, boolean force) {
+    /**
+     * Writes the queued entries of every table.
+     *
+     * @return false when the connection was lost, so nothing more can be written this tick
+     */
+    protected boolean tickPuts(Connection connection, boolean force) {
         final long deadline = System.nanoTime() + (force ? 30_000L : 1_000L) * 1_000_000L;
         final Table[] tables = Table.values();
         final boolean[] failed = new boolean[tables.length];
@@ -1119,18 +1277,57 @@ public class SQLManager extends ConnectionManager {
             for (int n = 0; n < tables.length; n++) {
                 int idx = (start + n) % tables.length;
                 if (failed[idx]) continue;
-                try {
-                    written += put(connection, tables[idx], null);
-                } catch (BusyException ignored) {
-                    // Only thrown by UID lookups. Shouldn't happen because this thread already has the lock
-                } catch (SQLException e) {
-                    failed[idx] = true;
-                    plugin.print(e);
-                }
-                if (System.nanoTime() - deadline > 0) return;
+                QueueWriter.Result result = put(connection, tables[idx]);
+                written += result.taken();
+                if (result.stop() == QueueWriter.Failure.CONNECTION) return false;
+                if (result.stop() != null) failed[idx] = true;
+                if (System.nanoTime() - deadline > 0) return true;
             }
-            if (written == 0) return;
+            if (written == 0) return true;
         }
+    }
+
+    /**
+     * How many entries wait to be written, counted for the connection warning.
+     */
+    protected int pendingEntries() {
+        int pending = 0;
+        for (Table table : Table.values()) pending += table.queue.size();
+        return pending;
+    }
+
+    private volatile boolean connectionLost;
+    private long lastWriteFailureWarning;
+
+    /**
+     * Warns once per outage; call it after the unwritten entries are back in their queue.
+     */
+    void reportConnectionLost() {
+        if (connectionLost) return;
+        connectionLost = true;
+        plugin.warning("Lost the database connection. " + pendingEntries()
+                + " entries are waiting and will be written when it is back.");
+    }
+
+    void reportWritten() {
+        if (!connectionLost) return;
+        connectionLost = false;
+        plugin.warning("The database connection is back.");
+    }
+
+    /**
+     * Warns at most once a minute about a write that failed for another reason and is tried again.
+     */
+    void reportWriteFailure(String entry, Exception e) {
+        long now = System.currentTimeMillis();
+        if (now - lastWriteFailureWarning < 60_000L) return;
+        lastWriteFailureWarning = now;
+        plugin.warning("Could not log one " + entry + "; " + pendingEntries()
+                + " entries are waiting and will be tried again: " + e);
+    }
+
+    void reportSkipped(String entry, Exception e) {
+        plugin.warning("Could not log one " + entry + "; it was skipped: " + e);
     }
 
     public void setLast(LastKeys key, long value) throws SQLException, BusyException {
@@ -1239,7 +1436,7 @@ public class SQLManager extends ConnectionManager {
     @Override
     public boolean uniqueConstraintExists(Connection connection, String table, String... columns) throws SQLException {
         java.util.Set<String> wanted = new java.util.HashSet<>();
-        for (String column : columns) wanted.add(column.toLowerCase());
+        for (String column : columns) wanted.add(column.toLowerCase(Locale.ROOT));
         Map<String, java.util.Set<String>> indexes = new HashMap<>();
         try (ResultSet rs = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, table, true, false)) {
             while (rs.next()) {
@@ -1247,7 +1444,7 @@ public class SQLManager extends ConnectionManager {
                 String name = rs.getString("INDEX_NAME");
                 String column = rs.getString("COLUMN_NAME");
                 if (name == null || column == null) continue;
-                indexes.computeIfAbsent(name, k -> new java.util.HashSet<>()).add(column.toLowerCase());
+                indexes.computeIfAbsent(name, k -> new java.util.HashSet<>()).add(column.toLowerCase(Locale.ROOT));
             }
         }
         for (java.util.Set<String> set : indexes.values()) {

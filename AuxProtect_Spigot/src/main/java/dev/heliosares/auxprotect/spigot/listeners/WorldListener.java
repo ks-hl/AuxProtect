@@ -16,6 +16,8 @@ import org.bukkit.event.raid.RaidSpawnWaveEvent;
 import org.bukkit.event.raid.RaidTriggerEvent;
 import org.bukkit.event.weather.LightningStrikeEvent;
 
+import java.util.Locale;
+
 public class WorldListener implements Listener {
 
     private final AuxProtectSpigot plugin;
@@ -35,7 +37,7 @@ public class WorldListener implements Listener {
             return;
         }
         if (e.getEntity() instanceof final ItemFrame item) {
-            DbEntry entry = new SingleItemEntry("#" + e.getCause().toString().toLowerCase(), EntryAction.ITEMFRAME, false, item.getLocation(), item.getItem().getType().toString().toLowerCase(), "", item.getItem());
+            DbEntry entry = new SingleItemEntry("#" + e.getCause().toString().toLowerCase(Locale.ROOT), EntryAction.ITEMFRAME, false, item.getLocation(), item.getItem().getType().toString().toLowerCase(Locale.ROOT), "", item.getItem());
             plugin.add(entry);
         }
 

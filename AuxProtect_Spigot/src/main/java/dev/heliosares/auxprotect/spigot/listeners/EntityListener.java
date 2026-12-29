@@ -44,14 +44,21 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapRenderer;
-import org.bukkit.projectiles.ProjectileSource;
 
 import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class EntityListener implements Listener {
 
     final ArrayList<DamageCause> blacklistedDamageCauses;
     private final AuxProtectSpigot plugin;
+    /**
+     * The dropped items with a pending break check.
+     */
+    private final Set<UUID> itemsToCheck = ConcurrentHashMap.newKeySet();
 
     public EntityListener(AuxProtectSpigot plugin) {
         this.plugin = plugin;
@@ -68,6 +75,55 @@ public class EntityListener implements Listener {
     static ScheduledHandle scheduleItemBreakCheck(TaskScheduler scheduler, Item item, Runnable check) {
         Location at = item.getLocation();
         return scheduler.runAtLater(at, check, 1);
+    }
+
+    /**
+     * Schedules the dropped-item check unless one is already pending for this item.
+     */
+    static void scheduleItemBreakCheckOnce(Set<UUID> pending, TaskScheduler scheduler, Item item, Runnable check) {
+        UUID uuid = item.getUniqueId();
+        if (!pending.add(uuid)) return;
+        scheduleItemBreakCheck(scheduler, item, () -> {
+            pending.remove(uuid);
+            check.run();
+        });
+    }
+
+    /**
+     * Whether a hit kills: a held totem saves from everything but the void and the kill command.
+     */
+    static boolean isKill(double health, double damage, boolean holdsTotem, String causeName) {
+        if (health - damage > 0) return false;
+        // Compared by name, because 1.19.4 has no DamageCause.KILL
+        return !holdsTotem || causeName.equals("VOID") || causeName.equals("KILL");
+    }
+
+    private static boolean isKill(EntityDamageEvent e) {
+        return e.getEntity() instanceof LivingEntity living
+                && isKill(living.getHealth(), e.getFinalDamage(), holdsTotem(living), e.getCause().name());
+    }
+
+    private static boolean holdsTotem(LivingEntity entity) {
+        EntityEquipment equipment = entity.getEquipment();
+        return equipment != null && (isTotem(equipment.getItem(EquipmentSlot.HAND)) || isTotem(equipment.getItem(EquipmentSlot.OFF_HAND)));
+    }
+
+    private static boolean isTotem(ItemStack item) {
+        return item != null && item.getType() == Material.TOTEM_OF_UNDYING;
+    }
+
+    /**
+     * The entity to name for what a damager or exploding entity did: who shot it or lit it, else itself.
+     */
+    static Entity getCredited(Entity entity) {
+        if (entity instanceof TNTPrimed tnt && tnt.getSource() != null) {
+            return getShooterOrSelf(tnt.getSource());
+        }
+        return getShooterOrSelf(entity);
+    }
+
+    private static Entity getShooterOrSelf(Entity entity) {
+        return entity instanceof Projectile projectile && projectile.getShooter() instanceof Entity shooter ? shooter : entity;
     }
 
     protected static void itemBreak(IAuxProtect plugin, String cause, ItemStack item, Location location) {
@@ -92,20 +148,15 @@ public class EntityListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplodeEvent(EntityExplodeEvent e) {
         String cause;
-        if (e.getEntity() instanceof TNTPrimed tnt && tnt.getSource() != null) {
-            if (tnt.getSource() instanceof Projectile proj && proj.getShooter() != null) {
-                cause = AuxProtectSpigot.getLabel(proj.getShooter());
-            } else {
-                cause = AuxProtectSpigot.getLabel(tnt.getSource());
-            }
+        Entity credited = getCredited(e.getEntity());
+        if (credited != e.getEntity()) {
+            cause = AuxProtectSpigot.getLabel(credited);
         } else if (e.getEntity() instanceof LivingEntity) {
             if (e.getEntity() instanceof Monster monster && monster.getTarget() != null) {
                 cause = AuxProtectSpigot.getLabel(monster.getTarget());
             } else {
                 cause = AuxProtectSpigot.getLabel(e.getEntity());
             }
-        } else if (e.getEntity() instanceof Projectile proj && proj.getShooter() != null) {
-            cause = AuxProtectSpigot.getLabel(proj.getShooter());
         } else {
             cause = "#env";
         }
@@ -117,8 +168,8 @@ public class EntityListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void entityDamageByEntityEvent(EntityDamageByEntityEvent e) {
         if (e.getEntity() instanceof final ItemFrame item) {
-            DbEntry entry = new SingleItemEntry(AuxProtectSpigot.getLabel(e.getDamager()), EntryAction.ITEMFRAME, false,
-                    item.getLocation(), item.getItem().getType().toString().toLowerCase(), "", item.getItem());
+            DbEntry entry = new SingleItemEntry(AuxProtectSpigot.getLabel(getCredited(e.getDamager())), EntryAction.ITEMFRAME, false,
+                    item.getLocation(), item.getItem().getType().toString().toLowerCase(Locale.ROOT), "", item.getItem());
             plugin.add(entry);
             return;
         }
@@ -128,23 +179,19 @@ public class EntityListener implements Listener {
             }
         }
         String itemname = "";
-        Entity source = e.getDamager();
-        if (e.getDamager() instanceof Projectile projectile) {
-            ProjectileSource projsource = projectile.getShooter();
-            if (projsource instanceof LivingEntity) {
-                source = (LivingEntity) projsource;
-            }
-            if (source instanceof Player)
-                itemname = "shot with ";
+        Entity source = getCredited(e.getDamager());
+        if (e.getDamager() instanceof Projectile && source instanceof Player) {
+            itemname = "shot with ";
         }
         String targetName = AuxProtectSpigot.getLabel(e.getEntity());
         String sourceName = AuxProtectSpigot.getLabel(source);
 
         if (e.getCause() == DamageCause.THORNS) {
             itemname += "THORNS";
-        } else if (source instanceof Player sourcePl) {
+        } else if (source instanceof Player sourcePl && !(e.getDamager() instanceof TNTPrimed)) {
+            // What is held when the TNT goes off has nothing to do with the damage
             plugin.getAPPlayer(sourcePl).addActivity(Activity.DAMAGE);
-            itemname += sourcePl.getInventory().getItemInMainHand().getType().toString().toLowerCase();
+            itemname += sourcePl.getInventory().getItemInMainHand().getType().toString().toLowerCase(Locale.ROOT);
         }
 
         if (!itemname.isEmpty()) {
@@ -152,37 +199,15 @@ public class EntityListener implements Listener {
         }
         itemname += (Math.round(e.getFinalDamage() * 10) / 10.0) + "HP";
 
-        EntryAction action = EntryAction.HURT;
-        if (e.getEntity() instanceof LivingEntity livingEntity
-                && ((LivingEntity) e.getEntity()).getHealth() - e.getFinalDamage() <= 0) {
-            boolean totem = false;
-            EntityEquipment equip = livingEntity.getEquipment();
-            if (equip != null) {
-                ItemStack hand = equip.getItem(EquipmentSlot.HAND);
-                ItemStack offhand = equip.getItem(EquipmentSlot.OFF_HAND);
-                if (hand.getType() == Material.TOTEM_OF_UNDYING) {
-                    totem = true;
-                } else if (offhand.getType() == Material.TOTEM_OF_UNDYING) {
-                    totem = true;
-                }
-            }
-            if (!totem) {
-                action = EntryAction.KILL;
-            }
-        }
-        if (e.getEntity() instanceof Item) {
-            ItemStack item = ((Item) e.getEntity()).getItemStack();
-            if (item.getType() != Material.AIR) {
-                itemBreak(plugin, sourceName, item, e.getEntity().getLocation());
-                // Going to log both for now. Repetitive, but it seems more intuitive.
-            }
-        }
+        EntryAction action = isKill(e) ? EntryAction.KILL : EntryAction.HURT;
         DbEntry entry = new SpigotDbEntry(sourceName, action, false, e.getEntity().getLocation(), targetName, itemname);
         plugin.add(entry);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onItemDespawn(ItemDespawnEvent e) {
+        // The item /give shows for a moment, which nobody can pick up
+        if (e.getEntity().getPickupDelay() == Short.MAX_VALUE) return;
         itemBreak(plugin, "#despawn", e.getEntity().getItemStack(), e.getLocation());
     }
 
@@ -191,11 +216,17 @@ public class EntityListener implements Listener {
         if (e.getEntity() instanceof Item item) {
             // The check runs on the region owning the item's location because the item's own
             // scheduler drops tasks once the item is removed.
-            scheduleItemBreakCheck(plugin.getTaskScheduler(), item, () -> {
+            String cause = e instanceof EntityDamageByEntityEvent byEntity
+                    ? AuxProtectSpigot.getLabel(getCredited(byEntity.getDamager()))
+                    : "#" + e.getCause();
+            scheduleItemBreakCheckOnce(itemsToCheck, plugin.getTaskScheduler(), item, () -> {
                 if (e.getEntity().isDead() || !e.getEntity().isValid()) {
-                    itemBreak(plugin, "#" + e.getCause(), item.getItemStack(), item.getLocation());
+                    itemBreak(plugin, cause, item.getItemStack(), item.getLocation());
                 }
             });
+        }
+        if (e instanceof EntityDamageByEntityEvent) {
+            return; // Reaches entityDamageByEntityEvent too, which names the damager
         }
         if (e.getEntity().isDead()) {
             return;
@@ -208,11 +239,7 @@ public class EntityListener implements Listener {
         }
         String targetName = AuxProtectSpigot.getLabel(e.getEntity());
 
-        EntryAction reason = EntryAction.HURT;
-        if (e.getEntity() instanceof LivingEntity
-                && ((LivingEntity) e.getEntity()).getHealth() - e.getFinalDamage() <= 0) {
-            reason = EntryAction.KILL;
-        }
+        EntryAction reason = isKill(e) ? EntryAction.KILL : EntryAction.HURT;
         DbEntry entry = new SpigotDbEntry("#env", reason, false, e.getEntity().getLocation(), targetName,
                 e.getCause() + ", " + (Math.round(e.getFinalDamage() * 10) / 10.0) + "HP");
         plugin.add(entry);
@@ -276,10 +303,10 @@ public class EntityListener implements Listener {
         DbEntry entry;
         if (InvSerialization.isCustom(item)) {
             entry = new SingleItemEntry(AuxProtectSpigot.getLabel(entity), drop ? EntryAction.DROP : EntryAction.PICKUP, false,
-                    loc, item.getType().toString().toLowerCase(), "", item);
+                    loc, item.getType().toString().toLowerCase(Locale.ROOT), "", item);
         } else {
             entry = new PickupEntry(AuxProtectSpigot.getLabel(entity), drop ? EntryAction.DROP : EntryAction.PICKUP,
-                    false, loc, item.getType().toString().toLowerCase(), item.getAmount());
+                    false, loc, item.getType().toString().toLowerCase(Locale.ROOT), item.getAmount());
         }
         plugin.add(entry);
     }

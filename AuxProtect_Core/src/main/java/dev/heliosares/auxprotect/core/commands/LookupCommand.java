@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -117,7 +118,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
 
             for (EntryAction eaction : EntryAction.values()) {
                 if (eaction.exists() && eaction.isEnabled() && eaction.hasPermission(sender) && (table == null || eaction.getTable() == table)) {
-                    String actString = eaction.toString().toLowerCase();
+                    String actString = eaction.toString().toLowerCase(Locale.ROOT);
                     if (eaction.hasDual) {
                         possible.add(actionPrefix + "+" + actString);
                         possible.add(actionPrefix + "-" + actString);
@@ -140,11 +141,11 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
 
             if (plugin.getPlatform().getLevel() == PlatformType.Level.SERVER) {
                 for (String et : plugin.getEntityTypes()) {
-                    possible.add(user + "#" + et.toLowerCase());
+                    possible.add(user + "#" + et.toLowerCase(Locale.ROOT));
                 }
                 if (currentArg.startsWith("target:")) {
                     for (String material : plugin.getItemTypes()) {
-                        possible.add("target:" + material.toLowerCase());
+                        possible.add("target:" + material.toLowerCase(Locale.ROOT));
                     }
                 }
             }
@@ -193,7 +194,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
         if (currentArg.startsWith("#")) {
             for (Flag flag : Flag.values()) {
                 if (flag.hasPermission(sender) && flag.isEnabled()) {
-                    possible.add("#" + flag.toString().toLowerCase());
+                    possible.add("#" + flag.toString().toLowerCase(Locale.ROOT));
                 }
             }
         }
@@ -212,7 +213,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
         try {
             Parameters params_ = null;
             if (args.length == 2) {
-                if (args[1].matches("\\d{1,19}g")) {
+                if (args[1].matches("-?\\d{1,19}g")) {
                     long hash = Long.parseLong(args[1].substring(0, args[1].length() - 1));
                     params_ = LookupManager.getParametersForGroup(hash);
                 } else {
@@ -225,7 +226,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
                     boolean last = args[1].equalsIgnoreCase("last");
                     if (!next && !prev && !first && !last) {
                         if (args[1].contains(":")) {
-                            String[] split = args[1].split(":");
+                            String[] split = args[1].split(":", 2);
                             try {
                                 page = Integer.parseInt(split[0]);
                                 perpage = Integer.parseInt(split[1]);
@@ -311,10 +312,12 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
         Integer count = null;
         String failure = null;
         boolean lookupAttempted = false;
+        boolean playtime = params_.hasFlag(Flag.PLAYTIME) && !params_.hasFlag(Flag.COUNT) && !params_.hasFlag(Flag.COUNT_ONLY);
+        Parameters search = playtime ? playtimeSearch(params_, started) : params_;
         try {
             try {
                 try {
-                    count = plugin.getSqlManager().getLookupManager().count(params_);
+                    count = plugin.getSqlManager().getLookupManager().count(search);
                 } catch (LookupException e) {
                     // Only the database work marks the row failed; rendering does not.
                     failure = e.getMessage();
@@ -327,7 +330,7 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
                 sender.sendLang(Language.L.COMMAND__LOOKUP__COUNT, count);
                 return;
             }
-            if (count == 0) {
+            if (count == 0 && !playtime) {
                 sender.sendLang(Language.L.COMMAND__LOOKUP__NORESULTS);
                 return;
             }
@@ -340,7 +343,8 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
             List<DbEntry> rs;
             try {
                 try {
-                    rs = plugin.getSqlManager().getLookupManager().lookup(params_);
+                    rs = plugin.getSqlManager().getLookupManager().lookup(search);
+                    if (playtime) rs = withEarlierLogin(rs, search);
                 } catch (LookupException e) {
                     failure = e.getMessage();
                     throw e;
@@ -366,6 +370,26 @@ public class LookupCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S,
         } finally {
             logLookup(sender, params_, typed, count, dbMs, failure, !lookupAttempted);
         }
+    }
+
+    /**
+     * The rows a playtime lookup needs: the day lines count two weeks, also when a shorter window was asked for.
+     */
+    private static Parameters playtimeSearch(Parameters params, long now) {
+        if (!params.getExactTime().isEmpty()) return params;
+        return params.clone().after(Math.min(params.getAfter(), now - PlayTimeSolver.RECENT_MILLIS));
+    }
+
+    /**
+     * Adds the login of a session that was already running where the search begins.
+     */
+    private List<DbEntry> withEarlierLogin(List<DbEntry> rs, Parameters search) throws LookupException {
+        if (search.getAfter() <= 0) return rs;
+        DbEntry earlier = plugin.getSqlManager().getLookupManager().newest(search.clone().after(0).before(search.getAfter()));
+        if (earlier == null || !earlier.getState()) return rs;
+        List<DbEntry> out = new ArrayList<>(rs);
+        out.add(earlier);
+        return out;
     }
 
     /**

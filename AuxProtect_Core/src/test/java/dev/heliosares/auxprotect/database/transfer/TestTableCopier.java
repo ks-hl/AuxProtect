@@ -291,7 +291,7 @@ public class TestTableCopier {
             compareTables(source, "auxprotect_main", destination, "auxprotect_main");
             int raised = events.indexOf("plain: SET SESSION net_write_timeout = 3600");
             int fetchSize = events.indexOf("forward only: fetchSize " + Integer.MIN_VALUE);
-            int select = events.indexOf("forward only: SELECT * FROM auxprotect_main");
+            int select = events.indexOf("forward only: SELECT time, uid, data FROM auxprotect_main");
             assertTrue("the write timeout has to be raised before the rows are read: " + events,
                     raised >= 0 && raised < select);
             assertTrue("the rows have to be streamed from a forward only statement: " + events,
@@ -320,7 +320,7 @@ public class TestTableCopier {
 
             compareTables(source, "auxprotect_main", destination, "srv_auxprotect_main");
             int fetchSize = events.indexOf("plain: fetchSize 512");
-            int select = events.indexOf("plain: SELECT * FROM auxprotect_main");
+            int select = events.indexOf("plain: SELECT time, uid, data FROM auxprotect_main");
             assertTrue("an SQLite source is read by a plain statement with the batch size: " + events,
                     fetchSize >= 0 && fetchSize < select);
             assertFalse("an SQLite source has no write timeout to raise: " + events,

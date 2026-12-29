@@ -196,8 +196,8 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "1.2.3.4");
             for (String[] args : List.of(
-                    new String[]{"ap", "lookup", "user:1.2.3.4", "#combine-user-target"},
-                    new String[]{"ap", "lookup", "user:1.2.3.4", "a:session", "#combine-user-target"})) {
+                    new String[]{"ap", "user:1.2.3.4", "#combine-user-target"},
+                    new String[]{"ap", "user:1.2.3.4", "a:session", "#combine-user-target"})) {
                 ParseException e = assertThrows(ParseException.class,
                         () -> Parameters.parse(sender(mainActionNodes()), args));
                 assertTrue("must name the missing node: " + e.getMessage(),
@@ -211,7 +211,7 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
             Parameters parameters = Parameters.parse(sender(mainActionNodes()),
-                    new String[]{"ap", "lookup", "user:Heliosares", "#combine-user-target"});
+                    new String[]{"ap", "user:Heliosares", "#combine-user-target"});
             assertTrue(parameters.isExcludeSessionRows());
             String sql = parameters.toSQL(plugin)[0];
             assertTrue("session rows must be excluded: " + sql,
@@ -224,7 +224,7 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             String uid = registerValue(plugin, "1.2.3.4");
             Parameters parameters = Parameters.parse(sender(mainActionNodesWithIp()),
-                    new String[]{"ap", "lookup", "user:1.2.3.4", "#combine-user-target"});
+                    new String[]{"ap", "user:1.2.3.4", "#combine-user-target"});
             assertTrue(parameters.getTargets().contains(uid));
             assertFalse(parameters.isExcludeSessionRows());
         }
@@ -234,13 +234,13 @@ public class TestSessionIpRedaction {
     public void parse_dataWithoutIpNode_filtersSessionRows() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             Parameters parameters = Parameters.parse(sender(mainActionNodes()),
-                    new String[]{"ap", "lookup", "data:hello"});
+                    new String[]{"ap", "data:hello"});
             assertTrue(parameters.isExcludeSessionRows());
             assertTrue(parameters.toSQL(plugin)[0].contains(
                     "action_id NOT IN (" + EntryAction.SESSION.id + "," + EntryAction.SESSION.idPos + ")"));
 
             Parameters admin = Parameters.parse(sender(withAdmin(mainActionNodes())),
-                    new String[]{"ap", "lookup", "db:AUXPROTECT_MAIN", "data:hello"});
+                    new String[]{"ap", "db:AUXPROTECT_MAIN", "data:hello"});
             assertTrue(admin.isExcludeSessionRows());
             assertTrue(admin.toSQL(plugin)[0].contains(
                     "action_id NOT IN (" + EntryAction.SESSION.id + "," + EntryAction.SESSION.idPos + ")"));
@@ -251,12 +251,12 @@ public class TestSessionIpRedaction {
     public void parse_dataWithIpNode_doesNotFilterSessionRows() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             Parameters parameters = Parameters.parse(sender(mainActionNodesWithIp()),
-                    new String[]{"ap", "lookup", "data:hello"});
+                    new String[]{"ap", "data:hello"});
             assertFalse(parameters.isExcludeSessionRows());
             assertFalse(parameters.toSQL(plugin)[0].contains("NOT IN"));
 
             Parameters admin = Parameters.parse(sender(withAdmin(mainActionNodesWithIp())),
-                    new String[]{"ap", "lookup", "db:AUXPROTECT_MAIN", "data:hello"});
+                    new String[]{"ap", "db:AUXPROTECT_MAIN", "data:hello"});
             assertFalse(admin.isExcludeSessionRows());
             assertFalse(admin.toSQL(plugin)[0].contains("NOT IN"));
         }
@@ -277,7 +277,7 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
             Parameters parameters = Parameters.parse(sender(mainActionNodes()),
-                    new String[]{"ap", "lookup", "target:Heliosares"});
+                    new String[]{"ap", "target:Heliosares"});
             assertEquals(Table.AUXPROTECT_MAIN, parameters.getTable());
             assertFalse(parameters.getTargets().isEmpty());
         }
@@ -287,7 +287,7 @@ public class TestSessionIpRedaction {
     public void parse_dataWithoutActionOrDb_defaultsToMainTable() throws Exception {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             Parameters parameters = Parameters.parse(sender(mainActionNodes()),
-                    new String[]{"ap", "lookup", "data:hello"});
+                    new String[]{"ap", "data:hello"});
             assertEquals(Table.AUXPROTECT_MAIN, parameters.getTable());
             assertFalse(parameters.getDatas().isEmpty());
         }
@@ -308,7 +308,7 @@ public class TestSessionIpRedaction {
             Set<String> permissions = mainActionNodes();
             permissions.remove("auxprotect.lookup.action." + affected.toString().toLowerCase());
             Parameters parameters = Parameters.parse(sender(permissions),
-                    new String[]{"ap", "lookup", "user:Heliosares"});
+                    new String[]{"ap", "user:Heliosares"});
             String sql = parameters.toSQL(plugin)[0];
             assertTrue("the missing node's action ids must be excluded: " + sql,
                     sql.contains("action_id NOT IN (" + affected.id + "," + affected.idPos + ")"));
@@ -336,7 +336,7 @@ public class TestSessionIpRedaction {
         try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
             registerValue(plugin, "Heliosares");
             Parameters parameters = Parameters.parse(sender(mainActionNodes()),
-                    new String[]{"ap", "lookup", "user:Heliosares"});
+                    new String[]{"ap", "user:Heliosares"});
             assertFalse(parameters.toSQL(plugin)[0].contains("NOT IN"));
         }
     }
@@ -347,7 +347,7 @@ public class TestSessionIpRedaction {
             registerValue(plugin, "Heliosares");
             SenderAdapter<?, ?> sender = sender(Set.of("auxprotect.lookup"));
             ParseException e = assertThrows(ParseException.class,
-                    () -> Parameters.parse(sender, new String[]{"ap", "lookup", "user:Heliosares"}));
+                    () -> Parameters.parse(sender, new String[]{"ap", "user:Heliosares"}));
             assertEquals(Language.L.COMMAND__LOOKUP__ACTION_NONE, e.getLang());
         }
     }
@@ -444,6 +444,30 @@ public class TestSessionIpRedaction {
 
         @Override
         protected void sendMessageRaw_(String message) {
+        }
+    }
+
+    @Test
+    public void parse_ipv6TargetOrCombinedUserWithoutIpNode_throwsNamingSessionIpNode() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            registerValue(plugin, "2001:db8::1");
+            for (String[] args : List.of(
+                    new String[]{"ap", "target:2001:db8::1"},
+                    new String[]{"ap", "u:2001:db8::1", "#combine-user-target"},
+                    new String[]{"ap", "target:Heliosares,2001:db8::1"})) {
+                ParseException e = assertThrows(ParseException.class,
+                        () -> Parameters.parse(sender(mainActionNodes()), args));
+                assertTrue(e.getMessage(), e.getMessage().contains(IP_NODE));
+            }
+        }
+    }
+
+    @Test
+    public void parse_valuesWithColonsWithoutIpNode_filterSessionRows() throws Exception {
+        try (TestPlugin plugin = new TestPlugin(null, null, null, null, null, null)) {
+            registerValue(plugin, "minecraft:give");
+            assertTrue(Parameters.parse(sender(mainActionNodes()), new String[]{"ap", "target:minecraft:give"}).isExcludeSessionRows());
+            assertTrue(Parameters.parse(sender(mainActionNodes()), new String[]{"ap", "data:2001:db8::1"}).isExcludeSessionRows());
         }
     }
 }

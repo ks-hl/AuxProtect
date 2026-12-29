@@ -15,7 +15,7 @@ import com.palmergames.bukkit.towny.event.TownRemoveResidentEvent;
 import com.palmergames.bukkit.towny.event.economy.BankTransactionEvent;
 import com.palmergames.bukkit.towny.event.economy.NationTransactionEvent;
 import com.palmergames.bukkit.towny.event.economy.TownTransactionEvent;
-import com.palmergames.bukkit.towny.event.town.TownMayorChangeEvent;
+import com.palmergames.bukkit.towny.event.town.TownMayorChangedEvent;
 import com.palmergames.bukkit.towny.event.town.TownUnclaimEvent;
 import com.palmergames.bukkit.towny.exceptions.NotRegisteredException;
 import com.palmergames.bukkit.towny.exceptions.TownyException;
@@ -23,10 +23,12 @@ import com.palmergames.bukkit.towny.object.Coord;
 import com.palmergames.bukkit.towny.object.Government;
 import com.palmergames.bukkit.towny.object.Resident;
 import com.palmergames.bukkit.towny.object.WorldCoord;
+import com.palmergames.bukkit.towny.object.economy.transaction.Transaction;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.kshl.kshlib.exceptions.BusyException;
 import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -46,6 +48,34 @@ public class TownyListener implements Listener {
             return null;
         }
         return res.getPlayer().getLocation();
+    }
+
+    /**
+     * The label of a resident, who may be offline.
+     */
+    private static String labelOf(Resident res) {
+        return AuxProtectSpigot.getLabel(res == null ? null : res.getUUID());
+    }
+
+    /**
+     * Names who deleted a town or nation: the sender, or its head when Towny names no sender.
+     */
+    static String deleterLabel(CommandSender sender, String headLabel) {
+        if (sender == null) return headLabel;
+        return sender instanceof Player player ? "$" + player.getUniqueId() : "#console";
+    }
+
+    private static Location deleterLocation(CommandSender sender, Resident head) {
+        if (sender == null) return toLoc(head);
+        return sender instanceof Player player ? player.getLocation() : null;
+    }
+
+    /**
+     * The resident a withdrawal was paid to, or null.
+     */
+    private static Resident receivingResident(Transaction transaction) {
+        if (!transaction.hasReceiverAccount()) return null;
+        return transaction.getReceivingAccount().getEconomyHandler() instanceof Resident resident ? resident : null;
     }
 
     private static Location toLoc(Coord coord) {
@@ -98,7 +128,7 @@ public class TownyListener implements Listener {
     public void on(NewTownEvent e) {
         plugin.getSqlManager().getTownyManager().updateName(e.getTown(), true);
         try {
-            plugin.add(new TownyEntry(AuxProtectSpigot.getLabel(e.getTown().getMayor().getPlayer()),
+            plugin.add(new TownyEntry(labelOf(e.getTown().getMayor()),
                     EntryAction.TOWNCREATE, false, toLoc(e.getTown().getHomeBlock().getWorldCoord()),
                     TownyManager.getLabel(e.getTown()), null));
         } catch (NullPointerException | TownyException e1) {
@@ -109,15 +139,17 @@ public class TownyListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(RenameTownEvent e) {
         plugin.getSqlManager().getTownyManager().updateName(e.getTown(), true);
-        plugin.add(new TownyEntry(AuxProtectSpigot.getLabel(e.getTown().getMayor()), EntryAction.TOWNRENAME, false,
-                toLoc(e.getTown().getMayor()), TownyManager.getLabel(e.getTown()),
+        // Towny does not say who renamed it, which is not always the mayor
+        plugin.add(new TownyEntry(TownyManager.getLabel(e.getTown()), EntryAction.TOWNRENAME, false, TownyManager.getLabel(e.getTown()),
                 e.getOldName() + " -> " + e.getTown().getName()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(DeleteTownEvent e) {
         plugin.getSqlManager().getTownyManager().updateName(e.getTownUUID(), e.getTownName(), true);
-        plugin.add(new TownyEntry("$" + e.getMayorUUID(), EntryAction.TOWNDELETE, false, toLoc(e.getMayor()),
+        String mayor = e.getMayor() == null ? "" : labelOf(e.getMayor());
+        plugin.add(new TownyEntry(deleterLabel(e.getSender(), mayor), EntryAction.TOWNDELETE, false,
+                deleterLocation(e.getSender(), e.getMayor()),
                 "$t" + e.getTownUUID(), ""));
     }
 
@@ -150,9 +182,11 @@ public class TownyListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void on(TownMayorChangeEvent e) {
-        plugin.add(new TownyEntry(AuxProtectSpigot.getLabel(e.getNewMayor().getPlayer()), EntryAction.TOWNMAYOR, false,
-                toLoc(e.getNewMayor()), TownyManager.getLabel(e.getTown()), "Prior: " + e.getOldMayor().getName()));
+    public void on(TownMayorChangedEvent e) {
+        // Fired for every change; TownMayorChangeEvent is only fired for /t set mayor, before this one
+        plugin.add(new TownyEntry(labelOf(e.getNewMayor()), EntryAction.TOWNMAYOR, false,
+                toLoc(e.getNewMayor()), TownyManager.getLabel(e.getTown()),
+                e.getOldMayor() == null ? "" : "Prior: " + e.getOldMayor().getName()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -169,6 +203,13 @@ public class TownyListener implements Listener {
         if (player != null) {
             user = AuxProtectSpigot.getLabel(player);
             loc = player.getLocation();
+        } else {
+            // A withdrawal names the player as the receiver
+            Resident receiver = receivingResident(e.getTransaction());
+            if (receiver != null) {
+                user = labelOf(receiver);
+                loc = toLoc(receiver);
+            }
         }
         boolean state = switch (e.getTransaction().getType()) {
             case ADD, DEPOSIT -> true;
@@ -181,26 +222,25 @@ public class TownyListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(NewNationEvent e) {
-        Player king = e.getNation().getKing().getPlayer();
         plugin.getSqlManager().getTownyManager().updateName(e.getNation(), true);
-        plugin.add(new TownyEntry(AuxProtectSpigot.getLabel(king), EntryAction.NATIONCREATE, false,
+        plugin.add(new TownyEntry(labelOf(e.getNation().getKing()), EntryAction.NATIONCREATE, false,
                 toLoc(e.getNation().getKing()), TownyManager.getLabel(e.getNation()), null));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(RenameNationEvent e) {
         plugin.getSqlManager().getTownyManager().updateName(e.getNation(), true);
-        Player mayor = e.getNation().getKing().getPlayer();
-        plugin.add(new TownyEntry(AuxProtectSpigot.getLabel(mayor), EntryAction.NATIONRENAME, false,
-                toLoc(e.getNation().getKing()), TownyManager.getLabel(e.getNation()),
+        plugin.add(new TownyEntry(TownyManager.getLabel(e.getNation()), EntryAction.NATIONRENAME, false, TownyManager.getLabel(e.getNation()),
                 e.getOldName() + " -> " + e.getNation().getName()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void on(DeleteNationEvent e) {
         plugin.getSqlManager().getTownyManager().updateName(e.getNationUUID(), e.getNationName(), true);
-        plugin.add(
-                new TownyEntry(e.getLeader() == null ? "" : ("$" + e.getLeader().getUUID()), EntryAction.TOWNDELETE, false, "$t" + e.getNationUUID(), ""));
+        String leader = e.getLeader() == null ? "" : labelOf(e.getLeader());
+        plugin.add(new TownyEntry(deleterLabel(e.getSender(), leader), EntryAction.NATIONDELETE, false,
+                deleterLocation(e.getSender(), e.getLeader()),
+                "$t" + e.getNationUUID(), ""));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

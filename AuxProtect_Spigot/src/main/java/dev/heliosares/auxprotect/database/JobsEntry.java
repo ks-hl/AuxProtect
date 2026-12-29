@@ -24,8 +24,13 @@ public class JobsEntry extends SpigotDbEntry {
         return type + "" + Math.round(value * 100f) / 100f;
     }
 
+    /**
+     * Merges another payment into this one when player, job and currency are the same.
+     *
+     * @return whether it was merged
+     */
     public boolean add(JobsEntry other) {
-        if (userLabel.equals(other.userLabel) && type == other.type) {
+        if (userLabel.equals(other.userLabel) && type == other.type && targetLabel.equals(other.targetLabel)) {
             this.value += other.value;
             return true;
         }

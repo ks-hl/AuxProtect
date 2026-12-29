@@ -36,7 +36,7 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
     private final APConfig apConfig;
     private final DatabaseRunnable dbRunnable;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(10);
-    private String stackLog = "";
+    private StackLog stackLog = new StackLog();
     private final RecordingMessageBuilder messageBuilder = new RecordingMessageBuilder();
 
     public TestPlugin(String hostAndPort, String database, String prefix, File sqliteFile, String user, String pass) throws ClassNotFoundException, SQLException, BusyException, IOException {
@@ -244,14 +244,15 @@ public class TestPlugin implements IAuxProtect, AutoCloseable {
 
     @Override
     public String getStackLog() {
-        return stackLog;
+        return stackLog.toString();
     }
 
     /**
      * Replaces the stack log the dump prints, so a test can control its length.
      */
     public void setStackLog(String stackLog) {
-        this.stackLog = stackLog;
+        this.stackLog = new StackLog();
+        this.stackLog.add(stackLog);
     }
 
     @Override

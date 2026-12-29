@@ -10,6 +10,7 @@ import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
 
 import java.util.List;
+import java.util.Locale;
 
 public class PlaytimeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>> extends Command<S, P, SA> {
 
@@ -22,7 +23,7 @@ public class PlaytimeCommand<S, P extends IAuxProtect, SA extends SenderAdapter<
         if (args.length != 2 && args.length != 3) {
             throw new SyntaxException();
         }
-        String cmd = String.format(plugin.getCommandPrefix() + " lookup #" + Parameters.Flag.PLAYTIME.toString().toLowerCase() + " user:%s action:" + EntryAction.SESSION + " time:", args[1]);
+        String cmd = String.format(plugin.getCommandPrefix() + " lookup #" + Parameters.Flag.PLAYTIME.toString().toLowerCase(Locale.ROOT) + " user:%s action:" + EntryAction.SESSION + " time:", args[1]);
         if (args.length > 2) {
             cmd += args[2];
         } else {

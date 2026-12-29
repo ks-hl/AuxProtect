@@ -12,6 +12,7 @@ import org.bukkit.util.io.BukkitObjectOutputStream;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +37,40 @@ public class InvSerialization {
         }
     }
 
+    /**
+     * Writes a recovered inventory with its experience behind the items; readers of the plain format stop before it.
+     */
+    public static byte[] toByteArray(ItemStack[] items, int exp) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (BukkitObjectOutputStream stream = new BukkitObjectOutputStream(out)) {
+            stream.writeInt(items.length);
+            for (ItemStack item : items) {
+                stream.writeObject(item);
+            }
+            stream.writeInt(Math.max(0, exp));
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * A recovered inventory waiting to be claimed; exp is 0 when none was stored.
+     */
+    public record PendingItems(ItemStack[] items, int exp) {
+    }
+
+    public static PendingItems toPendingItems(byte[] bytes) throws ClassNotFoundException, IOException {
+        try (BukkitObjectInputStream stream = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+            ItemStack[] items = readItems(stream);
+            int exp = 0;
+            try {
+                exp = stream.readInt();
+            } catch (EOFException ignored) {
+                // Stored before 2.1, or saved from an open menu.
+            }
+            return new PendingItems(items, exp);
+        }
+    }
+
     public static byte[] toByteArraySingle(ItemStack item) throws IOException {
         if (item == null) {
             return null;
@@ -53,21 +88,25 @@ public class InvSerialization {
         }
         ByteArrayInputStream byteArrayInputStream = new ByteArrayInputStream(bytes);
         try (BukkitObjectInputStream stream = new BukkitObjectInputStream(byteArrayInputStream)) {
-            int size = 1;
-            try {
-                size = stream.readInt();
-            } catch (Exception ignored) {
-                //Allows reading a single item as an array
-            }
-            if (size < 1) return new ItemStack[0];
-            ItemStack[] arrayOfItemStack = new ItemStack[size];
-
-            for (int i = 0; i < arrayOfItemStack.length; i++) {
-                arrayOfItemStack[i] = (ItemStack) stream.readObject();
-            }
-
-            return arrayOfItemStack;
+            return readItems(stream);
         }
+    }
+
+    private static ItemStack[] readItems(BukkitObjectInputStream stream) throws ClassNotFoundException, IOException {
+        int size = 1;
+        try {
+            size = stream.readInt();
+        } catch (Exception ignored) {
+            //Allows reading a single item as an array
+        }
+        if (size < 1) return new ItemStack[0];
+        ItemStack[] arrayOfItemStack = new ItemStack[size];
+
+        for (int i = 0; i < arrayOfItemStack.length; i++) {
+            arrayOfItemStack[i] = (ItemStack) stream.readObject();
+        }
+
+        return arrayOfItemStack;
     }
 
     /**

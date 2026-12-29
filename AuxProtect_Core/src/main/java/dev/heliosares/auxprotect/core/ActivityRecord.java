@@ -6,6 +6,7 @@ import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 
 public record ActivityRecord(@Nonnull List<Activity> activities, double andScore, double distanceMoved) {
     @Override
@@ -98,7 +99,7 @@ public record ActivityRecord(@Nonnull List<Activity> activities, double andScore
         hoverText.append("\n");
 
         for (Activity activity : new HashSet<>(activities())) {
-            hoverText.append(GenericTextColor.GRAY).append("  ").append(activity.character).append(" = ").append(activity.toString().toLowerCase()).append(" (").append(activity.score).append(")\n");
+            hoverText.append(GenericTextColor.GRAY).append("  ").append(activity.character).append(" = ").append(activity.toString().toLowerCase(Locale.ROOT)).append(" (").append(activity.score).append(")\n");
         }
         hoverText.append(GenericTextColor.GRAY).append("Moved ").append(GenericTextColor.BLUE).append(distanceMoved()).append(GenericTextColor.GRAY).append(" Blocks");
         return hoverText.toString();

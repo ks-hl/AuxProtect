@@ -8,9 +8,8 @@ import dev.heliosares.auxprotect.database.SingleItemEntry;
 import dev.heliosares.auxprotect.database.SpigotDbEntry;
 import dev.heliosares.auxprotect.spigot.AuxProtectSpigot;
 import dev.heliosares.auxprotect.utils.InvSerialization;
-import dev.heliosares.auxprotect.utils.InventoryUtil_1_20;
-import dev.heliosares.auxprotect.utils.InventoryUtil_1_21;
-import dev.heliosares.auxprotect.utils.MinecraftVersion;
+import dev.heliosares.auxprotect.utils.InventoryUtil;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -26,10 +25,12 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.IOException;
+import java.util.Locale;
 
 public class InventoryListener implements Listener {
 
@@ -65,7 +66,7 @@ public class InventoryListener implements Listener {
         if (label.equals("#null")) {
             if (inv.getLocation() != null) {
                 Block block = inv.getLocation().getBlock();
-                label = "#" + block.getType().toString().toLowerCase();
+                label = "#" + block.getType().toString().toLowerCase(Locale.ROOT);
             }
         }
         Location location = inv.getLocation();
@@ -87,104 +88,116 @@ public class InventoryListener implements Listener {
     public void onInventoryClick(InventoryClickEvent e) {
         plugin.getAPPlayer((Player) e.getWhoClicked()).addActivity(Activity.CLICK_ITEM);
 
-        InventoryType type;
-
-        if (MinecraftVersion.serverIsAtLeast("1.21")) {
-            type = InventoryUtil_1_21.getTopInventory(e.getWhoClicked()).getType();
-        } else {
-            type = InventoryUtil_1_20.getTopInventory(e.getWhoClicked()).getType();
-        }
-
+        InventoryType type = InventoryUtil.getTopInventory(e.getWhoClicked()).getType();
 
         if (e.getSlotType() != InventoryType.SlotType.RESULT) return;
         if (e.getCurrentItem() == null || e.getCurrentItem().getType() == Material.AIR) return;
 
-        EntryAction action;
-        String data = "";
-        ItemStack[] entryItems;
-        if (e.getClick() == ClickType.SHIFT_LEFT || e.getClick() == ClickType.SHIFT_RIGHT) {
-            boolean fits = false;
-            for (ItemStack item : e.getWhoClicked().getInventory().getStorageContents()) {
-                if (item == null || item.isSimilar(e.getCurrentItem()) && item.getAmount() < item.getMaxStackSize()) {
-                    fits = true;
-                    break;
-                }
-            }
-            if (!fits) return;
-        }
+        ItemStack result = e.getCurrentItem().clone();
+        if (CraftAmounts.makesNothing(e.getAction(), e.getClick(), !isEmpty(e.getCursor()))) return;
+        if (e.isShiftClick() && spaceFor(e.getWhoClicked(), result) == 0) return;
 
         if (type == InventoryType.ANVIL) {
-            action = EntryAction.ANVIL;
-            entryItems = new ItemStack[e.getInventory().getSize()];
-            for (int i = 0; i < e.getInventory().getSize(); i++) {
+            if (!canPayRepair(e)) return;
+            ItemStack[] items = new ItemStack[e.getInventory().getSize()];
+            for (int i = 0; i < items.length; i++) {
                 ItemStack item = e.getInventory().getItem(i);
-                if (item == null) continue;
-                entryItems[i] = item.clone();
+                if (item != null) items[i] = item.clone();
             }
+            logResult(e.getWhoClicked(), EntryAction.ANVIL, result, "", items);
         } else if (e instanceof CraftItemEvent craftItemEvent) {
-            action = EntryAction.CRAFT;
-            final int recipeResultSize = e.getCurrentItem().getAmount();
-
-            entryItems = null;
-            int itemsChecked = 0;
-            int possibleCreations = Integer.MAX_VALUE;
-
-            if (craftItemEvent.isShiftClick()) {
-                for (ItemStack item : craftItemEvent.getInventory().getMatrix()) {
-                    if (item != null && item.getType() != Material.AIR) {
-                        possibleCreations = Math.min(possibleCreations, item.getAmount());
-                        itemsChecked++;
-                    }
-                }
-            }
-            if (itemsChecked == 0) possibleCreations = 1;
-            possibleCreations *= craftItemEvent.getRecipe().getResult().getAmount();
-
-            int spaceFor = 0;
-            int maxStackSize = e.getCurrentItem().getMaxStackSize();
-            for (ItemStack item : e.getWhoClicked().getInventory().getStorageContents()) {
-                if (item == null) {
-                    spaceFor += maxStackSize;
-                } else if (item.isSimilar(e.getCurrentItem())) {
-                    spaceFor += maxStackSize - item.getAmount();
-                }
-            }
-
-            int actuallyCrafted = Math.min(spaceFor, possibleCreations);
-            actuallyCrafted = (int) Math.ceil(actuallyCrafted / (double) recipeResultSize) * recipeResultSize;
-
-            ItemStack result = e.getCurrentItem().clone();
-            if (InvSerialization.isCustom(result)) {
-                int numStacks = (int) Math.ceil(actuallyCrafted / (double) maxStackSize);
-                if (numStacks == 0) return;
-                entryItems = new ItemStack[numStacks];
-                for (int i = 0; i < numStacks - 1; i++) {
-                    entryItems[i] = e.getCurrentItem().clone();
-                    entryItems[i].setAmount(maxStackSize);
-                }
-                ItemStack last = e.getCurrentItem().clone();
-                last.setAmount(actuallyCrafted % maxStackSize);
-                entryItems[entryItems.length - 1] = last;
-            } else {
-                data = "x" + actuallyCrafted;
-            }
+            onCraft(craftItemEvent, result);
         } else if (type == InventoryType.SMITHING) {
-            action = EntryAction.SMITH;
-            entryItems = new ItemStack[]{e.getCurrentItem()};
-        } else return;
+            logResult(e.getWhoClicked(), EntryAction.SMITH, result, "", result);
+        }
+    }
 
-        DbEntry entry = new SpigotDbEntry(AuxProtectSpigot.getLabel(e.getWhoClicked()), action, false, e.getWhoClicked().getLocation(), e.getCurrentItem().getType().toString().toLowerCase(), data);
+    private void onCraft(CraftItemEvent e, ItemStack result) {
+        HumanEntity player = e.getWhoClicked();
+        // Not the recipe's result, which is empty for fireworks and repairs
+        int size = result.getAmount();
+        ItemStack[] matrix = e.getInventory().getMatrix();
+        int smallest = smallestStack(matrix);
 
-        if (entryItems != null) {
+        if (smallest < 0 || !e.isShiftClick() && e.getClick() != ClickType.CONTROL_DROP) {
+            logCrafted(player, result, size);
+        } else if (e.isShiftClick()) {
+            logCrafted(player, result, CraftAmounts.shiftClick(size, spaceFor(player, result), matrix[smallest].getAmount()));
+        } else {
+            // Some server versions craft once here and some until an ingredient runs out, with the same event
+            ItemStack before = matrix[smallest].clone();
+            plugin.getTaskScheduler().runForLater(player, () -> {
+                ItemStack[] left = e.getInventory().getMatrix();
+                ItemStack after = smallest < left.length ? left[smallest] : null;
+                int amountLeft = !isEmpty(after) && after.isSimilar(before) ? after.getAmount() : 0;
+                logCrafted(player, result, CraftAmounts.used(size, before.getAmount(), amountLeft));
+            }, 1);
+        }
+    }
+
+    private void logCrafted(HumanEntity player, ItemStack result, int amount) {
+        if (!InvSerialization.isCustom(result)) {
+            logResult(player, EntryAction.CRAFT, result, "x" + amount);
+            return;
+        }
+        int[] sizes = CraftAmounts.stacks(amount, result.getMaxStackSize());
+        ItemStack[] items = new ItemStack[sizes.length];
+        for (int i = 0; i < sizes.length; i++) {
+            items[i] = result.clone();
+            items[i].setAmount(sizes[i]);
+        }
+        logResult(player, EntryAction.CRAFT, result, "", items);
+    }
+
+    /**
+     * Writes the row of a finished item, with the given items stored in it if there are any.
+     */
+    private void logResult(HumanEntity player, EntryAction action, ItemStack result, String data, ItemStack... items) {
+        DbEntry entry = new SpigotDbEntry(AuxProtectSpigot.getLabel(player), action, false, player.getLocation(), result.getType().toString().toLowerCase(Locale.ROOT), data);
+        if (items.length > 0) {
             try {
-                entry.setBlob(InvSerialization.toByteArray(entryItems));
+                entry.setBlob(InvSerialization.toByteArray(items));
             } catch (IOException ex) {
-                AuxProtectAPI.warning("Failed to serialize item: " + e.getCurrentItem() + " at " + entry.getTime() + "e");
+                AuxProtectAPI.warning("Failed to serialize item: " + result + " at " + entry.getTime() + "e");
                 AuxProtectAPI.getInstance().print(ex);
             }
         }
-
         plugin.add(entry);
     }
 
+    private static boolean isEmpty(ItemStack item) {
+        return item == null || item.getType() == Material.AIR;
+    }
+
+    /**
+     * How many more of an item fit into the player's storage.
+     */
+    private static int spaceFor(HumanEntity player, ItemStack result) {
+        int space = 0;
+        for (ItemStack item : player.getInventory().getStorageContents()) {
+            if (isEmpty(item)) {
+                space += result.getMaxStackSize();
+            } else if (item.isSimilar(result)) {
+                space += Math.max(0, result.getMaxStackSize() - item.getAmount());
+            }
+        }
+        return space;
+    }
+
+    /**
+     * The index of the smallest ingredient stack, or -1 when there is none.
+     */
+    private static int smallestStack(ItemStack[] matrix) {
+        int smallest = -1;
+        for (int i = 0; i < matrix.length; i++) {
+            if (isEmpty(matrix[i])) continue;
+            if (smallest < 0 || matrix[i].getAmount() < matrix[smallest].getAmount()) smallest = i;
+        }
+        return smallest;
+    }
+
+    private static boolean canPayRepair(InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player player) || player.getGameMode() == GameMode.CREATIVE) return true;
+        return !(e.getInventory() instanceof AnvilInventory anvil) || player.getLevel() >= anvil.getRepairCost();
+    }
 }

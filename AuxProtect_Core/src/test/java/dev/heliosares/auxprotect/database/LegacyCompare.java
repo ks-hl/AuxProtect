@@ -26,6 +26,16 @@ public final class LegacyCompare {
     }
 
     /**
+     * Adds the columns of the current schema that a stored reference, made by an earlier version, does not have.
+     */
+    public static void addLaterColumns(Connection reference) throws SQLException {
+        try (Statement st = reference.createStatement()) {
+            st.execute("ALTER TABLE auxprotect_api_actions ADD COLUMN owner varchar(255)");
+            st.execute("ALTER TABLE auxprotect_api_actions ADD COLUMN created BIGINT");
+        }
+    }
+
+    /**
      * Returns the human-readable differences between the two databases; an empty list means equal.
      */
     public static List<String> differences(Connection direct, Connection reference, String prefix, int keptShopRows,
