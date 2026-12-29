@@ -478,13 +478,18 @@ public class SQLManager extends ConnectionManager {
             transactionBlobManager.createTable(connection);
         }
 
+        if (plugin.getPlatform() == PlatformType.SPIGOT) {
+            // Its manager lives in the Spigot module, but an exported file needs the table too.
+            BlobManager.createTable(this, connection, Table.AUXPROTECT_INVDIFFBLOB);
+        }
+
         boolean doIndex = plugin.getAPConfig().isIndexing();
         if (doIndex) {
             plugin.info("Initializing and indexing tables... (this may take a while if you have a big database and it's the first time indexing)");
         }
         for (Table table : Table.values()) {
             if (table.hasAPEntries() && table.exists(plugin)) {
-                execute(connection, table.getSQLCreateString(plugin));
+                execute(connection, table.getSQLCreateString(plugin.getPlatform(), isMySQL()));
                 createIndexes(connection, table, doIndex);
             }
         }

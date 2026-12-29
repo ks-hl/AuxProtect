@@ -131,19 +131,25 @@ public enum Table {
         return getValuesTemplate(getNumColumns(platform));
     }
 
-    public String getSQLCreateString(IAuxProtect plugin) {
+    /**
+     * The CREATE TABLE statement for an entry table, or null for a table that holds no entries.
+     *
+     * @param mysql whether the statement will run on MySQL or MariaDB; the live database may be of
+     *              another kind than the one being created, so the caller has to say
+     */
+    public String getSQLCreateString(PlatformType platform, boolean mysql) {
         if (!this.hasAPEntries()) {
             return null;
         }
         String stmt = "CREATE TABLE IF NOT EXISTS " + this + " (";
 
-        stmt += getColumns(plugin.getPlatform()).entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).reduce((a, b) -> a + ", " + b).orElse("");
+        stmt += getColumns(platform).entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).reduce((a, b) -> a + ", " + b).orElse("");
 
         stmt += ")";
 
-        if (plugin.getSqlManager().isMySQL() && (hasStringTarget() || hasData())) {
+        if (mysql && (hasStringTarget() || hasData())) {
             stmt += " CHARACTER SET utf8mb4";
-            stmt += " COLLATE utf8mb4_general_ci;";
+            stmt += " COLLATE utf8mb4_general_ci";
         }
 
         return stmt;

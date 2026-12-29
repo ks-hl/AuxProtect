@@ -233,7 +233,7 @@ public class APCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>>
                     sender.sendLang(Language.L.COMMAND__AP__TRANSFER_STARTED, action, parsed.file());
                     TransferService.TransferResult result;
                     try {
-                        TransferService service = new TransferService(plugin, true);
+                        TransferService service = new TransferService(plugin);
                         TransferProgress.Sink sink = (done, total, percent, table) -> sender.sendLang(
                                 Language.L.COMMAND__AP__TRANSFER_PROGRESS, importing ? "Import" : "Export",
                                 String.format(Locale.ROOT, "%,d", done), String.format(Locale.ROOT, "%,d", total),

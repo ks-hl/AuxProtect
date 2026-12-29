@@ -2,12 +2,15 @@ package dev.heliosares.auxprotect.database.transfer;
 
 import dev.heliosares.auxprotect.core.Parameters;
 import dev.heliosares.auxprotect.database.DbEntry;
+import dev.heliosares.auxprotect.database.EmbeddedMariaDb;
 import dev.heliosares.auxprotect.database.EntryAction;
 import dev.heliosares.auxprotect.database.MigrationManager;
 import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.Table;
 import dev.heliosares.auxprotect.database.transfer.TransferService.Status;
 import dev.heliosares.auxprotect.utils.TestPlugin;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -24,6 +27,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -33,22 +37,35 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Export and import against SQLite standing in for MySQL ({@code requireMySQL=false}). Every test
- * starts from a TestPlugin database populated through the real write path.
+ * Export and import with an embedded MariaDB server as the live database. Every test starts from
+ * its own schema, populated through the real write path.
  */
 public class TestTransferService {
     private static final String USER_ONE = "$11111111-1111-1111-1111-111111111111";
     private static final String USER_TWO = "$22222222-2222-2222-2222-222222222222";
 
+    private static EmbeddedMariaDb.Handle server;
+
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
 
+    @BeforeClass
+    public static void startServer() throws Exception {
+        server = EmbeddedMariaDb.start();
+    }
+
+    @AfterClass
+    public static void stopServer() {
+        EmbeddedMariaDb.stop(server);
+        server = null;
+    }
+
     @Test
     public void export_writesEveryTableAndRows() throws Exception {
-        File live = file("export.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_export");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
 
             TransferService.TransferResult result = service.export("out.db", false);
 
@@ -56,8 +73,8 @@ public class TestTransferService {
             File out = exportedFile(plugin, "out.db");
             assertTrue("the export has to produce a file", out.isFile());
             assertFalse("no temporary file may be left behind", temporaryFile(plugin, "out.db").exists());
-            assertSameContents(live, out);
-            assertEquals(0, result.getSkipped().size());
+            assertSameContents(server.open(live), open(out));
+            assertEquals("no table may be left out", List.of(), result.getSkipped());
             assertTrue("rows were copied", result.getTotalRows() > 0);
             assertEquals("the blob table has to be covered by the export",
                     1L, (long) result.getRows().get("auxprotect_invblob"));
@@ -65,11 +82,49 @@ public class TestTransferService {
     }
 
     @Test
+    public void export_inventoryChangeItems_areCopiedAndImportedBack() throws Exception {
+        byte[] item = {(byte) 0xc3, (byte) 0x28, 0, (byte) 0xff, (byte) 0x80, 0x41};
+        String live = server.freshSchema("transfer_invdiffblob");
+        try (TestPlugin plugin = server.plugin(live)) {
+            try (Connection raw = server.open(live);
+                 PreparedStatement insert = raw.prepareStatement(
+                         "INSERT INTO auxprotect_invdiffblob (blobid, ablob, hash) VALUES (?,?,?)")) {
+                insert.setLong(1, 987654321L);
+                insert.setBytes(2, item);
+                insert.setInt(3, Arrays.hashCode(item));
+                insert.executeUpdate();
+            }
+            TransferService service = new TransferService(plugin);
+
+            TransferService.TransferResult exported = service.export("out.db", false);
+
+            assertEquals(exported.getDetail(), Status.OK, exported.getStatus());
+            assertEquals("no table may be left out", List.of(), exported.getSkipped());
+            assertEquals(Long.valueOf(1), exported.getRows().get("auxprotect_invdiffblob"));
+
+            try (Connection raw = server.open(live); Statement statement = raw.createStatement()) {
+                assertEquals(1, statement.executeUpdate("DELETE FROM auxprotect_invdiffblob"));
+            }
+            TransferService.TransferResult imported = service.importFile("out.db", true);
+
+            assertEquals(imported.getDetail(), Status.OK, imported.getStatus());
+            try (Connection raw = server.open(live); Statement statement = raw.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT blobid, ablob, hash FROM auxprotect_invdiffblob")) {
+                assertTrue("the deleted row has to be back", rs.next());
+                assertEquals(987654321L, rs.getLong(1));
+                assertArrayEquals(item, rs.getBytes(2));
+                assertEquals(Arrays.hashCode(item), rs.getInt(3));
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    @Test
     public void export_existingFile_needsConfirm() throws Exception {
-        File live = file("export-confirm.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_export_confirm");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             File out = exportedFile(plugin, "out.db");
             byte[] before = Files.readAllBytes(out.toPath());
@@ -87,10 +142,10 @@ public class TestTransferService {
 
     @Test
     public void export_withSink_reportsProgressEndingAtTheTotal() throws Exception {
-        File live = file("export-progress.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_export_progress");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             List<long[]> lines = new ArrayList<>();
             List<String> tables = new ArrayList<>();
 
@@ -124,10 +179,10 @@ public class TestTransferService {
 
     @Test
     public void import_withSink_reportsProgressEndingAtTheTotal() throws Exception {
-        File live = file("import-progress.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_import_progress");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             List<long[]> lines = new ArrayList<>();
             List<String> tables = new ArrayList<>();
@@ -153,24 +208,24 @@ public class TestTransferService {
 
     @Test
     public void import_withExistingData_needsConfirmAndReplacesIt() throws Exception {
-        File live = file("import.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_import");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             File out = exportedFile(plugin, "out.db");
 
             // Mutate the live database: one row more, one row less than the file.
             plugin.add(new DbEntry(USER_ONE, EntryAction.SESSION, false, "target", "added after export"));
             plugin.drain();
-            try (Connection raw = open(live); Statement statement = raw.createStatement()) {
+            try (Connection raw = server.open(live); Statement statement = raw.createStatement()) {
                 statement.execute("DELETE FROM auxprotect_chat");
             }
 
             TransferService.TransferResult refused = service.importFile("out.db", false);
 
             assertEquals(Status.DATA_EXISTS, refused.getStatus());
-            try (Connection raw = open(live); Statement statement = raw.createStatement();
+            try (Connection raw = server.open(live); Statement statement = raw.createStatement();
                  ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM auxprotect_chat")) {
                 assertTrue(rs.next());
                 assertEquals("a refused import must not change the live data", 0, rs.getInt(1));
@@ -179,30 +234,30 @@ public class TestTransferService {
             TransferService.TransferResult imported = service.importFile("out.db", true);
 
             assertEquals(imported.getDetail(), Status.OK, imported.getStatus());
-            assertSameContents(out, live);
+            assertSameContents(open(out), server.open(live));
         }
     }
 
     @Test
     public void import_emptyButExistingTables_succeedsWithoutConfirm() throws Exception {
-        Sample sample = exportSample(file("empty-source.db"));
-        File targetFile = file("empty-target.db");
-        try (TestPlugin target = new TestPlugin(null, null, null, targetFile, null, null)) {
+        Sample sample = exportSample("transfer_empty_source");
+        String targetSchema = server.freshSchema("transfer_empty_target");
+        try (TestPlugin target = server.plugin(targetSchema)) {
             install(target, sample.file, "out.db");
 
-            TransferService.TransferResult result = new TransferService(target, false).importFile("out.db", false);
+            TransferService.TransferResult result = new TransferService(target).importFile("out.db", false);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
-            assertSameContents(sample.file, targetFile);
+            assertSameContents(open(sample.file), server.open(targetSchema));
         }
     }
 
     @Test
     public void import_wrongSchemaVersion_isRefusedWithTheVersionFound() throws Exception {
-        File live = file("version.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_version");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             File out = exportedFile(plugin, "out.db");
             File copied = new File(out.getParentFile(), "old.db");
@@ -222,10 +277,10 @@ public class TestTransferService {
 
     @Test
     public void import_notAnAuxProtectDatabase_andMissingFile_areReported() throws Exception {
-        File live = file("notdb.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_notdb");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             File empty = new File(databaseDirectory(plugin), "empty.sqlite");
             assertTrue(empty.getParentFile().isDirectory() || empty.getParentFile().mkdirs());
             try (Connection ignored = open(empty)) {
@@ -239,11 +294,12 @@ public class TestTransferService {
     }
 
     @Test
-    public void requireMySQL_onSqlite_reportsNotMySql() throws Exception {
+    public void transfer_onSqlite_reportsNotMySql() throws Exception {
         File live = file("mysql-only.db");
         try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
-            populate(plugin, live);
-            TransferService service = new TransferService(plugin, true);
+            plugin.add(new DbEntry(USER_ONE, EntryAction.SESSION, false, "target", "hello"));
+            plugin.drain();
+            TransferService service = new TransferService(plugin);
 
             assertEquals(Status.NOT_MYSQL, service.export("out.db", false).getStatus());
             assertEquals(Status.NOT_MYSQL, service.importFile("out.db", true).getStatus());
@@ -253,10 +309,10 @@ public class TestTransferService {
 
     @Test
     public void transfer_whenAnotherTransferHeld_reportsBusy() throws Exception {
-        File live = file("busy.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_busy");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertTrue(plugin.getSqlManager().beginTransfer());
             try {
                 assertEquals(Status.BUSY, service.export("out.db", false).getStatus());
@@ -270,9 +326,9 @@ public class TestTransferService {
 
     @Test
     public void import_reloadsTheCachesSoUidsAndLookupsSeeTheFile() throws Exception {
-        Sample sample = exportSample(file("cache-source.db"));
-        File targetFile = file("cache-target.db");
-        try (TestPlugin target = new TestPlugin(null, null, null, targetFile, null, null)) {
+        Sample sample = exportSample("transfer_cache_source");
+        String targetSchema = server.freshSchema("transfer_cache_target");
+        try (TestPlugin target = server.plugin(targetSchema)) {
             install(target, sample.file, "out.db");
             // The target's first uid is mapped to another user and cached before the import.
             target.add(new DbEntry(USER_TWO, EntryAction.SESSION, false, "target", "target's own row"));
@@ -282,7 +338,7 @@ public class TestTransferService {
                     sample.sourceUid, targetId);
             assertEquals(USER_TWO, target.getSqlManager().getUserManager().getUUIDFromUID(targetId));
 
-            TransferService.TransferResult result = new TransferService(target, false).importFile("out.db", true);
+            TransferService.TransferResult result = new TransferService(target).importFile("out.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertEquals("the cached mapping has to be replaced by the imported one",
@@ -296,11 +352,11 @@ public class TestTransferService {
 
     @Test
     public void export_keepsTheLiveManagerAndLoggingContinues() throws Exception {
-        File live = file("after-export.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_after_export");
+        try (TestPlugin plugin = server.plugin(live)) {
             populate(plugin, live);
             SQLManager sql = plugin.getSqlManager();
-            assertEquals(Status.OK, new TransferService(plugin, false).export("out.db", false).getStatus());
+            assertEquals(Status.OK, new TransferService(plugin).export("out.db", false).getStatus());
 
             assertSame("the export must restore the live manager", sql, SQLManager.getInstance());
             assertFalse(sql.isTransferring());
@@ -314,16 +370,16 @@ public class TestTransferService {
 
     @Test
     public void export_failure_keepsAnExistingFileAndLeavesNoTemporary() throws Exception {
-        File live = file("export-failure.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, live, null, null)) {
+        String live = server.freshSchema("transfer_export_failure");
+        try (PrintRecordingPlugin plugin = new PrintRecordingPlugin(live)) {
             populate(plugin, live);
-            TransferService service = new TransferService(plugin, false);
+            TransferService service = new TransferService(plugin);
             assertEquals(Status.OK, service.export("out.db", false).getStatus());
             File out = exportedFile(plugin, "out.db");
             byte[] before = Files.readAllBytes(out.toPath());
 
             // A source column the destination does not have makes the copy fail mid-table.
-            try (Connection raw = open(live); Statement statement = raw.createStatement()) {
+            try (Connection raw = server.open(live); Statement statement = raw.createStatement()) {
                 statement.execute("ALTER TABLE auxprotect_chat RENAME COLUMN data TO data_renamed");
             }
 
@@ -331,10 +387,32 @@ public class TestTransferService {
 
             assertEquals(Status.FAILED, result.getStatus());
             assertNotNull(result.getDetail());
+            assertEquals("the failure has to be printed exactly once: " + plugin.printed, 1, plugin.printed.size());
+            assertEquals(result.getDetail(), plugin.printed.get(0).getMessage());
             assertArrayEquals("a failed export must not modify the existing file",
                     before, Files.readAllBytes(out.toPath()));
             assertFalse(temporaryFile(plugin, "out.db").exists());
             assertFalse(plugin.getSqlManager().isTransferring());
+        }
+    }
+
+    /**
+     * Records every exception the plugin prints.
+     */
+    private static final class PrintRecordingPlugin extends TestPlugin {
+        private final List<Throwable> printed = new CopyOnWriteArrayList<>();
+
+        PrintRecordingPlugin(String schema) throws Exception {
+            super(server.hostAndPort(), schema, null, null, EmbeddedMariaDb.USER, EmbeddedMariaDb.PASS);
+        }
+
+        @Override
+        public void print(Throwable t) {
+            // Null while the TestPlugin constructor is still running.
+            if (printed != null) {
+                printed.add(t);
+            }
+            super.print(t);
         }
     }
 
@@ -348,10 +426,11 @@ public class TestTransferService {
      * Only one TestPlugin may be open at a time, so the sample is exported and then the populated
      * plugin is closed before the importing one starts.
      */
-    private Sample exportSample(File live) throws Exception {
-        try (TestPlugin source = new TestPlugin(null, null, null, live, null, null)) {
+    private Sample exportSample(String schema) throws Exception {
+        String live = server.freshSchema(schema);
+        try (TestPlugin source = server.plugin(live)) {
             populate(source, live);
-            assertEquals(Status.OK, new TransferService(source, false).export("out.db", false).getStatus());
+            assertEquals(Status.OK, new TransferService(source).export("out.db", false).getStatus());
             File copy = file("sample.db");
             Files.copy(exportedFile(source, "out.db").toPath(), copy.toPath());
             return new Sample(copy, source.getSqlManager().getUserManager().getUID(USER_ONE, false));
@@ -391,7 +470,7 @@ public class TestTransferService {
     /**
      * Rows in main, commands, chat and inventory through the plugin's own insert path.
      */
-    private static void populate(TestPlugin plugin, File live) throws Exception {
+    private static void populate(TestPlugin plugin, String live) throws Exception {
         plugin.add(new DbEntry(USER_ONE, EntryAction.SESSION, false, "target", "hello"));
         plugin.add(new DbEntry(USER_ONE, EntryAction.COMMAND, false, "/home", null));
         plugin.add(new DbEntry(USER_TWO, EntryAction.CHAT, false, "Steve", "hi there \u00e9"));
@@ -404,7 +483,7 @@ public class TestTransferService {
         for (int i = 0; i < blob.length; i++) {
             blob[i] = (byte) (i % 256);
         }
-        try (Connection raw = open(live);
+        try (Connection raw = server.open(live);
              PreparedStatement insert = raw.prepareStatement(
                      "INSERT INTO auxprotect_invblob (blobid, ablob, hash) VALUES (?,?,?)")) {
             insert.setLong(1, 123456789L);
@@ -414,15 +493,18 @@ public class TestTransferService {
         }
     }
 
-    private static int count(File file, String table) throws SQLException {
-        try (Connection raw = open(file); Statement statement = raw.createStatement();
+    private static int count(String schema, String table) throws SQLException {
+        try (Connection raw = server.open(schema); Statement statement = raw.createStatement();
              ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
             return rs.next() ? rs.getInt(1) : -1;
         }
     }
 
-    private static void assertSameContents(File expectedFile, File actualFile) throws SQLException {
-        try (Connection expected = open(expectedFile); Connection actual = open(actualFile)) {
+    /**
+     * Compares every table of two databases, in either direction, and closes both connections.
+     */
+    private static void assertSameContents(Connection expectedDatabase, Connection actualDatabase) throws SQLException {
+        try (Connection expected = expectedDatabase; Connection actual = actualDatabase) {
             List<String> tables = TableCopier.listTables(expected, "");
             assertEquals("both databases have to hold the same tables",
                     tables, TableCopier.listTables(actual, ""));
@@ -451,6 +533,11 @@ public class TestTransferService {
                         assertNotNull(actualTable + ": row " + row + " column " + i, actualValue);
                         assertArrayEquals(actualTable + ": row " + row + " column " + i,
                                 expectedBytes, (byte[]) actualValue);
+                    } else if (expectedValue instanceof Number expectedNumber
+                            && actualValue instanceof Number actualNumber) {
+                        // The two drivers return different number types for the same value.
+                        assertEquals(actualTable + ": row " + row + " column " + i,
+                                expectedNumber.longValue(), actualNumber.longValue());
                     } else {
                         assertEquals(actualTable + ": row " + row + " column " + i, expectedValue, actualValue);
                     }

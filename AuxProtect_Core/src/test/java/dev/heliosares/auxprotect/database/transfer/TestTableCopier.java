@@ -1,5 +1,8 @@
 package dev.heliosares.auxprotect.database.transfer;
 
+import dev.heliosares.auxprotect.database.EmbeddedMariaDb;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -9,7 +12,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -31,17 +33,41 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * The copier works on raw JDBC connections and discovers the table list, so the tests build the
- * schemas by hand and copy SQLite to SQLite with two different prefixes.
+ * schemas by hand. As in a real transfer, the prefixed side is a MariaDB schema and the unprefixed side a
+ * SQLite file.
  */
 public class TestTableCopier {
     private static final int MAIN_ROWS = 12000;
-    private static final String UIDS_DDL = " (value VARCHAR(255) UNIQUE, id INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE)";
     private static final String INV_BLOB_DDL = " (blobid BIGINT PRIMARY KEY, ablob MEDIUMBLOB, hash INT)";
     private static final String MAIN_DDL = " (time BIGINT PRIMARY KEY, uid INTEGER, data LONGTEXT)";
     private static final String FUTURE_DDL = " (a INTEGER)";
 
+    private static EmbeddedMariaDb.Handle server;
+
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
+
+    @BeforeClass
+    public static void startServer() throws Exception {
+        server = EmbeddedMariaDb.start();
+    }
+
+    @AfterClass
+    public static void stopServer() {
+        EmbeddedMariaDb.stop(server);
+        server = null;
+    }
+
+    private static Connection openMariaDb(String schema) throws SQLException {
+        return server.open(server.freshSchema(schema));
+    }
+
+    /**
+     * Connector/J reports MariaDB as "MySQL", so anything that is not SQLite is the server.
+     */
+    private static boolean isMariaDb(Connection connection) throws SQLException {
+        return !"SQLite".equals(connection.getMetaData().getDatabaseProductName());
+    }
 
     private Connection open(String name) throws SQLException {
         File file = new File(folder.getRoot(), name);
@@ -51,10 +77,12 @@ public class TestTableCopier {
     }
 
     private static void createTables(Connection connection, String prefix, boolean withFuture) throws SQLException {
+        boolean mariaDb = isMariaDb(connection);
+        createMain(connection, prefix);
         try (Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE " + prefix + "auxprotect_main" + MAIN_DDL);
             statement.execute("CREATE TABLE " + prefix + "auxprotect_invblob" + INV_BLOB_DDL);
-            statement.execute("CREATE TABLE " + prefix + "auxprotect_uids" + UIDS_DDL);
+            statement.execute("CREATE TABLE " + prefix + "auxprotect_uids (value VARCHAR(255) UNIQUE, id INTEGER PRIMARY KEY "
+                    + (mariaDb ? "AUTO_INCREMENT" : "AUTOINCREMENT") + " UNIQUE)");
             statement.execute("CREATE TABLE " + prefix + "otherplugin_x (a INTEGER)");
             statement.execute("CREATE TABLE " + prefix + "auxprotect_migration_lock"
                     + " (name varchar(64) PRIMARY KEY, acquired BIGINT)");
@@ -63,6 +91,13 @@ public class TestTableCopier {
             if (withFuture) {
                 statement.execute("CREATE TABLE " + prefix + "auxprotect_future_table" + FUTURE_DDL);
             }
+        }
+    }
+
+    private static void createMain(Connection connection, String prefix) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE " + prefix + "auxprotect_main" + MAIN_DDL
+                    + (isMariaDb(connection) ? " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci" : ""));
         }
     }
 
@@ -148,12 +183,15 @@ public class TestTableCopier {
     }
 
     private static boolean hasTable(Connection connection, String name) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")) {
-            statement.setString(1, name);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next();
+        try (ResultSet rs = connection.getMetaData().getTables(connection.getCatalog(), null, name,
+                new String[]{"TABLE"})) {
+            while (rs.next()) {
+                // The name is a LIKE pattern to the driver, and its underscores match anything.
+                if (name.equalsIgnoreCase(rs.getString("TABLE_NAME"))) {
+                    return true;
+                }
             }
+            return false;
         }
     }
 
@@ -180,6 +218,11 @@ public class TestTableCopier {
                         assertNotNull(actualTable + ": row " + row + " column " + i, actualValue);
                         assertArrayEquals(actualTable + ": row " + row + " column " + i,
                                 expectedBytes, (byte[]) actualValue);
+                    } else if (expectedValue instanceof Number expectedNumber
+                            && actualValue instanceof Number actualNumber) {
+                        // The two drivers return different number types for the same value.
+                        assertEquals(actualTable + ": row " + row + " column " + i,
+                                expectedNumber.longValue(), actualNumber.longValue());
                     } else {
                         assertEquals(actualTable + ": row " + row + " column " + i, expectedValue, actualValue);
                     }
@@ -192,7 +235,7 @@ public class TestTableCopier {
     @Test
     public void copyAll_withHandBuiltSchemas_roundTripsEveryTable() throws Exception {
         try (Connection source = open("source.db");
-             Connection middle = open("middle.db");
+             Connection middle = openMariaDb("copier_roundtrip");
              Connection back = open("back.db")) {
             createTables(source, "", true);
             createTables(middle, "srv_", true);
@@ -234,148 +277,100 @@ public class TestTableCopier {
     }
 
     @Test
-    public void copyAll_mysqlOrMariaDbSource_streamsRowsAndSQLiteUsesTheBatchSize() throws Exception {
-        try (Connection source = open("fetch-source.db");
-             Connection destination = open("fetch-destination.db")) {
-            for (Connection connection : List.of(source, destination)) {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
-                }
-            }
-            try (Statement statement = source.createStatement()) {
-                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
-            }
-
-            for (String product : List.of("MySQL", "MariaDB")) {
-                List<String> events = new ArrayList<>();
-                Connection streaming = sourceReporting(source, product, events);
-                assertEquals(Map.of("auxprotect_main", 1L),
-                        TableCopier.copyAll(streaming, "", destination, "", 512, null));
-                assertTrue(product + ": a streaming source must be opened forward only: " + events,
-                        events.contains("createStatement:forwardOnly"));
-                assertTrue(product + ": a streaming source must request the streaming fetch size: " + events,
-                        events.contains("fetchSize:" + Integer.MIN_VALUE));
-            }
+    public void copyAll_mariaDbSource_streamsRowsAndRestoresTheWriteTimeout() throws Exception {
+        try (Connection source = openMariaDb("copier_streaming");
+             Connection destination = open("streaming-destination.db")) {
+            createMain(source, "");
+            createMain(destination, "");
+            insertRows(source, 1200);
 
             List<String> events = new ArrayList<>();
-            Connection plain = sourceReporting(source, "SQLite", events);
-            assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(plain, "", destination, "", 512, null));
-            assertTrue("an ordinary source keeps the plain statement: " + events,
-                    events.contains("createStatement:plain"));
-            assertTrue("an ordinary source must request the batch size: " + events,
-                    events.contains("fetchSize:512"));
+            assertEquals(Map.of("auxprotect_main", 1200L),
+                    TableCopier.copyAll(recording(source, events), "", destination, "", 512, null));
+
+            compareTables(source, "auxprotect_main", destination, "auxprotect_main");
+            int raised = events.indexOf("plain: SET SESSION net_write_timeout = 3600");
+            int fetchSize = events.indexOf("forward only: fetchSize " + Integer.MIN_VALUE);
+            int select = events.indexOf("forward only: SELECT * FROM auxprotect_main");
+            assertTrue("the write timeout has to be raised before the rows are read: " + events,
+                    raised >= 0 && raised < select);
+            assertTrue("the rows have to be streamed from a forward only statement: " + events,
+                    fetchSize >= 0 && fetchSize < select);
+            try (Statement statement = source.createStatement();
+                 ResultSet rs = statement.executeQuery(
+                         "SELECT @@SESSION.net_write_timeout, @@GLOBAL.net_write_timeout")) {
+                assertTrue(rs.next());
+                assertTrue("setup: the server's own value must differ from the raised one", rs.getInt(2) != 3600);
+                assertEquals("the session has to be back at the server's value", rs.getInt(2), rs.getInt(1));
+            }
         }
     }
 
     @Test
-    public void copyAll_mysqlSource_raisesNetWriteTimeoutThenResetsToDefault() throws Exception {
-        try (Connection source = open("timeout-source.db");
-             Connection destination = open("timeout-destination.db")) {
-            for (Connection connection : List.of(source, destination)) {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("CREATE TABLE auxprotect_main (time BIGINT PRIMARY KEY, uid INTEGER)");
-                }
-            }
-            try (Statement statement = source.createStatement()) {
-                statement.execute("INSERT INTO auxprotect_main (time, uid) VALUES (1, 1)");
-            }
+    public void copyAll_sqliteSource_usesAPlainStatementWithTheBatchSize() throws Exception {
+        try (Connection source = open("plain-source.db");
+             Connection destination = openMariaDb("copier_plain")) {
+            createMain(source, "");
+            createMain(destination, "srv_");
+            insertRows(source, 1200);
 
-            List<String> executed = new ArrayList<>();
-            assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(timeoutRecordingSource(source, "MySQL", executed), "", destination, "", 512, null));
-            assertEquals(List.of(
-                    "SET SESSION net_write_timeout = 3600",
-                    "SELECT * FROM auxprotect_main",
-                    "SET SESSION net_write_timeout = DEFAULT"), executed);
+            List<String> events = new ArrayList<>();
+            assertEquals(Map.of("auxprotect_main", 1200L),
+                    TableCopier.copyAll(recording(source, events), "", destination, "srv_", 512, null));
 
-            executed.clear();
-            assertEquals(Map.of("auxprotect_main", 1L),
-                    TableCopier.copyAll(timeoutRecordingSource(source, "SQLite", executed), "", destination, "", 512, null));
-            assertFalse("an SQLite source must issue no SET: " + executed,
-                    executed.stream().anyMatch(sql -> sql.contains("net_write_timeout")));
+            compareTables(source, "auxprotect_main", destination, "srv_auxprotect_main");
+            int fetchSize = events.indexOf("plain: fetchSize 512");
+            int select = events.indexOf("plain: SELECT * FROM auxprotect_main");
+            assertTrue("an SQLite source is read by a plain statement with the batch size: " + events,
+                    fetchSize >= 0 && fetchSize < select);
+            assertFalse("an SQLite source has no write timeout to raise: " + events,
+                    events.stream().anyMatch(event -> event.contains("net_write_timeout")));
+        }
+    }
+
+    private static void insertRows(Connection connection, int rows) throws SQLException {
+        connection.setAutoCommit(false);
+        try (PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO auxprotect_main (time, uid, data) VALUES (?,?,?)")) {
+            for (int i = 1; i <= rows; i++) {
+                insert.setLong(1, i);
+                insert.setInt(2, i % 10);
+                insert.setString(3, i % 3 == 0 ? null : "row \u00e9 " + i);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+            connection.commit();
+        } finally {
+            connection.setAutoCommit(true);
         }
     }
 
     /**
-     * Wraps a real connection so it reports {@code product}, recording every statement that runs on
-     * it and swallowing the net_write_timeout SET statements.
+     * Passes every call through to the real connection and records what its statements are asked to do.
      */
-    private static Connection timeoutRecordingSource(Connection real, String product, List<String> executed) throws SQLException {
-        DatabaseMetaData realMeta = real.getMetaData();
-        DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
-                (proxy, method, args) -> "getDatabaseProductName".equals(method.getName())
-                        ? product : invoke(realMeta, method, args));
+    private static Connection recording(Connection real, List<String> events) {
         return (Connection) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{Connection.class},
                 (proxy, method, args) -> {
-                    if ("getMetaData".equals(method.getName())) {
-                        return meta;
+                    Object result = invoke(real, method, args);
+                    if (!"createStatement".equals(method.getName())) {
+                        return result;
                     }
-                    if ("createStatement".equals(method.getName())) {
-                        Statement statement = args != null && args.length == 2
-                                ? real.createStatement((Integer) args[0], (Integer) args[1])
-                                : real.createStatement();
-                        return executingStatement(statement, executed);
-                    }
-                    return invoke(real, method, args);
+                    String kind = args == null ? "plain"
+                            : args[0].equals(ResultSet.TYPE_FORWARD_ONLY)
+                            && args[1].equals(ResultSet.CONCUR_READ_ONLY) ? "forward only" : "other";
+                    return recordingStatement((Statement) result, kind, events);
                 });
     }
 
-    private static Statement executingStatement(Statement real, List<String> executed) {
-        return (Statement) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
-                (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "setFetchSize":
-                            return null;
-                        case "executeQuery": {
-                            String sql = (String) args[0];
-                            executed.add(sql);
-                            return invoke(real, method, args);
-                        }
-                        case "execute": {
-                            executed.add((String) args[0]);
-                            return true;
-                        }
-                        default:
-                            return invoke(real, method, args);
-                    }
-                });
-    }
-
-    /**
-     * Wraps a real connection so it reports {@code product} as its product name, recording which
-     * statement overload and fetch size the copier asks for.
-     */
-    private static Connection sourceReporting(Connection real, String product, List<String> events) throws SQLException {
-        DatabaseMetaData realMeta = real.getMetaData();
-        DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
-                (proxy, method, args) -> "getDatabaseProductName".equals(method.getName())
-                        ? product : invoke(realMeta, method, args));
-        return (Connection) Proxy.newProxyInstance(
-                TestTableCopier.class.getClassLoader(), new Class<?>[]{Connection.class},
-                (proxy, method, args) -> {
-                    if ("getMetaData".equals(method.getName())) {
-                        return meta;
-                    }
-                    if ("createStatement".equals(method.getName())) {
-                        events.add(args != null && args.length == 2 ? "createStatement:forwardOnly" : "createStatement:plain");
-                        return recordingStatement(real.createStatement(), events);
-                    }
-                    return invoke(real, method, args);
-                });
-    }
-
-    private static Statement recordingStatement(Statement real, List<String> events) {
+    private static Statement recordingStatement(Statement real, String kind, List<String> events) {
         return (Statement) Proxy.newProxyInstance(
                 TestTableCopier.class.getClassLoader(), new Class<?>[]{Statement.class},
                 (proxy, method, args) -> {
                     if ("setFetchSize".equals(method.getName())) {
-                        events.add("fetchSize:" + args[0]);
-                        return null;
+                        events.add(kind + ": fetchSize " + args[0]);
+                    } else if (method.getName().startsWith("execute") && args != null) {
+                        events.add(kind + ": " + args[0]);
                     }
                     return invoke(real, method, args);
                 });
@@ -406,16 +401,27 @@ public class TestTableCopier {
     @Test
     public void hasData_emptyTables_falseAndOneRow_true() throws Exception {
         try (Connection connection = open("data.db")) {
-            createTables(connection, "", true);
-            assertFalse("a table with only the lock table filled is still empty",
-                    fillLockAndForeign(connection));
-            assertFalse("the version and last-key rows a fresh install writes are not data",
-                    fillBookkeeping(connection));
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("INSERT INTO auxprotect_future_table (a) VALUES (1)");
-            }
-            assertTrue(TableCopier.hasData(connection, ""));
+            assertHasDataOnlyWithARow(connection);
         }
+    }
+
+    @Test
+    public void hasData_onMariaDb_emptyTables_falseAndOneRow_true() throws Exception {
+        try (Connection connection = openMariaDb("copier_has_data")) {
+            assertHasDataOnlyWithARow(connection);
+        }
+    }
+
+    private static void assertHasDataOnlyWithARow(Connection connection) throws SQLException {
+        createTables(connection, "", true);
+        assertFalse("a table with only the lock table filled is still empty",
+                fillLockAndForeign(connection));
+        assertFalse("the version and last-key rows a fresh install writes are not data",
+                fillBookkeeping(connection));
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO auxprotect_future_table (a) VALUES (1)");
+        }
+        assertTrue(TableCopier.hasData(connection, ""));
     }
 
     private static boolean fillBookkeeping(Connection connection) throws SQLException {
@@ -436,7 +442,7 @@ public class TestTableCopier {
 
     @Test
     public void dropAll_prefixedDatabase_dropsOnlyAuxProtectTables() throws Exception {
-        try (Connection connection = open("drop.db")) {
+        try (Connection connection = openMariaDb("copier_drop_all")) {
             createTables(connection, "srv_", true);
             TableCopier.dropAll(connection, "srv_");
             assertEquals(List.of(), TableCopier.listTables(connection, "srv_"));
@@ -448,7 +454,7 @@ public class TestTableCopier {
     @Test
     public void copyAll_destinationMissingTable_reportsSkippedNotFailure() throws Exception {
         try (Connection source = open("skip-source.db");
-             Connection destination = open("skip-destination.db")) {
+             Connection destination = openMariaDb("copier_skipped")) {
             createTables(source, "", true);
             createTables(destination, "srv_", false);
             populate(source, "");
@@ -475,7 +481,7 @@ public class TestTableCopier {
     @Test
     public void copyAll_destinationMissingColumn_throwsAndKeepsDestinationRows() throws Exception {
         try (Connection source = open("missing-column-source.db");
-             Connection destination = open("missing-column-destination.db")) {
+             Connection destination = openMariaDb("copier_missing_column")) {
             createTables(source, "", false);
             populate(source, "");
             try (Statement statement = destination.createStatement()) {
@@ -498,7 +504,7 @@ public class TestTableCopier {
     @Test
     public void copyAll_failureMidTable_rollsBackDestinationTable() throws Exception {
         try (Connection source = open("rollback-source.db");
-             Connection destination = open("rollback-destination.db")) {
+             Connection destination = openMariaDb("copier_rollback")) {
             createTables(source, "", false);
             populate(source, "");
             try (Statement statement = destination.createStatement()) {
@@ -528,7 +534,7 @@ public class TestTableCopier {
         }
 
         try (Connection source = open("large-blob-source.db");
-             Connection destination = open("large-blob-destination.db")) {
+             Connection destination = openMariaDb("copier_large_blob")) {
             createTables(source, "", false);
             createTables(destination, "srv_", false);
             try (PreparedStatement insert = source.prepareStatement(
@@ -557,7 +563,7 @@ public class TestTableCopier {
     @Test
     public void copyAll_batchSizeOne_flushesEveryRow() throws Exception {
         try (Connection source = open("small-batch-source.db");
-             Connection destination = open("small-batch-destination.db")) {
+             Connection destination = openMariaDb("copier_small_batch")) {
             createTables(source, "", false);
             createTables(destination, "srv_", false);
             try (Statement statement = source.createStatement()) {

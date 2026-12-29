@@ -280,28 +280,13 @@ public class TestSQLManager {
     private static final byte[] BINARY = {0x00, 0x7f, (byte) 0xff};
 
     @Test
-    public void readInlineBlob_mysqlNullBlob_returnsNullWithoutOpeningStream() throws Exception {
-        AtomicInteger reads = new AtomicInteger();
-        assertNull(SQLManager.readInlineBlob(mysqlRow(null, reads), true));
-        assertEquals("the MySQL blob must be read exactly once", 1, reads.get());
-    }
-
-    @Test
-    public void readInlineBlob_mysqlZeroLengthBlob_returnsEmptyArray() throws Exception {
-        assertArrayEquals(new byte[0], SQLManager.readInlineBlob(mysqlRow(blobOf(new byte[0], null, null), null), true));
-    }
-
-    @Test
-    public void readInlineBlob_mysqlBinaryBlob_returnsExactBytes() throws Exception {
-        assertArrayEquals(BINARY, SQLManager.readInlineBlob(mysqlRow(blobOf(BINARY, null, null), null), true));
-    }
-
-    @Test
     public void readInlineBlob_mysqlNonNullBlob_opensAndClosesStreamOnce() throws Exception {
         AtomicInteger opened = new AtomicInteger();
         AtomicInteger closed = new AtomicInteger();
-        byte[] read = SQLManager.readInlineBlob(mysqlRow(blobOf(BINARY, opened, closed), null), true);
+        AtomicInteger reads = new AtomicInteger();
+        byte[] read = SQLManager.readInlineBlob(mysqlRow(blobOf(BINARY, opened, closed), reads), true);
         assertArrayEquals(BINARY, read);
+        assertEquals("the MySQL blob must be read exactly once", 1, reads.get());
         assertEquals("one stream must be opened", 1, opened.get());
         assertEquals("the stream must be closed", 1, closed.get());
     }
@@ -323,40 +308,55 @@ public class TestSQLManager {
     @Test
     public void getBlob_sqliteNullZeroBinaryAndMissingRows_returnsEachValueOrNull() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "single-blob.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
-            insertPositionRows(file);
-            SQLManager sql = plugin.getSqlManager();
-            assertNull("SQL NULL must stay null", sql.getBlob(positionEntry(sql, NULL_ROW)));
-            assertArrayEquals("zero-length bytes must stay empty", new byte[0], sql.getBlob(positionEntry(sql, EMPTY_ROW)));
-            assertArrayEquals("binary bytes must be exact", BINARY, sql.getBlob(positionEntry(sql, BINARY_ROW)));
-            assertNull("a missing time must yield null", sql.getBlob(positionEntry(sql, MISSING_ROW)));
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null);
+             Connection connection = TestMigration.openConnection(file)) {
+            assertGetBlobReturnsEachValueOrNull(plugin.getSqlManager(), connection);
         }
     }
 
     @Test
     public void getMultipleBlobs_sqliteMixedRows_eachEntryGetsOwnValueInAnyOrder() throws Exception {
         File file = new File(MigrationFixtures.newDirectory(), "bulk-blob.db");
-        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null)) {
-            insertPositionRows(file);
-            SQLManager sql = plugin.getSqlManager();
-            long[][] orders = {{BINARY_ROW, NULL_ROW, EMPTY_ROW, MISSING_ROW}, {EMPTY_ROW, MISSING_ROW, BINARY_ROW, NULL_ROW}};
-            for (long[] order : orders) {
-                List<CapturingEntry> entries = new ArrayList<>();
-                for (long snowflake : order) {
-                    entries.add(new CapturingEntry(sql, snowflake));
-                }
-                sql.getMultipleBlobs(entries.toArray(new DbEntry[0]));
-                for (CapturingEntry entry : entries) {
-                    if (entry.snowflake == MISSING_ROW) {
-                        assertEquals("a missing row must not be set", 0, entry.setCount);
-                    } else {
-                        assertEquals("each present entry must be set exactly once", 1, entry.setCount);
-                    }
-                }
-                assertCaptured(entries, NULL_ROW, null);
-                assertCaptured(entries, EMPTY_ROW, new byte[0]);
-                assertCaptured(entries, BINARY_ROW, BINARY);
+        try (TestPlugin plugin = new TestPlugin(null, null, null, file, null, null);
+             Connection connection = TestMigration.openConnection(file)) {
+            assertGetMultipleBlobsGivesEachEntryItsOwnValue(plugin.getSqlManager(), connection);
+        }
+    }
+
+    /**
+     * Writes position rows through the connection and reads each back with getBlob; runs on any engine.
+     */
+    static void assertGetBlobReturnsEachValueOrNull(SQLManager sql, Connection connection) throws Exception {
+        insertPositionRows(connection);
+        assertNull("SQL NULL must stay null", sql.getBlob(positionEntry(sql, NULL_ROW)));
+        assertArrayEquals("zero-length bytes must stay empty", new byte[0], sql.getBlob(positionEntry(sql, EMPTY_ROW)));
+        assertArrayEquals("binary bytes must be exact", BINARY, sql.getBlob(positionEntry(sql, BINARY_ROW)));
+        assertNull("a missing time must yield null", sql.getBlob(positionEntry(sql, MISSING_ROW)));
+    }
+
+    /**
+     * Writes position rows through the connection and reads them back in bulk; runs on any engine.
+     */
+    static void assertGetMultipleBlobsGivesEachEntryItsOwnValue(SQLManager sql, Connection connection)
+            throws Exception {
+        insertPositionRows(connection);
+        long[][] orders = {{BINARY_ROW, NULL_ROW, EMPTY_ROW, MISSING_ROW}, {EMPTY_ROW, MISSING_ROW, BINARY_ROW, NULL_ROW}};
+        for (long[] order : orders) {
+            List<CapturingEntry> entries = new ArrayList<>();
+            for (long snowflake : order) {
+                entries.add(new CapturingEntry(sql, snowflake));
             }
+            sql.getMultipleBlobs(entries.toArray(new DbEntry[0]));
+            for (CapturingEntry entry : entries) {
+                if (entry.snowflake == MISSING_ROW) {
+                    assertEquals("a missing row must not be set", 0, entry.setCount);
+                } else {
+                    assertEquals("each present entry must be set exactly once", 1, entry.setCount);
+                }
+            }
+            assertCaptured(entries, NULL_ROW, null);
+            assertCaptured(entries, EMPTY_ROW, new byte[0]);
+            assertCaptured(entries, BINARY_ROW, BINARY);
         }
     }
 
@@ -375,10 +375,9 @@ public class TestSQLManager {
         return new DbEntry(snowflake, 0, EntryAction.POS, true, null, 0, 0, 0, 0, 0, null, 0, null, sql);
     }
 
-    private static void insertPositionRows(File file) throws SQLException {
-        try (Connection connection = TestMigration.openConnection(file);
-             PreparedStatement statement = connection.prepareStatement(
-                     "INSERT INTO " + Table.AUXPROTECT_POSITION + " (time, ablob) VALUES (?, ?)")) {
+    private static void insertPositionRows(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO " + Table.AUXPROTECT_POSITION + " (time, ablob) VALUES (?, ?)")) {
             connection.setAutoCommit(false);
             long[] times = {NULL_ROW, EMPTY_ROW, BINARY_ROW};
             byte[][] values = {null, new byte[0], BINARY};
@@ -389,6 +388,8 @@ public class TestSQLManager {
             }
             statement.executeBatch();
             connection.commit();
+        } finally {
+            connection.setAutoCommit(true);
         }
     }
 

@@ -1,10 +1,11 @@
 package dev.heliosares.auxprotect.database;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.LinkedHashSet;
@@ -19,20 +20,25 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Reads the inventory history through the real queries on SQLite and on MariaDB.
+ */
+@ExtendWith(BothDatabases.class)
 class TestInvDiffHistoryJdbc {
 
     private static final long LOW = 100_000L;
     private static final long HIGH = 200_000L;
     private static final Set<Integer> SLOTS = Set.of(36, 37, 38, 39);
 
-    @Test
-    void readHistory_seedAndLaterAnchors_returnsBoundedOrderedRows() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_seedAndLaterAnchors_returnsBoundedOrderedRows(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createTables(connection);
             populate(connection);
 
             Map<Integer, InvDiffManager.InventoryHistory> history =
-                    InvDiffManager.readHistory(connection, List.of(11, 22, 44), LOW, HIGH, SLOTS, false);
+                    InvDiffManager.readHistory(connection, List.of(11, 22, 44), LOW, HIGH, SLOTS, mysql);
 
             assertFalse(history.containsKey(33), "an unrequested actor is not read");
 
@@ -77,16 +83,17 @@ class TestInvDiffHistoryJdbc {
         }
     }
 
-    @Test
-    void readHistory_newerJoinedRowWithNullPayload_stillUsesOlderUsableSeed() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_newerJoinedRowWithNullPayload_stillUsesOlderUsableSeed(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createTables(connection);
             snapshot(connection, 55, 90_000L, new byte[]{7});
             snapshotWithNullPayload(connection, 55, 95_000L);
             diff(connection, 55, 92_000L, 36, 8, null, null);
 
             Map<Integer, InvDiffManager.InventoryHistory> history =
-                    InvDiffManager.readHistory(connection, List.of(55), LOW, HIGH, Set.of(36), false);
+                    InvDiffManager.readHistory(connection, List.of(55), LOW, HIGH, Set.of(36), mysql);
 
             assertEquals(List.of(90_000L), times(history.get(55)),
                     "a newer joined row with a NULL payload must not hide the older usable seed");
@@ -97,36 +104,39 @@ class TestInvDiffHistoryJdbc {
         }
     }
 
-    @Test
-    void readHistory_requestedSlotSubset_excludesOtherSlots() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_requestedSlotSubset_excludesOtherSlots(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createTables(connection);
             populate(connection);
 
             Map<Integer, InvDiffManager.InventoryHistory> history =
-                    InvDiffManager.readHistory(connection, List.of(11), LOW, HIGH, Set.of(38), false);
+                    InvDiffManager.readHistory(connection, List.of(11), LOW, HIGH, Set.of(38), mysql);
             assertEquals(List.of(190_000L),
                     history.get(11).diffs().stream().map(InvDiffManager.TimedDiff::snowflake).toList());
         }
     }
 
-    @Test
-    void readHistory_queryCount_scalesWithActorsAndChunksNotRows() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_queryCount_scalesWithActorsAndChunksNotRows(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createTables(connection);
             populate(connection);
             AtomicInteger statements = new AtomicInteger();
 
-            InvDiffManager.readHistory(counting(connection, statements), List.of(11, 22, 44), LOW, HIGH, SLOTS, false);
+            InvDiffManager.readHistory(counting(connection, statements), List.of(11, 22, 44), LOW, HIGH, SLOTS, mysql);
 
             assertEquals(5, statements.get(),
                     "three seed probes plus one anchor batch and one diff batch, not one query per row");
         }
     }
 
-    @Test
-    void readHistory_moreThanOneChunk_splitsInLists() throws Exception {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_moreThanOneChunk_splitsInLists(boolean mysql) throws Exception {
+        try (Connection connection = BothDatabases.open(mysql)) {
             createTables(connection);
             AtomicInteger statements = new AtomicInteger();
             Set<Integer> uids = new LinkedHashSet<>();
@@ -135,7 +145,7 @@ class TestInvDiffHistoryJdbc {
             }
 
             Map<Integer, InvDiffManager.InventoryHistory> history = InvDiffManager.readHistory(
-                    counting(connection, statements), uids, LOW, HIGH, Set.of(36), false);
+                    counting(connection, statements), uids, LOW, HIGH, Set.of(36), mysql);
 
             assertEquals(InvDiffManager.HISTORY_UID_CHUNK + 1, history.size());
             assertEquals(InvDiffManager.HISTORY_UID_CHUNK + 1 + 2, statements.get(),
@@ -143,10 +153,11 @@ class TestInvDiffHistoryJdbc {
         }
     }
 
-    @Test
-    void readHistory_noUids_returnsEmptyWithoutSql() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readHistory_noUids_returnsEmptyWithoutSql(boolean mysql) throws Exception {
         Map<Integer, InvDiffManager.InventoryHistory> history =
-                InvDiffManager.readHistory(null, List.of(), LOW, HIGH, SLOTS, false);
+                InvDiffManager.readHistory(null, List.of(), LOW, HIGH, SLOTS, mysql);
         assertTrue(history.isEmpty());
     }
 

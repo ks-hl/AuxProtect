@@ -2,6 +2,7 @@ package dev.heliosares.auxprotect.database;
 
 import ch.vorburger.mariadb4j.DB;
 import ch.vorburger.mariadb4j.DBConfigurationBuilder;
+import dev.heliosares.auxprotect.utils.TestPlugin;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,6 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -22,6 +27,9 @@ import java.util.stream.Stream;
  * The binaries are unpacked once into a shared base dir; each class gets its own data and tmp dirs.
  */
 public final class EmbeddedMariaDb {
+    public static final String USER = "root";
+    public static final String PASS = "";
+
     static final String CLASS_DIR_PREFIX = "auxprotect-mariadb4j-class-";
     static final long STALE_CLASS_DIR_MS = 6L * 60 * 60 * 1000;
 
@@ -41,10 +49,41 @@ public final class EmbeddedMariaDb {
             this.port = port;
             this.classRoot = classRoot;
         }
+
+        public String hostAndPort() {
+            return "localhost:" + port;
+        }
+
+        /**
+         * Opens a plain connection to a schema; an empty name connects to the server itself.
+         */
+        public Connection open(String schema) throws SQLException {
+            return DriverManager.getConnection("jdbc:mysql://" + hostAndPort() + "/" + schema, USER, PASS);
+        }
+
+        /**
+         * Drops the schema if it exists, creates it empty and returns its name.
+         */
+        public String freshSchema(String schema) throws SQLException {
+            try (Connection connection = open(""); Statement statement = connection.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS " + schema);
+                statement.execute("CREATE DATABASE " + schema);
+            }
+            return schema;
+        }
+
+        /**
+         * Starts a plugin whose live database is the given schema.
+         */
+        public TestPlugin plugin(String schema) throws Exception {
+            return new TestPlugin(hostAndPort(), schema, null, null, USER, PASS);
+        }
     }
 
     /**
      * Starts a server on a free port with its own data dir, serialized across JVMs by a file lock.
+     * The lock is exclusive because the install step keeps temporary tables in the shared temp dir, and a
+     * second server starting there would delete them.
      */
     public static Handle start() throws Exception {
         Path shared = Path.of(System.getProperty("java.io.tmpdir"), "auxprotect-mariadb4j");
@@ -67,6 +106,7 @@ public final class EmbeddedMariaDb {
         config.addArg("--skip-name-resolve");        // no DNS lookups
         config.addArg("--performance-schema=off");   // significant memory/time savings
         config.addArg("--skip-log-bin");             // no binary logging
+        config.addArg("--debug-no-sync");            // the data is thrown away, so never wait for the disk
 
         DB db;
         try (FileChannel ch = FileChannel.open(shared.resolve("start.lock"),

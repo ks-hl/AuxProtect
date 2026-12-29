@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -64,9 +65,11 @@ public class TestTransferMariaDb {
     }
 
     /**
-     * Records every info line so a test can assert on the merge messages.
+     * Records every info line and printed exception so a test can assert on them.
      */
     private static final class LoggingPlugin extends TestPlugin {
+        private final List<Throwable> printed = new CopyOnWriteArrayList<>();
+
         LoggingPlugin(String schema) throws Exception {
             super(hostAndPort, schema, null, null, USER, PASS);
         }
@@ -75,6 +78,15 @@ public class TestTransferMariaDb {
         public void info(String msg) {
             LOG.add(msg);
             super.info(msg);
+        }
+
+        @Override
+        public void print(Throwable t) {
+            // Null while the TestPlugin constructor is still running.
+            if (printed != null) {
+                printed.add(t);
+            }
+            super.print(t);
         }
     }
 
@@ -93,7 +105,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertEquals(1, result.getMerged());
@@ -124,7 +136,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             try (Connection connection = openSchema(schema)) {
@@ -202,11 +214,13 @@ public class TestTransferMariaDb {
             }
             assertTrue("the existing data must exist", mainBefore > 0 && !uidsBefore.isEmpty());
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(Status.FAILED, result.getStatus());
             assertTrue(String.valueOf(result.getDetail()), result.getDetail() != null
                     && result.getDetail().toLowerCase().contains("too long"));
+            assertEquals("the failure has to be printed exactly once: " + plugin.printed, 1, plugin.printed.size());
+            assertEquals(result.getDetail(), plugin.printed.get(0).getMessage());
             try (Connection connection = openSchema(schema)) {
                 assertEquals(mainBefore, count(connection, "SELECT COUNT(*) FROM auxprotect_main"));
                 assertEquals(uidsBefore, uids(connection));
@@ -227,7 +241,7 @@ public class TestTransferMariaDb {
             install(plugin, source, "in.db");
             LOG.clear();
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertTrue(LOG.toString(), LOG.contains("[DEBUG] Transferred 2 rows of auxprotect_uids"));
@@ -252,7 +266,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             try (Connection connection = openSchema(schema)) {
@@ -275,7 +289,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             try (Connection connection = openSchema(schema)) {
@@ -299,7 +313,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             try (Connection connection = openSchema(schema)) {
@@ -325,7 +339,7 @@ public class TestTransferMariaDb {
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
 
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
 
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             try (Connection connection = openSchema(schema)) {
@@ -439,7 +453,7 @@ public class TestTransferMariaDb {
         LOG.clear();
         try (LoggingPlugin plugin = new LoggingPlugin(schema)) {
             install(plugin, source, "in.db");
-            TransferService.TransferResult result = new TransferService(plugin, true).importFile("in.db", true);
+            TransferService.TransferResult result = new TransferService(plugin).importFile("in.db", true);
             assertEquals(result.getDetail(), Status.OK, result.getStatus());
             assertEquals(expectedMerged, result.getMerged());
             try (Connection connection = openSchema(schema)) {

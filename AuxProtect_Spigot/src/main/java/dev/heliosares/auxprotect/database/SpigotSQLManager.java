@@ -101,14 +101,6 @@ public class SpigotSQLManager extends SQLManager {
     }
 
     @Override
-    protected void createTables(Connection connection) throws SQLException {
-        if (invDiffManager != null) {
-            invDiffManager.createTable(connection);
-        }
-        super.createTables(connection);
-    }
-
-    @Override
     protected void tickPuts(Connection connection, boolean force) {
         super.tickPuts(connection, force);
         if (invDiffManager != null) {

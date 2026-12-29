@@ -25,6 +25,13 @@ public class BlobManager {
     }
 
     protected void createTable(Connection connection) throws SQLException {
+        createTable(sql, connection, table);
+    }
+
+    /**
+     * Creates a blob table and its indexes when absent, without needing a manager for it.
+     */
+    static void createTable(SQLManager sql, Connection connection, Table table) throws SQLException {
         sql.execute(connection, "CREATE TABLE IF NOT EXISTS " + table + " (blobid BIGINT PRIMARY KEY, ablob MEDIUMBLOB, hash INT);");
 
         sql.createIndexIfAbsent(connection, table.toString(), "idx_" + table + "_blobid", false, "blobid");
