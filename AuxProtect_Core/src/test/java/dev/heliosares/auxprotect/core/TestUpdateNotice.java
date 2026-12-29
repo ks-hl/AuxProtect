@@ -3,6 +3,7 @@ package dev.heliosares.auxprotect.core;
 import dev.heliosares.auxprotect.adapters.message.ClickEvent;
 import dev.heliosares.auxprotect.adapters.message.ColorTranslator;
 import dev.heliosares.auxprotect.core.commands.DismissUpdateCommand;
+import dev.heliosares.auxprotect.database.SQLManager;
 import dev.heliosares.auxprotect.database.SQLUserManager;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
@@ -14,6 +15,7 @@ import org.junit.Test;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -32,6 +34,9 @@ public class TestUpdateNotice {
     private PrefixPlugin plugin;
 
     private static final class PrefixPlugin extends TestPlugin {
+        private RuntimeException databaseFailure;
+        private final List<Throwable> printed = new ArrayList<>();
+
         PrefixPlugin(File db) throws Exception {
             super(null, null, null, db, null, null);
         }
@@ -52,6 +57,19 @@ public class TestUpdateNotice {
         @Override
         public void runAsync(Runnable run) {
             run.run();
+        }
+
+        @Override
+        public SQLManager getSqlManager() {
+            if (databaseFailure != null) throw databaseFailure;
+            return super.getSqlManager();
+        }
+
+        @Override
+        public void print(Throwable t) {
+            // Null while the superclass constructor runs.
+            if (printed != null) printed.add(t);
+            super.print(t);
         }
     }
 
@@ -169,6 +187,22 @@ public class TestUpdateNotice {
 
         assertTrue(UpdateNotice.isDismissed(plugin, uuid, "2.2-pre.1"));
         assertFalse(UpdateNotice.isDismissed(plugin, uuid, "2.1"));
+    }
+
+    @Test
+    public void dismissCommand_databaseNotInitialized_repliesErrorAndPrints() throws Exception {
+        TestPlugin.TestSender player = new TestPlugin.TestSender(false, UUID.randomUUID(), Set.of("auxprotect.admin"));
+        IllegalStateException failure = new IllegalStateException("database not initialized");
+        plugin.databaseFailure = failure;
+        try {
+            new DismissUpdateCommand<Object, dev.heliosares.auxprotect.core.IAuxProtect, TestPlugin.TestSender>(plugin)
+                    .onCommand(player, "ap", new String[]{"dismissupdate", "9.9"});
+        } finally {
+            plugin.databaseFailure = null;
+        }
+
+        assertEquals(List.of("An error occurred"), player.getMessages().stream().map(ColorTranslator::stripColor).toList());
+        assertEquals(List.of(failure), plugin.printed);
     }
 
     @Test

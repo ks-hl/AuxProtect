@@ -260,9 +260,6 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
     public static final DateTimeFormatter ratedByDateFormatter = DateTimeFormatter.ofPattern("ddMMMyy HHmm");
 
     /**
-     * Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row.
-     */
-    /**
      * Turns recovered items into bytes; an item stack array serialiser that may fail.
      */
     @FunctionalInterface
@@ -284,6 +281,9 @@ public class InvCommand<S, P extends IAuxProtect, SA extends SenderAdapter<S, P>
         }
     }
 
+    /**
+     * Appends the Recovered by note to the stored inventory row with this snowflake; 0 means no stored row.
+     */
     private static void update(IAuxProtect plugin, Player staff, long snowflake) throws SQLException, BusyException {
         if (snowflake <= 0) return;
         int rows = plugin.getSqlManager().executeReturnRows(

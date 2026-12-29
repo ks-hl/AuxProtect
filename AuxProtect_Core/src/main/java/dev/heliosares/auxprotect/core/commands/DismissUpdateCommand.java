@@ -9,9 +9,7 @@ import dev.heliosares.auxprotect.database.SQLUserManager;
 import dev.heliosares.auxprotect.exceptions.CommandException;
 import dev.heliosares.auxprotect.exceptions.NotPlayerException;
 import dev.heliosares.auxprotect.exceptions.SyntaxException;
-import dev.kshl.kshlib.exceptions.BusyException;
 
-import java.sql.SQLException;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -43,7 +41,7 @@ public class DismissUpdateCommand<S, P extends IAuxProtect, SA extends SenderAda
                 SQLUserManager users = plugin.getSqlManager().getUserManager();
                 int uid = users.getUID("$" + sender.getUniqueId(), true);
                 users.setSetting(uid, SQLUserManager.SETTING_UPDATE_DISMISSED, version);
-            } catch (SQLException | BusyException e) {
+            } catch (Exception e) {
                 plugin.print(e);
                 sender.sendLang(Language.L.ERROR);
                 return;

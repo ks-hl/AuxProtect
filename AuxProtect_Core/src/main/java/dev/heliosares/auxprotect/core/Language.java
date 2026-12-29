@@ -9,7 +9,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -81,20 +82,29 @@ public class Language {
     static final String SOURCE_URL = "https://github.com/ks-hl/AuxProtect/blob/main/AuxProtect_Package/src/main/resources/lang/";
 
     /**
-     * The comment-only text written to a server's language file when it does not exist yet.
+     * The comment-only text of a new server language file; oldFile names the file moved to lang/old, or is null.
      */
-    static String newFileHeader(String locale) {
+    static String newFileHeader(String locale, @Nullable String oldFile) {
+        String moved = oldFile == null ? "" : "# Your old language file was moved to lang/old/" + oldFile + ". If you had edited any\n"
+                + "# messages, copy them into this file, but leave out the version: line.\n"
+                + "#\n";
         return "# AuxProtect language overrides (" + locale + ")\n"
                 + "#\n"
                 + "# AuxProtect reads its messages from the plugin jar. To change a message, add its key\n"
                 + "# here with your own text. Any message you leave out keeps AuxProtect's wording, and\n"
                 + "# messages added in future versions appear without you doing anything.\n"
                 + "#\n"
+                + moved
                 + "# Every key and its default text:\n"
                 + "# " + SOURCE_URL + locale + ".yml\n"
                 + "#\n"
-                + "# Example (remove the # at the start of the line to use it):\n"
-                + "# no-permission: '&cYou don''t have permission for that.'\n";
+                + "# Example (remove the # and the space after it to use it):\n"
+                + "# no-permission: '&cYou don''t have permission for that.'\n"
+                + "#\n"
+                + "# Most messages are inside sections. Copy the section lines above a message too:\n"
+                + "# command:\n"
+                + "#   help:\n"
+                + "#     header: '&t----- &pAuxProtect Help &t- &p/$prefix <command> &t-----'\n";
     }
 
     private static String baseName() {
@@ -110,14 +120,14 @@ public class Language {
         if (!langFile.exists() && defaultLang != null) {
             File parent = langFile.getAbsoluteFile().getParentFile();
             if (parent != null) Files.createDirectories(parent.toPath());
-            Files.writeString(langFile.toPath(), newFileHeader(baseName()), StandardCharsets.UTF_8);
+            Files.writeString(langFile.toPath(), newFileHeader(baseName(), null), StandardCharsets.UTF_8);
         }
 
         if (langFile.exists()) {
             // No supplier: a supplier would make YamlConfig copy the jar's full file to disk.
             lang = new YamlConfig(langFile, null);
             lang.load();
-            if (lang.get("version").isPresent() && defaultLang != null) convertToOverrides();
+            if (lang.containsKey("version") && defaultLang != null) moveOldFile();
         } else {
             lang = null;
             plugin.warning("Language file lang/" + langFile.getName() + " not found. Using English.");
@@ -132,80 +142,31 @@ public class Language {
     }
 
     /**
-     * The comment block a converted language file starts with.
+     * Moves a full copy from 2.0 or earlier (it has a version key) to lang/old and starts a new comment-only file.
      */
-    static String convertedHeader(String locale, String backup) {
-        return "# AuxProtect language overrides (" + locale + ")\n"
-                + "#\n"
-                + "# AuxProtect converted this file from a full copy of the language file\n"
-                + "# to overrides only. Your original file is saved as lang/old/" + backup + ".\n"
-                + "# Lines that matched AuxProtect's current text were removed, along with the version:\n"
-                + "# line, the update: message and keys AuxProtect no longer uses.\n"
-                + "# Every line left below replaces that message; delete a line to get AuxProtect's\n"
-                + "# wording back. To keep an old message, copy its line from the saved file into this\n"
-                + "# one. Copying the whole saved file back (without its version: line) brings back\n"
-                + "# every old message, old wording included.\n"
-                + "#\n"
-                + "# Every key and its default text:\n"
-                + "# " + SOURCE_URL + locale + ".yml\n";
-    }
-
-    /**
-     * Turns an old full copy (one with a version key) into overrides only, after saving the original in lang/old.
-     */
-    private static void convertToOverrides() throws IOException {
-        String base = baseName();
-        String backupName = base + "." + String.valueOf(lang.get("version").orElse(null)) + ".yml";
+    private static void moveOldFile() throws IOException {
+        String fileName = langFile.getName();
+        // The version is whatever the file says, so keep only characters every file system accepts in a name.
+        String version = String.valueOf(lang.get("version").orElse(null)).replaceAll("[^A-Za-z0-9._-]", "_");
+        String oldBase = baseName() + "." + version;
+        String oldName = oldBase + ".yml";
         try {
-            File oldDir = new File(langFile.getAbsoluteFile().getParentFile(), "old");
-            Files.createDirectories(oldDir.toPath());
-            Files.copy(langFile.toPath(), new File(oldDir, backupName).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Path oldDir = langFile.getAbsoluteFile().getParentFile().toPath().resolve("old");
+            Files.createDirectories(oldDir);
+            for (int i = 2; Files.exists(oldDir.resolve(oldName), LinkOption.NOFOLLOW_LINKS); i++) {
+                oldName = oldBase + "-" + i + ".yml";
+            }
+            Files.move(langFile.toPath(), oldDir.resolve(oldName));
         } catch (IOException e) {
-            plugin.warning("Could not save a copy of lang/" + langFile.getName() + " before converting it, so it was left as it is: " + e.getMessage());
+            plugin.warning("Could not move lang/" + fileName + " to lang/old, so it was left as it is: " + e.getMessage());
             return;
         }
 
-        for (String path : leafPaths(lang)) {
-            if (shouldDropWhenConverting(path)) lang.set(path, null);
-        }
-        int kept = leafPaths(lang).size();
-        String header = convertedHeader(base, backupName);
-        if (kept == 0) {
-            // Never save an empty config: it would write {} and break the first line an admin adds.
-            Files.writeString(langFile.toPath(), header, StandardCharsets.UTF_8);
-            lang = new YamlConfig(langFile, null);
-            lang.load();
-        } else {
-            lang.save();
-            String saved = Files.readString(langFile.toPath(), StandardCharsets.UTF_8);
-            Files.writeString(langFile.toPath(), header + "\n" + saved, StandardCharsets.UTF_8);
-        }
-        plugin.info("Converted lang/" + langFile.getName() + " to overrides only: kept " + kept
-                + " of your changes. The original is saved as lang/old/" + backupName + ".");
-    }
-
-    /**
-     * Whether a leaf of an old full copy is dropped: version, update, dead keys and text equal to the jar copy.
-     */
-    private static boolean shouldDropWhenConverting(String path) {
-        if (path.equals("version") || path.equals("update")) return true;
-        Optional<Object> jarValue = defaultLang.get(path);
-        boolean inEnglish = english != null && english.get(path).isPresent();
-        if (jarValue.isEmpty()) return !inEnglish;
-        return sameValue(lang.get(path).orElse(null), jarValue.get());
-    }
-
-    private static boolean sameValue(Object a, Object b) {
-        if (a instanceof List<?> listA && b instanceof List<?> listB) {
-            if (listA.size() != listB.size()) return false;
-            for (int i = 0; i < listA.size(); i++) {
-                if (!String.valueOf(listA.get(i)).equals(String.valueOf(listB.get(i)))) return false;
-            }
-            return true;
-        }
-        if (a instanceof List<?> || b instanceof List<?> || a instanceof Map<?, ?> || b instanceof Map<?, ?>)
-            return false;
-        return String.valueOf(a).equals(String.valueOf(b));
+        Files.writeString(langFile.toPath(), newFileHeader(baseName(), oldName), StandardCharsets.UTF_8);
+        lang = new YamlConfig(langFile, null);
+        lang.load();
+        plugin.info("Language files now hold only your own changes. Your old lang/" + fileName + " was moved to lang/old/" + oldName
+                + ". If you had edited any messages, copy them into the new file.");
     }
 
     /**

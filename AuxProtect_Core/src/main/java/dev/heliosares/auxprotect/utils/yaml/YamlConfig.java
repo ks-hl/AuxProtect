@@ -616,11 +616,6 @@ public class YamlConfig {
         return data.isEmpty();
     }
 
-    public void delete() {
-        //noinspection ResultOfMethodCallIgnored
-        Objects.requireNonNull(file).delete();
-    }
-
     public @Nullable File getFile() {
         return file;
     }

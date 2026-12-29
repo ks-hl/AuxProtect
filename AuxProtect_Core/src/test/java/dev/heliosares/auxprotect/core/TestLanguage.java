@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -200,18 +201,27 @@ public class TestLanguage {
         assertFalse("nothing written to disk", file.exists());
     }
 
-    private static String expectedNewHeader(String locale) {
+    private static String expectedNewHeader(String locale, String oldFile) {
+        String moved = oldFile == null ? "" : "# Your old language file was moved to lang/old/" + oldFile + ". If you had edited any\n"
+                + "# messages, copy them into this file, but leave out the version: line.\n"
+                + "#\n";
         return "# AuxProtect language overrides (" + locale + ")\n"
                 + "#\n"
                 + "# AuxProtect reads its messages from the plugin jar. To change a message, add its key\n"
                 + "# here with your own text. Any message you leave out keeps AuxProtect's wording, and\n"
                 + "# messages added in future versions appear without you doing anything.\n"
                 + "#\n"
+                + moved
                 + "# Every key and its default text:\n"
                 + "# https://github.com/ks-hl/AuxProtect/blob/main/AuxProtect_Package/src/main/resources/lang/" + locale + ".yml\n"
                 + "#\n"
-                + "# Example (remove the # at the start of the line to use it):\n"
-                + "# no-permission: '&cYou don''t have permission for that.'\n";
+                + "# Example (remove the # and the space after it to use it):\n"
+                + "# no-permission: '&cYou don''t have permission for that.'\n"
+                + "#\n"
+                + "# Most messages are inside sections. Copy the section lines above a message too:\n"
+                + "# command:\n"
+                + "#   help:\n"
+                + "#     header: '&t----- &pAuxProtect Help &t- &p/$prefix <command> &t-----'\n";
     }
 
     private static List<String> nonCommentLines(String text) {
@@ -225,7 +235,7 @@ public class TestLanguage {
         load(file, jar);
         assertTrue(file.exists());
         String disk = Files.readString(file.toPath());
-        assertEquals(expectedNewHeader("pt-br"), disk);
+        assertEquals(expectedNewHeader("pt-br", null), disk);
         assertEquals(List.of(), nonCommentLines(disk));
         assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
     }
@@ -290,123 +300,127 @@ public class TestLanguage {
         assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("does not use")));
     }
 
-    private static final String JAR_20 = COLORS
+    private static final String JAR = COLORS
             + "no-permission: '&cYou do not have permission.'\n"
-            + "update: 'New version <new_version> <url>'\n"
-            + "command:\n  purge:\n    vacuum: Jar vacuum\n    skipauto: 'Skip <time>'\n"
-            + "listed:\n  - a\n  - b\n"
-            + "other-list:\n  - a\n  - b\n";
+            + "command:\n  purge:\n    vacuum: Jar vacuum\n    skipauto: 'Skip <time>'\n";
 
-    private static final String SERVER_20_BODY = COLORS
+    private static final String OLD_BODY = COLORS
             + "no-permission: '&cYou do not have permission.'\n"
-            + "update: 'New version <new_version>\\n&thttps://www.spigotmc.org/resources/auxprotect.99147/'\n"
             + "command:\n  purge:\n    vacuum: My vacuum\n    skipauto: 'Skip <time>'\n"
-            + "removed-in-a-later-version: gone\n"
-            + "listed:\n  - a\n  - b\n"
-            + "other-list:\n  - a\n  - c\n";
+            + "removed-in-a-later-version: gone\n";
 
-    private static String expectedConvertedHeader(String locale, String backup) {
-        return "# AuxProtect language overrides (" + locale + ")\n"
-                + "#\n"
-                + "# AuxProtect converted this file from a full copy of the language file\n"
-                + "# to overrides only. Your original file is saved as lang/old/" + backup + ".\n"
-                + "# Lines that matched AuxProtect's current text were removed, along with the version:\n"
-                + "# line, the update: message and keys AuxProtect no longer uses.\n"
-                + "# Every line left below replaces that message; delete a line to get AuxProtect's\n"
-                + "# wording back. To keep an old message, copy its line from the saved file into this\n"
-                + "# one. Copying the whole saved file back (without its version: line) brings back\n"
-                + "# every old message, old wording included.\n"
-                + "#\n"
-                + "# Every key and its default text:\n"
-                + "# https://github.com/ks-hl/AuxProtect/blob/main/AuxProtect_Package/src/main/resources/lang/" + locale + ".yml\n";
+    private static String movedInfo(String oldFile) {
+        return "Language files now hold only your own changes. Your old lang/pt-br.yml was moved to lang/old/" + oldFile
+                + ". If you had edited any messages, copy them into the new file.";
     }
 
-    private void assertConverted(String version) throws Exception {
-        String original = "# Old version comment\nversion: " + version + "\n" + SERVER_20_BODY;
-        File file = write("pt-br.yml", original);
-        load(file, JAR_20);
+    private static long movedInfos() {
+        return INFOS.stream().filter(i -> i.startsWith("Language files now hold only")).count();
+    }
 
-        String backupName = "pt-br." + version + ".yml";
-        File backup = new File(new File(dir, "old"), backupName);
-        assertTrue("backup exists", backup.exists());
-        assertTrue("backup is byte-identical", java.util.Arrays.equals(original.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(backup.toPath())));
+    private File old(String name) {
+        return new File(new File(dir, "old"), name);
+    }
 
-        String disk = Files.readString(file.toPath());
-        assertTrue(disk, disk.startsWith(expectedConvertedHeader("pt-br", backupName) + "\n"));
-        assertEquals(disk, List.of("command:", "  purge:", "    vacuum: My vacuum", "other-list:", "- a", "- c"), nonCommentLines(disk));
-        assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
-        assertEquals(INFOS.toString(), 1, INFOS.stream().filter(("Converted lang/pt-br.yml to overrides only: kept 2 of your changes. The original is saved as lang/old/" + backupName + ".")::equals).count());
-        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("does not use")));
+    private void assertMoved(String version, String oldFile) throws Exception {
+        byte[] original = ("# Old version comment\nversion: " + version + "\n" + OLD_BODY).getBytes(StandardCharsets.UTF_8);
+        File file = new File(dir, "pt-br.yml");
+        Files.write(file.toPath(), original);
+        load(file, JAR);
+
+        assertArrayEquals("moved file is byte-identical", original, Files.readAllBytes(old(oldFile).toPath()));
+        assertEquals(expectedNewHeader("pt-br", oldFile), Files.readString(file.toPath()));
+        assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        assertEquals(INFOS.toString(), 1, INFOS.stream().filter(movedInfo(oldFile)::equals).count());
+        assertEquals(INFOS.toString(), 1, movedInfos());
+        assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("does not use") || w.startsWith("Could not move")));
     }
 
     @Test
-    public void convert_version10File_keepsOnlyChangedLinesAndBacksUpOriginal() throws Exception {
-        assertConverted("10");
+    public void reload_version10File_movesItAndUsesJarText() throws Exception {
+        assertMoved("10", "pt-br.10.yml");
     }
 
     @Test
-    public void convert_version99999File_convertsTheSameWay() throws Exception {
-        assertConverted("99999");
+    public void reload_version99999File_movesItAndUsesJarText() throws Exception {
+        assertMoved("99999", "pt-br.99999.yml");
     }
 
     @Test
-    public void convert_oneChangedLine_infoSaysKeptOne() throws Exception {
-        String original = "version: 10\n" + JAR_20.replace("Jar vacuum", "Nope, mine") + "dead-key: x\n";
-        File file = write("pt-br.yml", original);
-        load(file, JAR_20);
-        String disk = Files.readString(file.toPath());
-        assertEquals(disk, List.of("command:", "  purge:", "    vacuum: Nope, mine"), nonCommentLines(disk));
-        assertEquals(INFOS.toString(), 1, INFOS.stream().filter("Converted lang/pt-br.yml to overrides only: kept 1 of your changes. The original is saved as lang/old/pt-br.10.yml."::equals).count());
+    public void reload_versionWithPathCharacters_movesItInsideOldFolder() throws Exception {
+        assertMoved("'../a:b'", "pt-br..._a_b.yml");
     }
 
     @Test
-    public void convert_uncustomisedFile_becomesCommentOnlyAndLoadsAppendedLine() throws Exception {
-        File file = write("pt-br.yml", "version: 10\n" + JAR_20);
-        load(file, JAR_20);
-        String disk = Files.readString(file.toPath());
-        assertEquals(expectedConvertedHeader("pt-br", "pt-br.10.yml"), disk);
-        assertEquals(List.of(), nonCommentLines(disk));
-        assertTrue(INFOS.toString(), INFOS.contains("Converted lang/pt-br.yml to overrides only: kept 0 of your changes. The original is saved as lang/old/pt-br.10.yml."));
-
-        Files.writeString(file.toPath(), disk + "no-permission: 'x'\n");
-        Language.reload();
-        assertEquals("x", Language.L.NO_PERMISSION.translate());
+    public void reload_versionKeyWithoutValue_movesIt() throws Exception {
+        assertMoved("", "pt-br.null.yml");
     }
 
     @Test
-    public void convert_secondReload_changesNothingAndWritesNoNewBackup() throws Exception {
-        File file = write("pt-br.yml", "version: 10\n" + SERVER_20_BODY);
-        load(file, JAR_20);
+    public void reload_afterMove_changesNothing() throws Exception {
+        File file = write("pt-br.yml", "version: 10\n" + OLD_BODY);
+        load(file, JAR);
         byte[] afterFirst = Files.readAllBytes(file.toPath());
-        INFOS.clear();
         Language.reload();
-        assertTrue("file unchanged", java.util.Arrays.equals(afterFirst, Files.readAllBytes(file.toPath())));
-        String[] backups = new File(dir, "old").list();
-        assertEquals(java.util.Arrays.toString(backups), 1, backups.length);
-        assertTrue(INFOS.toString(), INFOS.stream().noneMatch(i -> i.startsWith("Converted")));
-        assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        assertArrayEquals("file unchanged", afterFirst, Files.readAllBytes(file.toPath()));
+        assertArrayEquals(new String[]{"pt-br.10.yml"}, new File(dir, "old").list());
+        assertEquals(INFOS.toString(), 1, movedInfos());
+        assertEquals("Jar vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
     }
 
     @Test
-    public void convert_localeWithoutJarCopy_leavesFileUntouched() throws Exception {
+    public void reload_oldNamesTaken_usesNextFreeNameAndOverwritesNothing() throws Exception {
+        Files.createDirectory(new File(dir, "old").toPath());
+        Files.writeString(old("pt-br.10.yml").toPath(), "first");
+        assertMoved("10", "pt-br.10-2.yml");
+        INFOS.clear();
+        assertMoved("10", "pt-br.10-3.yml");
+        assertEquals("first", Files.readString(old("pt-br.10.yml").toPath()));
+    }
+
+    @Test
+    public void reload_editedLineCopiedIntoNewFile_isUsed() throws Exception {
+        File file = write("pt-br.yml", "version: 10\n" + OLD_BODY);
+        load(file, JAR);
+        Files.writeString(file.toPath(), Files.readString(file.toPath()) + "command:\n  purge:\n    vacuum: My vacuum\n");
+        Language.reload();
+        assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        assertEquals("Skip 5m", Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
+    }
+
+    @Test
+    public void reload_moveFails_leavesFileAndUsesItsValues() throws Exception {
+        Files.writeString(new File(dir, "old").toPath(), "not a directory");
+        String original = "version: 10\n" + OLD_BODY;
+        File file = write("pt-br.yml", original);
+        load(file, JAR);
+        assertEquals(original, Files.readString(file.toPath()));
+        assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
+        assertEquals(WARNINGS.toString(), 1, WARNINGS.stream().filter(w -> w.startsWith("Could not move lang/pt-br.yml to lang/old, so it was left as it is: ")).count());
+        assertEquals(INFOS.toString(), 0, movedInfos());
+    }
+
+    @Test
+    public void reload_versionFileWithoutJarCopy_leavesItUntouched() throws Exception {
         String original = "version: 3\n" + COLORS + "command:\n  purge:\n    vacuum: Own vacuum\n";
         File file = write("xx-yy.yml", original);
         Language.load(plugin, file, () -> null, realEnglish());
-        assertTrue("file unchanged", java.util.Arrays.equals(original.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(file.toPath())));
+        assertEquals(original, Files.readString(file.toPath()));
         assertFalse("no old dir", new File(dir, "old").exists());
         assertEquals("Own vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
     }
 
     @Test
-    public void convert_backupFails_leavesFileAndUsesItsValues() throws Exception {
-        Files.writeString(new File(dir, "old").toPath(), "not a directory");
-        String original = "version: 10\n" + SERVER_20_BODY;
-        File file = write("pt-br.yml", original);
-        load(file, JAR_20);
-        assertEquals(original, Files.readString(file.toPath()));
-        assertEquals(WARNINGS.toString(), 1, WARNINGS.stream().filter(w -> w.startsWith("Could not save a copy of lang/pt-br.yml before converting it, so it was left as it is: ")).count());
-        assertEquals("My vacuum", Language.L.COMMAND__PURGE__VACUUM.translate());
-        assertTrue(INFOS.toString(), INFOS.stream().noneMatch(i -> i.startsWith("Converted")));
+    public void newFileExamples_uncommented_overrideJarText() throws Exception {
+        String edited = Language.newFileHeader("en-us", "en-us.10.yml")
+                .replaceAll("(?m)^# (no-permission:|command:|  help:|    header:)", "$1")
+                .replace("You don''t have permission for that.", "It''s mine")
+                .replace("AuxProtect Help", "My Help");
+        assertEquals(edited, 4, nonCommentLines(edited).size());
+        Language.load(plugin, write("en-us.yml", edited), realEnglish(), realEnglish());
+        assertEquals(Language.convert("&cIt's mine"), Language.L.NO_PERMISSION.translate());
+        assertEquals(Language.convert("&t----- &pMy Help &t- &p/ap lookup &t-----"), Language.L.COMMAND__HELP__HEADER.translate("lookup"));
+        assertTrue(WARNINGS.toString(), WARNINGS.isEmpty());
     }
 
     private static final String SKIP_JAR = COLORS + "command:\n  purge:\n    skipauto: 'Skip <time>'\n";
@@ -483,17 +497,6 @@ public class TestLanguage {
         assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
         assertEquals(WARNINGS.toString(), 1, count(MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)"));
         assertTrue(WARNINGS.toString(), WARNINGS.stream().noneMatch(w -> w.contains("does not fill in")));
-    }
-
-    @Test
-    public void checkVariables_convertedFile_keepsRejectedLineAndUsesJarText() throws Exception {
-        String original = "version: 10\n" + SERVER_20_BODY.replace("skipauto: 'Skip <time>'", "skipauto: 'Heliosares skip'");
-        File file = write("pt-br.yml", original);
-        load(file, JAR_20);
-        String disk = Files.readString(file.toPath());
-        assertTrue(disk, nonCommentLines(disk).contains("    skipauto: Heliosares skip"));
-        assertEquals(Language.convert("Skip 5m"), Language.L.COMMAND__PURGE__SKIPAUTO.translate("5m"));
-        assertEquals(WARNINGS.toString(), 1, count(MISSING_ONE + "\n  command.purge.skipauto: missing <time> (using the bundled pt-br text)"));
     }
 
     @Test
